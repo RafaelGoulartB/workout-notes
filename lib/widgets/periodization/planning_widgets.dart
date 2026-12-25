@@ -266,28 +266,47 @@ class PlanRoadmap extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
               children: [
-                for (var i = 0; i < phases.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 3),
-                  Expanded(
-                    flex: phases[i].totalDays,
-                    child: Text(
-                      phases[i].name,
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      softWrap: false,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: phases[i].contains(day)
-                            ? Color(phases[i].color)
-                            : scheme.onSurfaceVariant,
-                        fontWeight: phases[i].contains(day)
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                for (final phase in phases)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: onPhaseTap == null ? null : () => onPhaseTap!(phase),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            phase.contains(day)
+                                ? Icons.radio_button_checked
+                                : Icons.circle,
+                            size: 12,
+                            color: Color(phase.color),
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              phase.name,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: phase.contains(day)
+                                    ? scheme.onSurface
+                                    : scheme.onSurfaceVariant,
+                                fontWeight: phase.contains(day)
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
               ],
             ),
           ],
