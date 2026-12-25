@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/l10n/exercise_locale_helper.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
@@ -34,7 +33,9 @@ import 'package:workout_notes/widgets/workout/workout_home_widgets.dart';
 /// The Treino tab: live banners, this week across gym and running, and the
 /// two hub entries (Musculação and Corrida) with a start button each.
 class WorkoutHomeScreen extends StatefulWidget {
-  const WorkoutHomeScreen({super.key});
+  const WorkoutHomeScreen({super.key, this.refreshToken = 0});
+
+  final int refreshToken;
 
   @override
   State<WorkoutHomeScreen> createState() => _WorkoutHomeScreenState();
@@ -43,6 +44,13 @@ class WorkoutHomeScreen extends StatefulWidget {
 class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
   final _controller = WorkoutHomeController();
   final _timerService = RestTimerService.instance;
+
+  @override
+  void didUpdateWidget(WorkoutHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken == oldWidget.refreshToken) return;
+    _loadData();
+  }
 
   @override
   void initState() {
@@ -86,6 +94,14 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
           routineDayId: day?.routineDayId,
         ),
       ),
+    );
+    await _loadData();
+  }
+
+  Future<void> _openCalendar([DateTime? date]) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => CalendarScreen(initialDate: date)),
     );
     await _loadData();
   }
@@ -157,14 +173,6 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
     await _loadData();
   }
 
-  // ===================== HELPERS =====================
-  String _formatHeaderDate(AppLocalizations loc) {
-    return DateFormat(
-      'EEEE, d MMMM',
-      Intl.defaultLocale,
-    ).format(DateTime.now());
-  }
-
   // ===================== BUILD =====================
   @override
   Widget build(BuildContext context) {
@@ -180,14 +188,7 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _formatHeaderDate(loc),
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: AppDashboardDate(DateTime.now()),
         centerTitle: false,
         automaticallyImplyLeading: false,
         actions: _buildAppBarActions(theme, loc),
@@ -204,12 +205,6 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
                   if (_controller.loadFailed)
                     SliverToBoxAdapter(
                       child: LoadErrorBanner(onRetry: _loadData),
-                    ),
-                  // The week hero leads; live sessions sit right below it.
-                  if (_controller.hasAnyHistory)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      sliver: SliverToBoxAdapter(child: _buildWeekHero()),
                     ),
                   if (_controller.activeWorkouts.isNotEmpty)
                     SliverToBoxAdapter(
@@ -233,8 +228,14 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
                     SliverToBoxAdapter(
                       child: _buildActiveBikeBanner(theme, loc),
                     ),
+                  // Keep resume actions above weekly stats.
+                  if (_controller.hasAnyHistory)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      sliver: SliverToBoxAdapter(child: _buildWeekHero()),
+                    ),
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
                         if (!_controller.hasAnyHistory) ...[
@@ -242,8 +243,16 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
                           const SizedBox(height: 20),
                           _buildAreas(loc),
                         ] else ...[
-                          AppSectionHeader(loc.workoutHomeTodayTitle),
-                          _buildToday(loc),
+                          if (_controller.activeWorkouts.isEmpty ||
+                              _controller.runSnapshot?.today.status ==
+                                  RunTodayStatus.planned ||
+                              _controller.runSnapshot?.today.status ==
+                                  RunTodayStatus.done ||
+                              _controller.strengthSnapshot?.today.status ==
+                                  StrengthTodayStatus.done) ...[
+                            AppSectionHeader(loc.workoutHomeTodayTitle),
+                            _buildToday(loc),
+                          ],
                           AppSectionHeader(loc.workoutHomeAreasTitle),
                           _buildAreas(loc),
                           if (_recentItems(loc).isNotEmpty) ...[
@@ -282,6 +291,7 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
         streakWeeks: _controller.overview.streakWeeks,
         days: _controller.weekDays,
         today: dayOf(now),
+        onOpenDay: _openCalendar,
         onOpenStrength: _openStrengthHub,
         onOpenRun: _openRunHub,
       ),
@@ -297,7 +307,8 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
     final run = _controller.runSnapshot?.today;
     final items = <WorkoutTodayItem>[];
 
-    if (strength?.status == StrengthTodayStatus.planned &&
+    if (_controller.activeWorkouts.isEmpty &&
+        strength?.status == StrengthTodayStatus.planned &&
         strength?.day != null) {
       final day = strength!.day!;
       final details = [
@@ -310,7 +321,9 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
           key: const Key('workout-home-train'),
           icon: Icons.fitness_center,
           color: colors.primary,
-          title: _dayName(day),
+          title: strength.fromPlan
+              ? _dayName(day)
+              : loc.workoutHomeSuggestion(_dayName(day)),
           subtitle: loc.workoutHomeTodayStrengthSubtitle(details),
           startTooltip: loc.workoutHomeQuickStrength,
           onStart: _trainStrength,
@@ -551,19 +564,19 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
               )
             : IconButton(
                 icon: const Icon(Icons.calendar_month_outlined),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CalendarScreen()),
-                ),
+                onPressed: _openCalendar,
                 tooltip: loc.workoutHomeHistoryTooltip,
               ),
       ),
       IconButton(
         icon: const Icon(Icons.settings_outlined),
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const AppSettingsScreen()),
-        ),
+        onPressed: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AppSettingsScreen()),
+          );
+          await _loadData();
+        },
         tooltip: loc.workoutHomeSettingsTooltip,
       ),
     ];
@@ -580,7 +593,10 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
     if (startStr == null) return null;
     final start = DateTime.tryParse(startStr);
     if (start == null) return null;
-    final elapsed = DateTime.now().difference(start);
+    final pause = DateTime.tryParse(
+      workout['pause_start_time'] as String? ?? '',
+    );
+    final elapsed = (pause ?? DateTime.now()).difference(start);
     if (elapsed.isNegative) return null;
     final h = elapsed.inHours;
     final m = elapsed.inMinutes % 60;
@@ -594,15 +610,24 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
     AppLocalizations loc,
     Map<String, dynamic> workout,
   ) {
+    final name = (workout['routine_day_name'] as String?)?.trim();
+    final started = workout['start_time'] != null;
+    final paused = workout['pause_start_time'] != null;
     return ActiveSessionBanner(
       background: theme.colorScheme.primary,
       foreground: theme.colorScheme.onPrimary,
-      title: loc.workoutHomeOngoing,
-      tickEverySecond: true,
+      title: name != null && name.isNotEmpty
+          ? name
+          : started
+          ? loc.workoutHomeOngoing
+          : loc.workoutHomeHubStrengthTitle,
+      tickEverySecond: started && !paused,
       subtitle: () {
         final elapsed = _activeElapsed(workout);
         return elapsed == null
             ? loc.workoutHomeActiveNotStarted
+            : paused
+            ? '${loc.restTimerPaused} · $elapsed'
             : loc.workoutHomeActiveBannerSubtitle(elapsed);
       },
       onTap: () => _openActiveWorkout(workout),
@@ -624,7 +649,9 @@ class _WorkoutHomeScreenState extends State<WorkoutHomeScreen> {
             ),
             const SizedBox(width: 2),
             Text(
-              loc.workoutHomeActiveBannerAction,
+              started
+                  ? loc.workoutHomeActiveBannerAction
+                  : loc.workoutHomeQuickStrength,
               style: theme.textTheme.labelLarge?.copyWith(
                 color: theme.colorScheme.primary,
                 fontWeight: FontWeight.bold,

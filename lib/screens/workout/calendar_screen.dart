@@ -21,7 +21,9 @@ import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 class CalendarScreen extends StatefulWidget {
-  const CalendarScreen({super.key});
+  const CalendarScreen({super.key, this.initialDate});
+
+  final DateTime? initialDate;
 
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
@@ -32,12 +34,13 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
   final _routineRepo = DatabaseHelper.instance.routineRepo;
   final _runRepo = DatabaseHelper.instance.runRepo;
   final _runPlanRepo = DatabaseHelper.instance.runPlanRepo;
-  DateTime _selectedDate = DateTime.now();
-  int _currentMonth = DateTime.now().month;
-  int _currentYear = DateTime.now().year;
+  late DateTime _selectedDate = dayOf(widget.initialDate ?? DateTime.now());
+  int get _currentMonth => _selectedDate.month;
+  int get _currentYear => _selectedDate.year;
   Map<String, List<Map<String, dynamic>>> _workoutsByDate = {};
   Map<String, List<Map<String, dynamic>>> _categoriesByDate = {};
-  List<Map<String, dynamic>> _selectedDayWorkouts = [];
+  List<Map<String, dynamic>> get _selectedDayWorkouts =>
+      _workoutsByDate[_selectedKey] ?? const [];
   Map<String, List<RunActivity>> _runsByDate = {};
   Map<String, List<ScheduledRun>> _plannedRunsByDate = {};
 
@@ -97,7 +100,6 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
     }
 
     if (!mounted || !isLoadCurrent(token)) return;
-    _selectedDayWorkouts = grouped[_selectedKey] ?? [];
 
     if (mounted) {
       setState(() {
@@ -110,28 +112,17 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
     }
   });
 
-  void _previousMonth() {
-    setState(() {
-      if (_currentMonth == 1) {
-        _currentMonth = 12;
-        _currentYear--;
-      } else {
-        _currentMonth--;
-      }
-    });
+  void _showDate(DateTime date) {
+    setState(() => _selectedDate = dayOf(date));
     _loadMonth();
   }
 
-  void _nextMonth() {
-    setState(() {
-      if (_currentMonth == 12) {
-        _currentMonth = 1;
-        _currentYear++;
-      } else {
-        _currentMonth++;
-      }
-    });
-    _loadMonth();
+  void _changeMonth(int offset) {
+    final month = DateTime(_currentYear, _currentMonth + offset);
+    final last = DateUtils.getDaysInMonth(month.year, month.month);
+    _showDate(
+      DateTime(month.year, month.month, _selectedDate.day.clamp(1, last)),
+    );
   }
 
   @override
@@ -150,12 +141,19 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
       appBar: AppBar(
         title: Text(AppLocalizations.of(context)!.calendarTitle),
         centerTitle: true,
+        actions: [
+          if (!isSameDay(_selectedDate, DateTime.now()))
+            TextButton(
+              onPressed: () => _showDate(DateTime.now()),
+              child: Text(AppLocalizations.of(context)!.commonToday),
+            ),
+        ],
       ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : loadFailed
           ? LoadErrorView(onRetry: _loadMonth)
-          : Column(
+          : ListView(
               children: [
                 // Month selector
                 Padding(
@@ -171,7 +169,7 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
                         tooltip: AppLocalizations.of(
                           context,
                         )!.commonPreviousMonth,
-                        onPressed: _previousMonth,
+                        onPressed: () => _changeMonth(-1),
                       ),
                       Text(
                         monthName[0].toUpperCase() + monthName.substring(1),
@@ -182,7 +180,7 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
                       IconButton(
                         icon: const Icon(Icons.chevron_right),
                         tooltip: AppLocalizations.of(context)!.commonNextMonth,
-                        onPressed: _nextMonth,
+                        onPressed: () => _changeMonth(1),
                       ),
                     ],
                   ),
@@ -230,130 +228,142 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
                 const Divider(height: 1),
 
                 // Selected day workouts
-                Expanded(
-                  child: _selectedDayEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.fitness_center_outlined,
-                                  size: 48,
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withAlpha(80),
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  AppLocalizations.of(
-                                    context,
-                                  )!.calendarNoWorkouts(
-                                    DateFormat.Md(
-                                      Intl.defaultLocale,
-                                    ).format(_selectedDate),
-                                  ),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                FilledButton.icon(
-                                  onPressed: _createWorkoutForSelectedDate,
-                                  icon: const Icon(Icons.add, size: 18),
-                                  label: Text(
-                                    AppLocalizations.of(
-                                      context,
-                                    )!.calendarCreateWorkout,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  onPressed: _importFromRoutine,
-                                  icon: const Icon(Icons.repeat, size: 18),
-                                  label: Text(
-                                    AppLocalizations.of(
-                                      context,
-                                    )!.activeWorkoutImportRoutine,
-                                  ),
-                                ),
-                              ],
+                if (_selectedDayEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.fitness_center_outlined,
+                            size: 48,
+                            color: theme.colorScheme.onSurfaceVariant.withAlpha(
+                              80,
                             ),
                           ),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.all(12),
-                          children: [
-                            ..._selectedDayPlannedRuns.map(_plannedRunCard),
-                            ..._selectedDayRuns.map(_completedRunCard),
-                            ..._selectedDayWorkouts.map((w) {
-                              final duration =
-                                  (w['duration_seconds'] as int?) ?? 0;
-                              final durStr = duration > 0
-                                  ? '${duration ~/ 60}min'
-                                  : AppLocalizations.of(
-                                      context,
-                                    )!.calendarInProgress;
-                              return AppSectionCard(
-                                margin: const EdgeInsets.all(4),
-                                radius: 12,
-                                padding: EdgeInsets.zero,
-                                child: ListTile(
-                                  leading: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      Icons.fitness_center,
-                                      color:
-                                          theme.colorScheme.onPrimaryContainer,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    w['start_time'] != null
-                                        ? ClockFormat.format(
-                                            context,
-                                            DateTime.parse(
-                                              w['start_time'] as String,
-                                            ),
-                                          )
-                                        : AppLocalizations.of(
-                                            context,
-                                          )!.calendarNoTime,
-                                  ),
-                                  subtitle: Text(durStr),
-                                  trailing: const Icon(Icons.chevron_right),
-                                  onTap: () async {
-                                    final today = dateKey(DateTime.now());
-                                    final workoutDate =
-                                        w['date'] as String? ?? '';
-                                    final isFuture =
-                                        workoutDate.compareTo(today) > 0;
-                                    Widget target;
-                                    if (isFuture) {
-                                      target = FutureWorkoutPlannerScreen(
-                                        workoutId: w['id'] as String,
-                                      );
-                                    } else {
-                                      target = WorkoutDetailScreen(
-                                        workoutId: w['id'] as String,
-                                      );
-                                    }
-                                    final result = await Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => target),
-                                    );
-                                    if (result == true) await _loadMonth();
-                                  },
+                          const SizedBox(height: 16),
+                          Text(
+                            AppLocalizations.of(context)!.calendarNoWorkouts(
+                              DateFormat.Md(
+                                Intl.defaultLocale,
+                              ).format(_selectedDate),
+                            ),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed: _createWorkoutForSelectedDate,
+                            icon: const Icon(Icons.add, size: 18),
+                            label: Text(
+                              AppLocalizations.of(
+                                context,
+                              )!.calendarCreateWorkout,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: _importFromRoutine,
+                            icon: const Icon(Icons.repeat, size: 18),
+                            label: Text(
+                              AppLocalizations.of(
+                                context,
+                              )!.activeWorkoutImportRoutine,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        ..._selectedDayPlannedRuns.map(_plannedRunCard),
+                        ..._selectedDayRuns.map(_completedRunCard),
+                        ..._selectedDayWorkouts.map((w) {
+                          final dayName = (w['routine_day_name'] as String?)
+                              ?.trim();
+                          final duration = (w['duration_seconds'] as int?) ?? 0;
+                          final durStr = duration > 0
+                              ? '${duration ~/ 60}min'
+                              : AppLocalizations.of(
+                                  context,
+                                )!.calendarInProgress;
+                          return AppSectionCard(
+                            margin: const EdgeInsets.all(4),
+                            radius: 12,
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              leading: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                              );
-                            }),
-                          ],
-                        ),
-                ),
+                                child: Icon(
+                                  Icons.fitness_center,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                  size: 20,
+                                ),
+                              ),
+                              title: Text(
+                                dayName != null && dayName.isNotEmpty
+                                    ? dayName
+                                    : w['start_time'] != null
+                                    ? ClockFormat.format(
+                                        context,
+                                        DateTime.parse(
+                                          w['start_time'] as String,
+                                        ),
+                                      )
+                                    : AppLocalizations.of(
+                                        context,
+                                      )!.calendarNoTime,
+                              ),
+                              subtitle: Text(
+                                [
+                                  if (dayName != null &&
+                                      dayName.isNotEmpty &&
+                                      w['start_time'] != null)
+                                    ClockFormat.format(
+                                      context,
+                                      DateTime.parse(w['start_time'] as String),
+                                    ),
+                                  durStr,
+                                ].join(' · '),
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () async {
+                                final today = dateKey(DateTime.now());
+                                final workoutDate = w['date'] as String? ?? '';
+                                final isFuture =
+                                    workoutDate.compareTo(today) > 0;
+                                Widget target;
+                                if (isFuture) {
+                                  target = FutureWorkoutPlannerScreen(
+                                    workoutId: w['id'] as String,
+                                  );
+                                } else {
+                                  target = WorkoutDetailScreen(
+                                    workoutId: w['id'] as String,
+                                  );
+                                }
+                                final result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => target),
+                                );
+                                if (result == true) await _loadMonth();
+                              },
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
               ],
             ),
     );
@@ -610,7 +620,7 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
     for (int day = 1; day <= daysInMonth; day++) {
       final dateStr = dateKey(DateTime(_currentYear, _currentMonth, day));
       final cats = _categoriesByDate[dateStr] ?? [];
-      final hasWorkout = cats.isNotEmpty;
+      final hasWorkout = (_workoutsByDate[dateStr] ?? const []).isNotEmpty;
       final hasRun = (_runsByDate[dateStr] ?? const []).isNotEmpty;
       final hasPlannedRun = (_plannedRunsByDate[dateStr] ?? const []).any(
         (run) => !run.isCompleted,
@@ -621,7 +631,6 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
       void selectDay() {
         setState(() {
           _selectedDate = DateTime(_currentYear, _currentMonth, day);
-          _selectedDayWorkouts = _workoutsByDate[dateStr] ?? [];
         });
       }
 
@@ -695,7 +704,8 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
       crossAxisCount: 7,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.0,
+      mainAxisExtent: 50,
+      primary: false,
       children: cells,
     );
   }
@@ -744,6 +754,13 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
   /// Builds up to 4 small colored dots representing exercise categories.
   /// If more than 4 categories, shows 3 dots + a "+N" indicator.
   Widget _buildCategoryDots(List<Map<String, dynamic>> categories) {
+    if (categories.isEmpty) {
+      return Icon(
+        Icons.circle,
+        size: 6,
+        color: Theme.of(context).colorScheme.primary,
+      );
+    }
     const maxDots = 4;
     final displayCats = categories.take(maxDots).toList();
     final overflow = categories.length - maxDots;

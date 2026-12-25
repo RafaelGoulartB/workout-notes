@@ -46,7 +46,11 @@ void main() {
     }
   }
 
-  Future<void> pumpCalendar(WidgetTester tester, {String locale = 'en'}) async {
+  Future<void> pumpCalendar(
+    WidgetTester tester, {
+    String locale = 'en',
+    DateTime? initialDate,
+  }) async {
     tester.view.physicalSize = const Size(700, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -59,7 +63,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: Locale(locale),
-        home: const CalendarScreen(),
+        home: CalendarScreen(initialDate: initialDate),
       ),
     );
     await tester.pump();
@@ -300,6 +304,22 @@ void main() {
     expect(find.text('Criar Treino'), findsOneWidget);
     expect(find.textContaining('Nenhum treino em'), findsOneWidget);
   });
+
+  testWidgets(
+    'opens the requested day, clamps the selection and returns to today',
+    (tester) async {
+      await pumpCalendar(tester, initialDate: DateTime(2024, 1, 31));
+      expect(find.text('No workouts on 1/31'), findsOneWidget);
+      await goToMonth(tester, next: true);
+      expect(find.text('No workouts on 2/29'), findsOneWidget);
+      await tester.tap(find.text('Today'));
+      await settle(tester);
+      expect(
+        find.text('No workouts on ${DateFormat.Md('en').format(today)}'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('month arrows load the other months, across year ends too', (
     tester,

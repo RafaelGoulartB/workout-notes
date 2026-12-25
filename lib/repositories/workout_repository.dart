@@ -418,8 +418,9 @@ class WorkoutRepository extends BaseRepository {
     final today = dateKey(DateTime.now());
     return db.rawQuery(
       '''
-      SELECT DISTINCT w.* FROM workouts w
+      SELECT DISTINCT w.*, rd.name AS routine_day_name FROM workouts w
       JOIN exercise_entries ee ON ee.workout_id = w.id
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
       WHERE w.end_time IS NULL AND w.date = ?
       ORDER BY w.created_at DESC
     ''',
@@ -441,7 +442,11 @@ class WorkoutRepository extends BaseRepository {
     final db = await this.db;
     final (from, to) = _monthRange(year, month);
     return db.rawQuery(
-      'SELECT * FROM workouts WHERE date >= ? AND date < ? ORDER BY date DESC',
+      '''
+      SELECT w.*, rd.name AS routine_day_name FROM workouts w
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
+      WHERE w.date >= ? AND w.date < ? ORDER BY w.date DESC, w.start_time DESC
+      ''',
       [from, to],
     );
   }

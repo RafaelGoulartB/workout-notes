@@ -53,18 +53,19 @@ class ActiveSessionBanner extends StatelessWidget {
       ),
     );
 
-    Widget live = subtitleText();
-    final listenable = refresh;
-    if (listenable != null) {
-      live = ListenableBuilder(
-        listenable: listenable,
-        builder: (context, _) => subtitleText(),
-      );
+    Widget liveSubtitle(BuildContext context) {
+      final listenable = refresh;
+      return listenable == null
+          ? subtitleText()
+          : ListenableBuilder(
+              listenable: listenable,
+              builder: (context, _) => subtitleText(),
+            );
     }
-    if (tickEverySecond) {
-      final inner = live;
-      live = SecondTicker(builder: (_) => inner);
-    }
+
+    final live = tickEverySecond
+        ? SecondTicker(builder: liveSubtitle)
+        : liveSubtitle(context);
 
     return FadeSlideIn(
       duration: entranceDuration,
