@@ -23,6 +23,16 @@ abstract final class NutritionMacroColors {
 String nutritionNumber(double value) =>
     NumberFormat('0.#', Intl.defaultLocale).format(value);
 
+/// Display units are localized, while snapshots keep their canonical keys.
+String nutritionQuantity(AppLocalizations loc, MealLogItem item) {
+  final amount = nutritionNumber(item.quantity);
+  return switch (item.unit.trim()) {
+    'serving' => loc.nutritionServingAmount(item.quantity, amount),
+    'unit' => loc.nutritionUnitAmount(item.quantity, amount),
+    final unit => '$amount $unit'.trim(),
+  };
+}
+
 /// Grams of a macro with its share of the daily [goal] as a thin bar.
 Widget nutritionMacroStat(
   String label,
@@ -392,6 +402,7 @@ class NutritionMealCard extends StatelessWidget {
   final String title;
   final MealLogWithItems meal;
   final VoidCallback? onOpen;
+  final VoidCallback? onRepeat;
   final VoidCallback onAdd;
   final ValueChanged<MealLogItem> onEditItem;
   final String emptyLabel;
@@ -406,6 +417,7 @@ class NutritionMealCard extends StatelessWidget {
     required this.title,
     required this.meal,
     this.onOpen,
+    this.onRepeat,
     required this.onAdd,
     required this.onEditItem,
     required this.emptyLabel,
@@ -453,7 +465,9 @@ class NutritionMealCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
-                        hasItems ? Icons.restaurant_rounded : Icons.add_rounded,
+                        hasItems
+                            ? Icons.restaurant_rounded
+                            : Icons.restaurant_outlined,
                         color: hasItems
                             ? colors.primary
                             : colors.onSurfaceVariant,
@@ -497,14 +511,18 @@ class NutritionMealCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    if (onRepeat != null && !hasItems)
+                      IconButton(
+                        key: ValueKey('$keyPrefix-repeat-$type'),
+                        tooltip: loc.nutritionRepeatPrevious,
+                        onPressed: onRepeat,
+                        icon: const Icon(Icons.history_rounded),
+                      ),
                     IconButton(
                       key: ValueKey('$keyPrefix-add-$type'),
                       tooltip: loc.nutritionAddItem,
                       onPressed: onAdd,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 36,
-                        height: 36,
-                      ),
+
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
                         backgroundColor: colors.primary.withAlpha(
@@ -577,11 +595,9 @@ class NutritionFoodRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final unit = item.unit.trim();
-    final quantity = nutritionNumber(item.quantity);
     final brand = item.brandSnapshot?.trim();
     final details = [
-      unit.isEmpty ? quantity : '$quantity $unit',
+      nutritionQuantity(AppLocalizations.of(context)!, item),
       if (detailed && brand != null && brand.isNotEmpty) brand,
     ].join(' · ');
     final calories = item.calories;
