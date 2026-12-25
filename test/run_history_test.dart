@@ -155,6 +155,93 @@ void main() {
       );
     });
 
+    test('periods end after today and cross calendar boundaries', () {
+      final now = DateTime(2024, 3, 2, 12);
+      final starts = {
+        RunHistoryPeriod.last7Days: DateTime(2024, 2, 25),
+        RunHistoryPeriod.last30Days: DateTime(2024, 2, 2),
+        RunHistoryPeriod.last90Days: DateTime(2023, 12, 4),
+        RunHistoryPeriod.thisMonth: DateTime(2024, 3),
+        RunHistoryPeriod.thisYear: DateTime(2024),
+      };
+      for (final entry in starts.entries) {
+        final query = RunHistoryFilter(period: entry.key).toQuery(now);
+        expect(query.startedFrom, entry.value);
+        expect(query.startedBefore, DateTime(2024, 3, 3));
+      }
+    });
+
+    test(
+      'a single day includes both edges, and switching presets clears it',
+      () {
+        final day = DateTime(2024, 2, 29, 17);
+        final filter = const RunHistoryFilter().copyWith(
+          customRange: (start: day, end: day),
+        );
+        expect(filter.isActive, isTrue);
+        expect(filter.toQuery(day).startedFrom, DateTime(2024, 2, 29));
+        expect(filter.toQuery(day).startedBefore, DateTime(2024, 3));
+        final all = filter.copyWith(period: RunHistoryPeriod.all);
+        expect(all.customRange, isNull);
+        expect(all.isActive, isFalse);
+        expect(all.toQuery(day).startedFrom, isNull);
+        expect(all.toQuery(day).startedBefore, isNull);
+      },
+    );
+
+    test(
+      'custom days, other filters, pages and monthly totals agree',
+      () async {
+        final start = DateTime(2025, 12, 31);
+        final end = DateTime(2026, 1, 1, 23, 59, 59, 999, 999);
+        await seed(
+          'before',
+          DateTime(2025, 12, 30, 23),
+          title: 'Tempo',
+          planWorkoutId: 'p',
+        );
+        await seed('first', start, title: 'Tempo', planWorkoutId: 'p');
+        await seed('a', end, notes: 'Tempo', planWorkoutId: 'p');
+        await seed('b', end, title: 'Tempo', planWorkoutId: 'p');
+        await seed(
+          'after',
+          DateTime(2026, 1, 2),
+          title: 'Tempo',
+          planWorkoutId: 'p',
+        );
+        await seed(
+          'bike',
+          start,
+          title: 'Tempo',
+          planWorkoutId: 'p',
+          type: 'stationary_bike',
+        );
+        await seed('long', end, title: 'Tempo', planWorkoutId: 'p', km: 12);
+        await seed('free', start, title: 'Tempo');
+        await seed('easy', end, title: 'Easy', planWorkoutId: 'p');
+
+        final query = const RunHistoryFilter()
+            .copyWith(customRange: (start: start, end: end))
+            .copyWith(
+              type: RunHistoryType.run,
+              distance: RunHistoryDistance.from5to10,
+              onlyPlan: true,
+              query: ' tempo ',
+            )
+            .toQuery(DateTime(2026, 6));
+        final first = await repository.searchActivities(query, limit: 1);
+        final rest = await repository.searchActivities(query, offset: 1);
+        expect([...first, ...rest].map((a) => a.id), ['b', 'a', 'first']);
+        final totals = await repository.summarizeActivities(query);
+        expect(totals.count, 3);
+        expect(totals.distanceMeters, 15000);
+        expect(totals.movingTimeSeconds, 15 * 330);
+        final months = await repository.monthlyTotals(query);
+        expect(months['2025-12']!.count, 1);
+        expect(months['2026-01']!.count, 2);
+      },
+    );
+
     test('the filter presets turn into query bounds', () {
       final now = DateTime(2026, 9, 28, 15);
       final query = const RunHistoryFilter(

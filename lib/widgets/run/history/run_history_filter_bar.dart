@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity_filter.dart';
+import 'package:workout_notes/utils/app_locale.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 
 String runHistoryTypeLabel(AppLocalizations loc, RunHistoryType type) =>
     switch (type) {
@@ -13,8 +16,11 @@ String runHistoryTypeLabel(AppLocalizations loc, RunHistoryType type) =>
 String runHistoryPeriodLabel(AppLocalizations loc, RunHistoryPeriod period) =>
     switch (period) {
       RunHistoryPeriod.all => loc.runHistoryPeriodAll,
+      RunHistoryPeriod.last7Days => loc.runHistoryPeriod7,
       RunHistoryPeriod.last30Days => loc.runHistoryPeriod30,
       RunHistoryPeriod.last90Days => loc.runHistoryPeriod90,
+      RunHistoryPeriod.custom => loc.runHistoryPeriodCustom,
+      RunHistoryPeriod.thisMonth => loc.runHistoryPeriodMonth,
       RunHistoryPeriod.thisYear => loc.runHistoryPeriodYear,
     };
 
@@ -28,7 +34,7 @@ String runHistoryDistanceLabel(
   RunHistoryDistance.over10 => loc.runHistoryDistanceOver10,
 };
 
-/// Search field plus a horizontally scrolling row of filter chips.
+/// Keep the period selector visible even when the type chips fill the screen.
 class RunHistoryFilterBar extends StatelessWidget {
   final RunHistoryFilter filter;
   final TextEditingController searchController;
@@ -42,6 +48,42 @@ class RunHistoryFilterBar extends StatelessWidget {
     required this.onQueryChanged,
     required this.onChanged,
   });
+
+  String _periodLabel(AppLocalizations loc) {
+    final range = filter.customRange;
+    if (range == null) {
+      return filter.period == RunHistoryPeriod.all
+          ? loc.runHistoryFilterPeriod
+          : runHistoryPeriodLabel(loc, filter.period);
+    }
+    final format = DateFormat.yMd(AppLocale.intlName(loc.localeName));
+    final start = format.format(range.start);
+    if (isSameDay(range.start, range.end)) return start;
+    return '$start – ${format.format(range.end)}';
+  }
+
+  Future<void> _selectPeriod(
+    BuildContext context,
+    RunHistoryPeriod period,
+  ) async {
+    if (period != RunHistoryPeriod.custom) {
+      onChanged(filter.copyWith(period: period));
+      return;
+    }
+    final range = filter.customRange;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      initialDateRange: range == null
+          ? null
+          : DateTimeRange(start: range.start, end: range.end),
+    );
+    if (!context.mounted || picked == null) return;
+    onChanged(
+      filter.copyWith(customRange: (start: picked.start, end: picked.end)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,68 +121,77 @@ class RunHistoryFilterBar extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: 48,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            children: [
-              for (final type in RunHistoryType.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    key: ValueKey('runHistoryType_${type.name}'),
-                    label: Text(runHistoryTypeLabel(loc, type)),
-                    selected: filter.type == type,
-                    showCheckmark: false,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => onChanged(filter.copyWith(type: type)),
-                  ),
-                ),
+        _ChipRow(
+          children: [
+            for (final type in RunHistoryType.values)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  key: const ValueKey('runHistoryPlanOnly'),
-                  label: Text(loc.runHistoryFilterPlanOnly),
-                  selected: filter.onlyPlan,
+                child: ChoiceChip(
+                  key: ValueKey('runHistoryType_${type.name}'),
+                  label: Text(runHistoryTypeLabel(loc, type)),
+                  selected: filter.type == type,
                   showCheckmark: false,
-                  avatar: const Icon(Icons.event_note_rounded, size: 16),
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (value) =>
-                      onChanged(filter.copyWith(onlyPlan: value)),
+                  onSelected: (_) => onChanged(filter.copyWith(type: type)),
                 ),
               ),
-              _MenuChip<RunHistoryPeriod>(
-                key: const ValueKey('runHistoryPeriod'),
-                icon: Icons.calendar_month_outlined,
-                label: filter.period == RunHistoryPeriod.all
-                    ? loc.runHistoryFilterPeriod
-                    : runHistoryPeriodLabel(loc, filter.period),
-                active: filter.period != RunHistoryPeriod.all,
-                values: RunHistoryPeriod.values,
-                selected: filter.period,
-                labelOf: (v) => runHistoryPeriodLabel(loc, v),
-                onSelected: (v) => onChanged(filter.copyWith(period: v)),
+          ],
+        ),
+        _ChipRow(
+          children: [
+            _MenuChip<RunHistoryPeriod>(
+              key: const ValueKey('runHistoryPeriod'),
+              icon: Icons.calendar_month_outlined,
+              label: _periodLabel(loc),
+              active: filter.period != RunHistoryPeriod.all,
+              values: RunHistoryPeriod.values,
+              selected: filter.period,
+              labelOf: (v) => runHistoryPeriodLabel(loc, v),
+              onSelected: (v) => _selectPeriod(context, v),
+            ),
+            const SizedBox(width: 8),
+            _MenuChip<RunHistoryDistance>(
+              key: const ValueKey('runHistoryDistance'),
+              icon: Icons.straighten_rounded,
+              label: filter.distance == RunHistoryDistance.any
+                  ? loc.runHistoryFilterDistance
+                  : runHistoryDistanceLabel(loc, filter.distance),
+              active: filter.distance != RunHistoryDistance.any,
+              values: RunHistoryDistance.values,
+              selected: filter.distance,
+              labelOf: (v) => runHistoryDistanceLabel(loc, v),
+              onSelected: (v) => onChanged(filter.copyWith(distance: v)),
+            ),
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilterChip(
+                key: const ValueKey('runHistoryPlanOnly'),
+                label: Text(loc.runHistoryFilterPlanOnly),
+                selected: filter.onlyPlan,
+                showCheckmark: false,
+                avatar: const Icon(Icons.event_note_rounded, size: 16),
+                onSelected: (value) =>
+                    onChanged(filter.copyWith(onlyPlan: value)),
               ),
-              const SizedBox(width: 8),
-              _MenuChip<RunHistoryDistance>(
-                key: const ValueKey('runHistoryDistance'),
-                icon: Icons.straighten_rounded,
-                label: filter.distance == RunHistoryDistance.any
-                    ? loc.runHistoryFilterDistance
-                    : runHistoryDistanceLabel(loc, filter.distance),
-                active: filter.distance != RunHistoryDistance.any,
-                values: RunHistoryDistance.values,
-                selected: filter.distance,
-                labelOf: (v) => runHistoryDistanceLabel(loc, v),
-                onSelected: (v) => onChanged(filter.copyWith(distance: v)),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );
   }
+}
+
+class _ChipRow extends StatelessWidget {
+  final List<Widget> children;
+
+  const _ChipRow({required this.children});
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(children: children),
+  );
 }
 
 /// Chip that opens a single-choice popup menu.
@@ -169,37 +220,54 @@ class _MenuChip<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final foreground = active ? colors.onSecondaryContainer : null;
-    return PopupMenuButton<T>(
-      tooltip: label,
-      onSelected: onSelected,
-      itemBuilder: (_) => [
-        for (final value in values)
-          CheckedPopupMenuItem<T>(
-            value: value,
-            checked: value == selected,
-            child: Text(labelOf(value)),
-          ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? colors.secondaryContainer : null,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: active ? Colors.transparent : colors.outlineVariant,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: foreground),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(color: foreground),
+    return Semantics(
+      selected: active,
+      button: true,
+      child: PopupMenuButton<T>(
+        tooltip: label,
+        onSelected: onSelected,
+        itemBuilder: (_) => [
+          for (final value in values)
+            CheckedPopupMenuItem<T>(
+              value: value,
+              checked: value == selected,
+              child: Text(labelOf(value)),
             ),
-            Icon(Icons.arrow_drop_down_rounded, size: 18, color: foreground),
-          ],
+        ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: active ? colors.secondaryContainer : null,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: active ? Colors.transparent : colors.outlineVariant,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 16, color: foreground),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: foreground,
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 18,
+                    color: foreground,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

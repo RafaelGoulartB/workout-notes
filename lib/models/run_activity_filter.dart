@@ -58,16 +58,24 @@ enum RunHistoryType {
   };
 }
 
+typedef RunHistoryRange = ({DateTime start, DateTime end});
+
 enum RunHistoryPeriod {
   all,
+  last7Days,
   last30Days,
   last90Days,
-  thisYear;
+  thisMonth,
+  thisYear,
+  custom;
 
-  DateTime? startFor(DateTime now) => switch (this) {
+  DateTime? startFor(DateTime now, [RunHistoryRange? range]) => switch (this) {
     RunHistoryPeriod.all => null,
+    RunHistoryPeriod.last7Days => addDays(now, -6),
     RunHistoryPeriod.last30Days => addDays(now, -29),
     RunHistoryPeriod.last90Days => addDays(now, -89),
+    RunHistoryPeriod.custom => dayOf(range!.start),
+    RunHistoryPeriod.thisMonth => DateTime(now.year, now.month),
     RunHistoryPeriod.thisYear => DateTime(now.year, 1, 1),
   };
 }
@@ -95,6 +103,9 @@ enum RunHistoryDistance {
 class RunHistoryFilter {
   final RunHistoryType type;
   final RunHistoryPeriod period;
+
+  /// Both endpoints are inclusive local calendar days.
+  final RunHistoryRange? customRange;
   final RunHistoryDistance distance;
   final bool onlyPlan;
   final String query;
@@ -102,10 +113,11 @@ class RunHistoryFilter {
   const RunHistoryFilter({
     this.type = RunHistoryType.all,
     this.period = RunHistoryPeriod.all,
+    this.customRange,
     this.distance = RunHistoryDistance.any,
     this.onlyPlan = false,
     this.query = '',
-  });
+  }) : assert((period == RunHistoryPeriod.custom) == (customRange != null));
 
   /// True when anything narrows the list (the search text counts).
   bool get isActive =>
@@ -118,12 +130,16 @@ class RunHistoryFilter {
   RunHistoryFilter copyWith({
     RunHistoryType? type,
     RunHistoryPeriod? period,
+    RunHistoryRange? customRange,
     RunHistoryDistance? distance,
     bool? onlyPlan,
     String? query,
   }) => RunHistoryFilter(
     type: type ?? this.type,
-    period: period ?? this.period,
+    period: customRange != null
+        ? RunHistoryPeriod.custom
+        : period ?? this.period,
+    customRange: customRange ?? (period == null ? this.customRange : null),
     distance: distance ?? this.distance,
     onlyPlan: onlyPlan ?? this.onlyPlan,
     query: query ?? this.query,
@@ -131,7 +147,10 @@ class RunHistoryFilter {
 
   RunActivityFilter toQuery(DateTime now) => RunActivityFilter(
     types: type.cardioTypes,
-    startedFrom: period.startFor(now),
+    startedFrom: period.startFor(now, customRange),
+    startedBefore: period == RunHistoryPeriod.all
+        ? null
+        : addDays(customRange?.end ?? now, 1),
     minDistanceMeters: distance.minMeters,
     maxDistanceMeters: distance.maxMeters,
     onlyPlanWorkouts: onlyPlan,
