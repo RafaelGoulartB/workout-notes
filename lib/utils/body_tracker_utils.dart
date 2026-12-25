@@ -91,11 +91,12 @@ String formatMeasurementValue(
 ) {
   final value = (measurement['value'] as num?)?.toDouble();
   if (value == null) return '--';
+  final unit = measurement['unit'] as String? ?? type.unit;
   final secondary = (measurement['secondary_value'] as num?)?.toDouble();
   if (type.id == 'bloodPressure' && secondary != null) {
-    return '${AppNumberFormat.decimal(value, 0)}/${AppNumberFormat.decimal(secondary, 0)} ${type.unit}';
+    return '${AppNumberFormat.decimal(value, 0)}/${AppNumberFormat.decimal(secondary, 0)} $unit';
   }
-  return '${AppNumberFormat.decimal(value, 1)} ${type.unit}';
+  return '${AppNumberFormat.decimal(value, 1)} $unit';
 }
 
 /// Whether a falling value is progress for [typeId]. Weight, body fat and the

@@ -313,6 +313,7 @@
   "bodyTrackerSystolic": "Systolic",
   "bodyTrackerDiastolic": "Diastolic",
   "bodyTrackerAddTitle": "Add {type}",
+  "bodyTrackerEditTitle": "Edit {type}",
   "bodyTrackerComment": "Comment",
   "bodyTrackerSave": "Save",
   "bodyTrackerSaved": "✅ Measurement saved!",

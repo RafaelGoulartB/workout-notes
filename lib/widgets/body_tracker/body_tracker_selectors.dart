@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/utils/body_tracker_utils.dart';
 
 /// Dropdown selector for time of day (used in add-measurement sheet).
 class TimeOfDaySelector extends StatelessWidget {
@@ -17,6 +18,7 @@ class TimeOfDaySelector extends StatelessWidget {
     final loc = AppLocalizations.of(context)!;
     return DropdownButtonFormField<String>(
       initialValue: value,
+      isExpanded: true,
       decoration: InputDecoration(
         labelText: loc.bodyTrackerTimeOfDay,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -27,23 +29,37 @@ class TimeOfDaySelector extends StatelessWidget {
         isDense: true,
       ),
       items: [
-        DropdownMenuItem(value: null, child: Text(loc.bodyTrackerNotInformed)),
         DropdownMenuItem(
-          value: 'morning',
-          child: Text('\u{1F305} ${loc.bodyTrackerMorning}'),
+          value: null,
+          child: Text(
+            loc.bodyTrackerNotInformed,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        DropdownMenuItem(
-          value: 'afternoon',
-          child: Text('\u{2600}\u{FE0F} ${loc.bodyTrackerAfternoon}'),
-        ),
-        DropdownMenuItem(
-          value: 'evening',
-          child: Text('\u{1F306} ${loc.bodyTrackerEvening}'),
-        ),
-        DropdownMenuItem(
-          value: 'night',
-          child: Text('\u{1F319} ${loc.bodyTrackerNight}'),
-        ),
+        for (final period in {
+          'morning',
+          'afternoon',
+          'evening',
+          'night',
+          ?value,
+        })
+          DropdownMenuItem(
+            value: period,
+            child: Builder(
+              builder: (context) {
+                final (icon, label) = timeOfDayData(period, context);
+                return Row(
+                  children: [
+                    Icon(icon, size: 18),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
       ],
       onChanged: onChanged,
     );
@@ -160,9 +176,11 @@ class SideSelector extends StatelessWidget {
                 children: [
                   const Icon(Icons.arrow_back, size: 16, color: Colors.blue),
                   const SizedBox(width: 6),
-                  Text(
-                    loc.bodyTrackerLeft,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  Flexible(
+                    child: Text(
+                      loc.bodyTrackerLeft,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ],
               ),
@@ -190,9 +208,11 @@ class SideSelector extends StatelessWidget {
                 children: [
                   const Icon(Icons.arrow_forward, size: 16, color: Colors.red),
                   const SizedBox(width: 6),
-                  Text(
-                    loc.bodyTrackerRight,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  Flexible(
+                    child: Text(
+                      loc.bodyTrackerRight,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ],
               ),
