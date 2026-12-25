@@ -27,6 +27,8 @@ class _RoutineFormScreenState extends State<RoutineFormScreen>
   final _repo = DatabaseHelper.instance.routineRepo;
   RoutineSummary? _routine;
   String? _nextDayId;
+  List<RoutineDaySummary>? _pendingOrder;
+  bool _savingDays = false;
 
   @override
   void initState() {
@@ -35,6 +37,7 @@ class _RoutineFormScreenState extends State<RoutineFormScreen>
   }
 
   Future<void> _load() => guardedLoad(() async {
+    final token = loadToken;
     final routine = await _repo.getRoutineSummary(widget.routineId);
     String? nextDayId;
     if (routine != null) {
@@ -49,7 +52,7 @@ class _RoutineFormScreenState extends State<RoutineFormScreen>
       }
       nextDayId ??= pickNextDayId(routine);
     }
-    if (!mounted) return;
+    if (!mounted || !isLoadCurrent(token)) return;
     setState(() {
       _routine = routine;
       _nextDayId = nextDayId;
@@ -57,18 +60,81 @@ class _RoutineFormScreenState extends State<RoutineFormScreen>
     });
   });
 
-  Future<void> _addDay() async {
+  Future<void> _addDay({({String id, String name})? source}) async {
+    if (_savingDays) return;
     final loc = AppLocalizations.of(context)!;
     final details = await showRoutineDetailsSheet(
       context,
-      title: loc.routinesNewDay,
+      title: source == null ? loc.routinesNewDay : loc.routineFormDayDuplicate,
       nameLabel: loc.routinesDayName,
       nameHint: loc.routinesDayNameHint,
-      submitLabel: loc.routinesAddDay,
+      initialName: source == null
+          ? ''
+          : loc.routinesDuplicateSuffix(source.name),
+      submitLabel: source == null ? loc.routinesAddDay : loc.routinesDuplicate,
     );
-    if (details == null) return;
-    await _repo.addRoutineDay(widget.routineId, details.name);
+    if (!mounted || details == null) return;
+    await _saveDays(() async {
+      if (source == null) {
+        await _repo.addRoutineDay(widget.routineId, details.name);
+      } else {
+        final id = await _repo.duplicateRoutineDay(
+          widget.routineId,
+          source.id,
+          details.name,
+        );
+        if (id == null) throw StateError('Source day no longer exists');
+        if (mounted) {
+          showAppSnack(context, loc.routineFormDayAdded(details.name));
+        }
+      }
+    });
+  }
+
+  Future<void> _reorderDays(
+    List<RoutineDaySummary> current,
+    int from,
+    int to,
+  ) async {
+    if (_savingDays || from == to || current != _routine?.days) return;
+    final days = [...current];
+    days.insert(to, days.removeAt(from));
+    await _saveDays(
+      () => _repo.reorderRoutineDays(
+        widget.routineId,
+        days.map((d) => d.id).toList(),
+      ),
+      order: days,
+    );
+  }
+
+  // Keep drag feedback immediate. Reload after either result to restore the
+  // persisted order on failure and refresh the summary and next-day badge.
+  Future<void> _saveDays(
+    Future<void> Function() write, {
+    List<RoutineDaySummary>? order,
+  }) async {
+    setState(() {
+      _savingDays = true;
+      _pendingOrder = order;
+    });
+    try {
+      await write();
+    } catch (error, stack) {
+      debugPrint('Saving routine days failed: $error\n$stack');
+      if (!mounted) return;
+      final loc = AppLocalizations.of(context)!;
+      showAppSnack(
+        context,
+        order == null ? loc.commonSomethingWentWrong : loc.commonReorderError,
+      );
+    }
     if (mounted) await _load();
+    if (!mounted) return;
+    setState(() {
+      _savingDays = false;
+      _pendingOrder = null;
+    });
   }
 
   Future<void> _editDetails() async {
@@ -193,30 +259,63 @@ class _RoutineFormScreenState extends State<RoutineFormScreen>
           ? _buildEmptyDays(context, loc, routine)
           : RefreshIndicator(
               onRefresh: _load,
-              child: ListView(
-                padding: AppUi.screenPadding.copyWith(top: 8),
-                children: [
-                  RoutineHero(routine: routine),
-                  const SizedBox(height: 12),
-                  RoutineWeeklyMusclesCard(muscles: routine.muscles),
-                  AppSectionHeader(
-                    loc.routineDaysSection,
-                    padding: const EdgeInsets.fromLTRB(4, 20, 0, 10),
-                  ),
-                  for (var i = 0; i < routine.days.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: RoutineDayCard(
-                        day: routine.days[i],
-                        index: i,
-                        isNext: routine.days[i].id == _nextDayId,
-                        onOpen: () => _openDay(routine.days[i], i),
-                        onStart: () => _startDay(routine.days[i]),
-                      ),
-                    ),
-                ],
+              child: _buildDays(context, loc, routine),
+            ),
+    );
+  }
+
+  Widget _buildDays(
+    BuildContext context,
+    AppLocalizations loc,
+    RoutineSummary routine,
+  ) {
+    final days = _pendingOrder ?? routine.days;
+    return ReorderableListView.builder(
+      padding: AppUi.screenPadding.copyWith(top: 8),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RoutineHero(routine: routine),
+          const SizedBox(height: 12),
+          RoutineWeeklyMusclesCard(muscles: routine.muscles),
+          AppSectionHeader(
+            loc.routineDaysSection,
+            padding: const EdgeInsets.fromLTRB(4, 20, 0, 8),
+          ),
+          if (days.length > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+              child: Text(
+                loc.routineFormDayReorderHint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
+        ],
+      ),
+      itemCount: days.length,
+      buildDefaultDragHandles: days.length > 1 && !_savingDays,
+      onReorderItem: (from, to) => _reorderDays(days, from, to),
+      itemBuilder: (_, i) {
+        final day = days[i];
+        return Padding(
+          key: ValueKey(day.id),
+          padding: const EdgeInsets.only(bottom: 10),
+          child: RoutineDayCard(
+            day: day,
+            index: i,
+            isNext: day.id == _nextDayId,
+            onOpen: () => _openDay(day, i),
+            onStart: () => _startDay(day),
+            onDuplicate: (name) => _addDay(source: (id: day.id, name: name)),
+            onMoveUp: i == 0 ? null : () => _reorderDays(days, i, i - 1),
+            onMoveDown: i == days.length - 1
+                ? null
+                : () => _reorderDays(days, i, i + 1),
+          ),
+        );
+      },
     );
   }
 

@@ -133,42 +133,83 @@ class RoutineRepository extends BaseRepository {
         orderBy: 'order_index ASC',
       );
       for (final day in days) {
-        final newDayId = uuid.v4();
-        await txn.insert('routine_days', {
-          ...day,
-          'id': newDayId,
-          'routine_id': newId,
-        });
-        final exercises = await txn.query(
-          'routine_exercises',
-          where: 'routine_day_id = ?',
-          whereArgs: [day['id']],
-          orderBy: 'order_index ASC',
-        );
-        for (final exercise in exercises) {
-          final newExerciseId = uuid.v4();
-          await txn.insert('routine_exercises', {
-            ...exercise,
-            'id': newExerciseId,
-            'routine_day_id': newDayId,
-          });
-          final sets = await txn.query(
-            'predefined_sets',
-            where: 'routine_exercise_id = ?',
-            whereArgs: [exercise['id']],
-            orderBy: 'order_index ASC',
-          );
-          for (final set in sets) {
-            await txn.insert('predefined_sets', {
-              ...set,
-              'id': uuid.v4(),
-              'routine_exercise_id': newExerciseId,
-            });
-          }
-        }
+        await _copyDay(txn, day, routineId: newId);
       }
       return newId;
     });
+  }
+
+  /// Appends an independent copy, or returns null if the source day no
+  /// longer belongs to this routine.
+  Future<String?> duplicateRoutineDay(
+    String routineId,
+    String dayId,
+    String newName,
+  ) async {
+    final name = newName.trim();
+    if (name.isEmpty) throw ArgumentError.value(newName, 'newName');
+    final db = await this.db;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'routine_days',
+        where: 'routine_id = ? AND id = ?',
+        whereArgs: [routineId, dayId],
+      );
+      if (rows.isEmpty) return null;
+      return _copyDay(
+        txn,
+        rows.single,
+        routineId: routineId,
+        name: name,
+        orderIndex: await _nextDayIndex(txn, routineId),
+      );
+    });
+  }
+
+  Future<String> _copyDay(
+    Transaction txn,
+    Map<String, Object?> day, {
+    required String routineId,
+    String? name,
+    int? orderIndex,
+  }) async {
+    const uuid = Uuid();
+    final newDayId = uuid.v4();
+    await txn.insert('routine_days', {
+      ...day,
+      'id': newDayId,
+      'routine_id': routineId,
+      'name': ?name,
+      'order_index': ?orderIndex,
+    });
+    final exercises = await txn.query(
+      'routine_exercises',
+      where: 'routine_day_id = ?',
+      whereArgs: [day['id']],
+      orderBy: 'order_index ASC',
+    );
+    for (final exercise in exercises) {
+      final newExerciseId = uuid.v4();
+      await txn.insert('routine_exercises', {
+        ...exercise,
+        'id': newExerciseId,
+        'routine_day_id': newDayId,
+      });
+      final sets = await txn.query(
+        'predefined_sets',
+        where: 'routine_exercise_id = ?',
+        whereArgs: [exercise['id']],
+        orderBy: 'order_index ASC',
+      );
+      for (final set in sets) {
+        await txn.insert('predefined_sets', {
+          ...set,
+          'id': uuid.v4(),
+          'routine_exercise_id': newExerciseId,
+        });
+      }
+    }
+    return newDayId;
   }
 
   Future<Map<String, dynamic>?> getRoutine(String id) async {
@@ -207,24 +248,59 @@ class RoutineRepository extends BaseRepository {
     );
   }
 
+  // Deleting a day can leave gaps, so COUNT(*) may already be taken.
+  Future<int> _nextDayIndex(Transaction txn, String routineId) async {
+    final rows = await txn.rawQuery(
+      'SELECT MAX(order_index) FROM routine_days WHERE routine_id = ?',
+      [routineId],
+    );
+    return (Sqflite.firstIntValue(rows) ?? -1) + 1;
+  }
+
   Future<String> addRoutineDay(String routineId, String name) async {
     final db = await this.db;
-    final id = const Uuid().v4();
-    final count =
-        Sqflite.firstIntValue(
-          await db.rawQuery(
-            'SELECT COUNT(*) FROM routine_days WHERE routine_id = ?',
-            [routineId],
-          ),
-        ) ??
-        0;
-    await db.insert('routine_days', {
-      'id': id,
-      'routine_id': routineId,
-      'name': name,
-      'order_index': count,
+    return db.transaction((txn) async {
+      final id = const Uuid().v4();
+      await txn.insert('routine_days', {
+        'id': id,
+        'routine_id': routineId,
+        'name': name,
+        'order_index': await _nextDayIndex(txn, routineId),
+      });
+      return id;
     });
-    return id;
+  }
+
+  /// Accept only a complete permutation of this routine's current days.
+  /// Keep the original IDs so existing workouts still point to the same day.
+  Future<void> reorderRoutineDays(
+    String routineId,
+    List<String> orderedIds,
+  ) async {
+    final ids = List<String>.of(orderedIds);
+    final db = await this.db;
+    await db.transaction((txn) async {
+      final days = await txn.query(
+        'routine_days',
+        columns: ['id'],
+        where: 'routine_id = ?',
+        whereArgs: [routineId],
+      );
+      final remaining = days.map((day) => day['id']).toSet();
+      if (days.length != ids.length || !ids.every(remaining.remove)) {
+        throw StateError('Routine days changed or invalid day order');
+      }
+      final batch = txn.batch();
+      for (final (index, id) in ids.indexed) {
+        batch.update(
+          'routine_days',
+          {'order_index': index},
+          where: 'routine_id = ? AND id = ?',
+          whereArgs: [routineId, id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> deleteRoutineDay(String id) async {
