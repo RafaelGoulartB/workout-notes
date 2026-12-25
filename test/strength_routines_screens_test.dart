@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/routine_day_editor_screen.dart';
 import 'package:workout_notes/screens/workout/routines_screen.dart';
@@ -12,10 +13,10 @@ import 'package:workout_notes/widgets/strength/routines/routine_exercise_card.da
 import 'support/ai_test_db.dart';
 import 'support/strength_routines_seed.dart';
 
-Widget _app(Widget home) => MaterialApp(
+Widget _app(Widget home, {String language = 'pt'}) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
+  locale: Locale(language),
   home: home,
 );
 
@@ -135,6 +136,125 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('10 a 20 séries'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  Future<void> openDays(WidgetTester tester, {String language = 'pt'}) async {
+    tester.view.physicalSize = const Size(360, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(const RoutineFormScreen(routineId: 'r1'), language: language),
+    );
+    await _settle(tester);
+  }
+
+  Future<void> openOptions(WidgetTester tester, String tooltip) async {
+    final button = find.byTooltip(tooltip);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  Future<List<String>?> dayNames(WidgetTester tester) =>
+      tester.runAsync(() async {
+        final days = await DatabaseHelper.instance.routineRepo.getRoutineDays(
+          'r1',
+        );
+        return days.map((d) => d['name'] as String).toList();
+      });
+
+  testWidgets(
+    'duplicate suggests a name, allows cancel and saves a renamed day',
+    (tester) async {
+      await openDays(tester);
+      Future<void> duplicate() async {
+        await openOptions(tester, 'Opções de Push');
+        expect(find.text('Mover para cima'), findsNothing);
+        await tester.tap(find.text('Duplicar dia'));
+        await tester.pumpAndSettle();
+      }
+
+      await duplicate();
+      expect(find.text('Push (cópia)'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '  ');
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Duplicar'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(await dayNames(tester), ['Push', 'Pull']);
+      await duplicate();
+      await tester.enterText(find.byType(TextField), '  Peito B ');
+      await tester.pump();
+      await tester.tap(find.text('Duplicar'));
+      await _settle(tester);
+      expect(await dayNames(tester), ['Push', 'Pull', 'Peito B']);
+      expect(find.text('Peito B'), findsOneWidget);
+      expect(find.byTooltip('Opções de Peito B'), findsOneWidget);
+    },
+  );
+
+  testWidgets('day menu persists moves and reflects the new boundaries', (
+    tester,
+  ) async {
+    await openDays(tester, language: 'en');
+    await openOptions(tester, 'Options for Push');
+    expect(find.text('Move up'), findsNothing);
+    expect(find.text('Duplicate day'), findsOneWidget);
+    await tester.tap(find.text('Move down'));
+    await _settle(tester);
+    expect(await dayNames(tester), ['Pull', 'Push']);
+    expect(
+      tester.getTopLeft(find.text('Pull')).dy,
+      lessThan(tester.getTopLeft(find.text('Push')).dy),
+    );
+    await openOptions(tester, 'Options for Push');
+    expect(find.text('Move down'), findsNothing);
+    await tester.tap(find.text('Move up'));
+    await _settle(tester);
+    expect(await dayNames(tester), ['Push', 'Pull']);
+  });
+
+  testWidgets(
+    'a stale move reloads the remaining day and explains the failure',
+    (tester) async {
+      await openDays(tester);
+      await openOptions(tester, 'Opções de Push');
+      await tester.runAsync(
+        () => DatabaseHelper.instance.routineRepo.deleteRoutineDay('d2'),
+      );
+      await tester.tap(find.text('Mover para baixo'));
+      await _settle(tester);
+      expect(find.text('Erro ao reordenar.'), findsOneWidget);
+      expect(find.text('Pull'), findsNothing);
+      expect(find.textContaining('Toque e segure'), findsNothing);
+      await openOptions(tester, 'Opções de Push');
+      expect(find.text('Duplicar dia'), findsOneWidget);
+      expect(find.textContaining('Mover para'), findsNothing);
+    },
+  );
+
+  testWidgets('dragging a day down persists the final drop position', (
+    tester,
+  ) async {
+    await openDays(tester);
+    final from = tester.getCenter(find.byKey(const ValueKey('d1')));
+    final nextHeight = tester.getSize(find.byKey(const ValueKey('d2'))).height;
+    final gesture = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    await gesture.moveTo(from + Offset(0, nextHeight * 0.75));
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await _settle(tester, rounds: 10);
+    expect(await dayNames(tester), ['Pull', 'Push']);
   });
 
   testWidgets('day editor summarizes the day and confirms removals', (
