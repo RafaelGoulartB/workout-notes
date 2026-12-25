@@ -237,25 +237,24 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${_exercises.length} ${loc.commonExercises}',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  dateStr[0].toUpperCase() + dateStr.substring(1),
+                  style: theme.textTheme.titleSmall,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '$_totalSets ${loc.commonSets}',
-                  style: theme.textTheme.bodySmall?.copyWith(
+                const SizedBox(height: 4),
+                DefaultTextStyle(
+                  style: theme.textTheme.bodyMedium!.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    children: [
+                      Text(loc.strengthHomeExercisesCount(_exercises.length)),
+                      Text(loc.strengthHomeSetsCount(_totalSets)),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-          Text(
-            dateStr[0].toUpperCase() + dateStr.substring(1),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -1060,8 +1059,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     final newDate = await showDatePicker(
       context: context,
       initialDate: currentDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(currentDate.year < 2020 ? currentDate.year : 2020),
+      lastDate: DateTime(currentDate.year + 10, 12, 31),
       helpText: loc.workoutDetailSelectDate,
     );
     if (newDate == null || !mounted) return;
@@ -1084,8 +1083,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     final newDate = await showDatePicker(
       context: context,
       initialDate: currentDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(currentDate.year < 2020 ? currentDate.year : 2020),
+      lastDate: DateTime(currentDate.year + 10, 12, 31),
       helpText: loc.workoutDetailCopy,
     );
     if (newDate == null || !mounted) return;
