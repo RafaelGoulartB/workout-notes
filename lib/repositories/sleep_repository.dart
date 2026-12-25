@@ -21,6 +21,16 @@ class SleepRepository extends BaseRepository {
     return rows.map(SleepEntry.fromMap).toList();
   }
 
+  /// Dates only, so the history picker doesn't need to load every night.
+  Future<List<DateTime>> recordedDates() async {
+    final rows = await (await db).query(
+      'sleep_entries',
+      columns: ['date'],
+      orderBy: 'date ASC',
+    );
+    return [for (final row in rows) DateTime.parse(row['date'] as String)];
+  }
+
   Future<int> getEntryCount() async {
     final result = await (await db).rawQuery(
       'SELECT COUNT(*) AS count FROM sleep_entries',

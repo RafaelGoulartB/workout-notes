@@ -348,8 +348,34 @@ class StrengthRepository extends BaseRepository {
     ];
   }
 
-  /// A routine day with its exercise count, muscle groups and estimated
-  /// duration, in two queries.
+  /// Prefer time actually spent on this routine day. A median resists
+  /// unusually short sessions and forgotten timers. With little history,
+  /// use the template's execution and rest times instead.
+  Future<int?> _typicalDuration(Database database, String dayId) async {
+    final rows = await database.rawQuery(
+      '''
+      SELECT w.duration_seconds
+      FROM workouts w
+      WHERE w.routine_day_id = ? AND w.end_time IS NOT NULL
+        AND w.duration_seconds > 0 AND EXISTS (
+          SELECT 1 FROM exercise_entries ee
+          JOIN sets s ON s.exercise_entry_id = ee.id
+          JOIN exercises e ON e.id = ee.exercise_id
+          LEFT JOIN exercise_categories c ON c.id = e.category_id
+          WHERE ee.workout_id = w.id AND s.is_complete = 1
+            AND IFNULL(s.is_warmup, 0) = 0 AND $_anaerobic
+        )
+      ORDER BY w.date DESC, w.start_time DESC, w.id DESC LIMIT 5
+    ''',
+      [dayId],
+    );
+    if (rows.length < 3) return null;
+    final times = rows.map((r) => r['duration_seconds'] as int).toList()
+      ..sort();
+    final mid = times.length ~/ 2;
+    return (times[mid] + times[(times.length - 1) ~/ 2]) ~/ 2;
+  }
+
   Future<StrengthRoutineDayInfo?> loadRoutineDayInfo(
     String routineDayId,
   ) async {
@@ -381,8 +407,11 @@ class StrengthRepository extends BaseRepository {
       [routineDayId],
     );
 
+    final typical = exerciseRows.isEmpty
+        ? null
+        : await _typicalDuration(database, routineDayId);
     final setsByExercise = <String, List<WorkoutEstimateSet>>{};
-    if (exerciseRows.isNotEmpty) {
+    if (typical == null && exerciseRows.isNotEmpty) {
       final ids = [for (final row in exerciseRows) row['id'] as String];
       final setRows = await database.rawQuery('''
         SELECT routine_exercise_id, reps, time_seconds
@@ -423,13 +452,15 @@ class StrengthRepository extends BaseRepository {
       dayName: day['name'] as String? ?? '',
       exerciseCount: exerciseRows.length,
       categories: [for (final id in orderedIds) categories[id]!],
-      estimatedSeconds: WorkoutEstimateCalculator.estimateDurationSeconds([
-        for (final row in exerciseRows)
-          WorkoutEstimateExercise(
-            restTimeSeconds: (row['rest'] as num?)?.toInt(),
-            sets: setsByExercise[row['id'] as String] ?? const [],
-          ),
-      ]),
+      estimatedSeconds:
+          typical ??
+          WorkoutEstimateCalculator.estimateDurationSeconds([
+            for (final row in exerciseRows)
+              WorkoutEstimateExercise(
+                restTimeSeconds: (row['rest'] as num?)?.toInt(),
+                sets: setsByExercise[row['id'] as String] ?? const [],
+              ),
+          ]),
     );
   }
 }

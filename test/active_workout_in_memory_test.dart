@@ -67,6 +67,13 @@ void main() {
     expect(find.text('0/2'), findsOneWidget);
     expect(_setCircle, findsNWidgets(2));
 
+    await tester.tap(find.byTooltip('Collapse exercises'));
+    await tester.pumpAndSettle();
+    expect(_setCircle, findsNothing);
+    await tester.tap(find.byIcon(Icons.expand_more).first);
+    await tester.pumpAndSettle();
+    expect(_setCircle, findsNWidgets(2));
+
     // Out-of-band edit: a full reload would now count only one working set.
     await tester.runAsync(
       () =>

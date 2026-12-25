@@ -51,40 +51,53 @@ class _SleepWeekCardState extends State<SleepWeekCard> {
                   inWeek.length)
               .round();
 
+    final metrics = <Widget>[
+      AppStatTile(
+        label: loc.sleepAverageSleep,
+        value: SleepUi.duration(loc, average),
+      ),
+      Tooltip(
+        message: loc.sleepRegularityInfo,
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 5),
+        child: AppStatTile(
+          label: loc.sleepRegularity,
+          value: stats.regularity7Days == null
+              ? '--'
+              : '${stats.regularity7Days!.round()}%',
+        ),
+      ),
+      AppStatTile(
+        label: loc.sleepEfficiency,
+        value: stats.efficiency7Days == null
+            ? '--'
+            : '${stats.efficiency7Days!.round()}%',
+        color: SleepUi.efficiencyColor(colors, stats.efficiency7Days),
+      ),
+      AppStatTile(
+        label: loc.sleepNightsShort,
+        value: '${stats.recordedDays7Days}/7',
+      ),
+    ];
     return AppSectionCard(
       padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppStatRow(
-            children: [
-              AppStatTile(
-                label: loc.sleepAverageSleep,
-                value: SleepUi.duration(loc, average),
-              ),
-              Tooltip(
-                message: loc.sleepRegularityInfo,
-                triggerMode: TooltipTriggerMode.tap,
-                showDuration: const Duration(seconds: 5),
-                child: AppStatTile(
-                  label: loc.sleepRegularity,
-                  value: stats.regularity7Days == null
-                      ? '--'
-                      : '${stats.regularity7Days!.round()}%',
-                ),
-              ),
-              AppStatTile(
-                label: loc.sleepEfficiency,
-                value: stats.efficiency7Days == null
-                    ? '--'
-                    : '${stats.efficiency7Days!.round()}%',
-                color: SleepUi.efficiencyColor(colors, stats.efficiency7Days),
-              ),
-              AppStatTile(
-                label: loc.sleepNightsShort,
-                value: '${stats.recordedDays7Days}/7',
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth >=
+                  MediaQuery.textScalerOf(context).scale(11) * 29) {
+                return AppStatRow(children: metrics);
+              }
+              return Column(
+                children: [
+                  AppStatRow(children: metrics.take(2).toList()),
+                  const SizedBox(height: 12),
+                  AppStatRow(children: metrics.skip(2).toList()),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           AppSegmentedTabs<SleepWeekView>(

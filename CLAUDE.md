@@ -76,6 +76,13 @@ Deliberately lightweight — no Riverpod/Bloc. Per-screen `setState` for local s
 
 Navigation uses plain `Navigator` + `MaterialPageRoute`. `lib/screens/main_shell.dart` owns the bottom `NavigationBar` and builds tab contents lazily in an `IndexedStack` (preserve tab state); `SectionsNotifier` controls which sections are visible. Theme, accent colour and locale are initialised in `lib/main.dart`; do not create a second source of truth for a setting.
 
+The shell updates the visible dashboard's `refreshToken` on tab selection and local date changes, including a date change detected on resume. Each dashboard reloads in `didUpdateWidget` without replacing its state. Nutrition and sleep follow the new day only when showing the previous current day or week. Use `AppDashboardDate` for a localized date that fits around toolbar actions.
+
+### Routine previews and meal history
+Quick-starting a routine day uses `WorkoutRepository.createRoutinePreview`. Explicit sets and rest times take priority. Exercises without presets can reuse completed sets from the same routine day, except when the exercise occurs more than once in that template. New sets start unchecked. The active workout discards only untouched previews on exit. Mark the preview edited before mutating it, including before the timer starts. The suggested duration uses the median of the last five qualifying sessions once at least three are available, otherwise the template estimate.
+
+Both nutrition views use `NutritionRepository.getPreviousMeals` to find the most recent nonempty log per meal type strictly before the selected date. The repeat sheet previews item snapshots and appends only confirmed items to the original target date.
+
 ### Shared helpers
 Use these instead of re-implementing them:
 - `lib/utils/date_utils.dart`: `dayOf`, `addDays`, `mondayOf`, `sundayOf`, `isSameDay`, `monthKey` and `dateKey` (`yyyy-MM-dd`). They are DST-safe (they add days through the `DateTime(y, m, d + n)` constructor, never a 24 h `Duration`). Use `dateKey(date)` for stored date strings, not `toIso8601String().substring(0, 10)`.

@@ -123,7 +123,7 @@ class StrengthRoutineDayInfo {
   /// Muscle groups of the day, most exercises first.
   final List<StrengthCategoryInfo> categories;
 
-  /// Estimated duration; 0 when the day has no planned sets.
+  /// Typical duration from recent sessions, falling back to planned sets.
   final int estimatedSeconds;
 
   const StrengthRoutineDayInfo({

@@ -28,7 +28,9 @@ import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 class SleepTrackerScreen extends StatefulWidget {
-  const SleepTrackerScreen({super.key});
+  const SleepTrackerScreen({super.key, this.refreshToken = 0});
+
+  final int refreshToken;
 
   @override
   State<SleepTrackerScreen> createState() => _SleepTrackerScreenState();
@@ -62,6 +64,18 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   late DateTime _weekEnd;
   bool _isChangingWeek = false;
   int _sleepGoalMinutes = SleepGoalService.defaultGoalMinutes;
+
+  DateTime _today = dayOf(DateTime.now());
+
+  @override
+  void didUpdateWidget(SleepTrackerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken == oldWidget.refreshToken) return;
+    final now = dayOf(DateTime.now());
+    if (_weekEnd == _today) _weekEnd = now;
+    _today = now;
+    _load();
+  }
 
   @override
   void initState() {
@@ -127,11 +141,14 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     if (mounted && !_hasLoaded) setState(() => _isLoading = true);
     try {
       final today = dayOf(DateTime.now());
+      final limit = math.max(_historyPageSize, _entries.length);
       final results = await Future.wait<Object>([
-        _repository.getEntries(limit: _historyPageSize + 1),
+        _repository.getEntries(limit: limit + 1),
         _repository.getDashboardStats(referenceDate: _weekEnd),
         _sleepGoalService.load(),
-        _monitorRepository.getNightSummaries(limit: _trendDays),
+        _monitorRepository.getNightSummaries(
+          limit: math.max(_trendDays, limit),
+        ),
         _repository.getEntryCount(),
         _monitorRepository.getUnestimatedSessions(),
         _repository.getEntries(from: addDays(_weekEnd, -6), to: _weekEnd),
@@ -141,7 +158,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
         ),
       ]);
       final entryPage = results[0] as List<SleepEntry>;
-      final entries = entryPage.take(_historyPageSize).toList(growable: false);
+      final entries = entryPage.take(limit).toList(growable: false);
       final stats = results[1] as SleepDashboardStats;
       final nightSummaries = results[3] as List<SleepNightSummary>;
       final summariesByEntry = {
@@ -157,9 +174,12 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
             ? null
             : summariesByEntry[stats.latest!.id];
         _nightSummaries = summariesByEntry;
-        _historyDisplayCount = 5;
+        _historyDisplayCount = math.min(
+          _historyDisplayCount,
+          math.max(5, entries.length),
+        );
         _totalEntries = results[4] as int;
-        _hasMoreHistory = entryPage.length > _historyPageSize;
+        _hasMoreHistory = entryPage.length > limit;
         _weekEntries = results[6] as List<SleepEntry>;
         _trendEntries = results[7] as List<SleepEntry>;
         _hasLoaded = true;
@@ -190,7 +210,8 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
 
     setState(() => _isLoadingMoreHistory = true);
     try {
-      final offset = _entries.length;
+      final prior = _entries;
+      final offset = prior.length;
       final results = await Future.wait<Object>([
         _repository.getEntries(limit: _historyPageSize + 1, offset: offset),
         _monitorRepository.getNightSummaries(
@@ -201,16 +222,21 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
       final page = results[0] as List<SleepEntry>;
       final additions = page.take(_historyPageSize).toList(growable: false);
       final summaries = results[1] as List<SleepNightSummary>;
-      if (!mounted) return;
+      if (!mounted || prior != _entries) return;
       setState(() {
         _entries = [..._entries, ...additions];
         _nightSummaries = {
           ..._nightSummaries,
           for (final summary in summaries) summary.entry.id: summary,
         };
-        _historyDisplayCount = _entries.length;
+        _historyDisplayCount = math.min(
+          _entries.length,
+          _historyDisplayCount + 5,
+        );
         _hasMoreHistory = page.length > _historyPageSize;
       });
+    } catch (error, stack) {
+      _reportError(error, stack);
     } finally {
       if (mounted) setState(() => _isLoadingMoreHistory = false);
     }
@@ -218,19 +244,11 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _formatHeaderDate(),
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: AppDashboardDate(DateTime.now()),
         centerTitle: false,
         automaticallyImplyLeading: false,
         actions: [
@@ -247,7 +265,12 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           ),
         ],
       ),
-      floatingActionButton: _buildMonitorFab(),
+      bottomNavigationBar: defaultTargetPlatform == TargetPlatform.android
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+              child: _buildMonitorAction(),
+            )
+          : null,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : (_loadFailed && !_hasLoaded)
@@ -260,9 +283,6 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
             ),
     );
   }
-
-  String _formatHeaderDate() =>
-      DateFormat('EEEE, d MMMM', Intl.defaultLocale).format(DateTime.now());
 
   Widget _buildEmptyState(AppLocalizations loc) {
     return SingleChildScrollView(
@@ -292,7 +312,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     final latestSession = _latestNight?.session;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: AppUi.screenPadding,
+      padding: const EdgeInsets.all(16),
       children: [
         if (_loadFailed) LoadErrorBanner(onRetry: _load),
         ..._incompleteSessionCards(loc),
@@ -311,6 +331,14 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (_canGoToNextWeek)
+                IconButton(
+                  tooltip: loc.sleepCurrentWeek,
+                  icon: const Icon(Icons.today_outlined),
+                  onPressed: _isChangingWeek
+                      ? null
+                      : () => _showWeek(dayOf(DateTime.now())),
+                ),
               IconButton(
                 key: const Key('sleep-previous-week'),
                 tooltip: loc.sleepPreviousWeek,
@@ -349,15 +377,11 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           },
         ),
         AppSectionHeader(
-          loc.sleepHistory,
-          trailing: Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Text(
-              loc.sleepEntries(_totalEntries),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
+          '${loc.sleepHistory} · ${loc.sleepEntries(_totalEntries)}',
+          trailing: TextButton.icon(
+            icon: const Icon(Icons.calendar_month_outlined, size: 18),
+            label: Text(loc.sleepChooseNight),
+            onPressed: _pickNight,
           ),
         ),
         _buildHistory(loc),
@@ -365,8 +389,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     );
   }
 
-  Widget? _buildMonitorFab() {
-    if (defaultTargetPlatform != TargetPlatform.android) return null;
+  Widget _buildMonitorAction() {
     final state = _monitorService.state;
     final isActive = _monitorService.isMonitoring;
     final loc = AppLocalizations.of(context)!;
@@ -375,11 +398,12 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
       // snoozed): lead straight to it instead of "start monitoring".
       final alarmAt = state.alarmAt?.toLocal();
       final colors = Theme.of(context).colorScheme;
-      return FloatingActionButton.extended(
-        heroTag: 'sleep-monitor-fab',
+      return FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.tertiaryContainer,
+          foregroundColor: colors.onTertiaryContainer,
+        ),
         onPressed: _openMonitor,
-        backgroundColor: colors.tertiaryContainer,
-        foregroundColor: colors.onTertiaryContainer,
         icon: Icon(
           state.isAlarmRinging ? Icons.alarm_rounded : Icons.snooze_rounded,
         ),
@@ -395,8 +419,8 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
       );
     }
     final elapsed = DurationFormat.clock(state.elapsed);
-    return FloatingActionButton.extended(
-      heroTag: 'sleep-monitor-fab',
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
       onPressed: _openMonitor,
       icon: Icon(isActive ? Icons.graphic_eq_rounded : Icons.nightlight_round),
       label: Text(
@@ -457,10 +481,43 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     return _weekEnd.isBefore(dayOf(DateTime.now()));
   }
 
-  Future<void> _changeWeek(int direction) async {
+  void _reportError(Object error, StackTrace stack) {
+    debugPrint('Sleep history: $error\n$stack');
+    if (mounted) {
+      showAppSnack(
+        context,
+        AppLocalizations.of(context)!.commonSomethingWentWrong,
+      );
+    }
+  }
+
+  Future<void> _pickNight() async {
+    try {
+      final dates = await _repository.recordedDates();
+      if (!mounted || dates.isEmpty) return;
+      final available = dates.toSet();
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: dates.last,
+        firstDate: dates.first,
+        lastDate: dates.last,
+        helpText: AppLocalizations.of(context)!.sleepChooseNight,
+        selectableDayPredicate: available.contains,
+      );
+      if (picked == null || !mounted) return;
+      final entry = await _repository.getByDate(picked);
+      if (entry != null && mounted) await _showDetails(entry);
+    } catch (error, stack) {
+      _reportError(error, stack);
+    }
+  }
+
+  Future<void> _changeWeek(int direction) =>
+      _showWeek(addDays(_weekEnd, direction * 7));
+
+  Future<void> _showWeek(DateTime candidate) async {
     if (_isChangingWeek) return;
     final today = dayOf(DateTime.now());
-    var candidate = addDays(_weekEnd, direction * 7);
     if (candidate.isAfter(today)) candidate = today;
     if (candidate == _weekEnd) return;
 
@@ -476,6 +533,8 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
         _stats = results[0] as SleepDashboardStats;
         _weekEntries = results[1] as List<SleepEntry>;
       });
+    } catch (error, stack) {
+      _reportError(error, stack);
     } finally {
       if (mounted) setState(() => _isChangingWeek = false);
     }

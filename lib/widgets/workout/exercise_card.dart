@@ -5,6 +5,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
+import 'package:workout_notes/utils/duration_format.dart';
 import 'package:workout_notes/utils/workout_card_helpers.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
@@ -17,6 +18,8 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 /// header as a visual affordance.
 class ExerciseCard extends StatelessWidget {
   final ExerciseWithSets exercise;
+  final bool collapsed;
+  final VoidCallback? onToggleCollapsed;
   final VoidCallback onAddSet;
   final Function(String) onToggleSet;
   final void Function(String, Map<String, dynamic>, int) onEditSet;
@@ -29,6 +32,8 @@ class ExerciseCard extends StatelessWidget {
   const ExerciseCard({
     super.key,
     required this.exercise,
+    this.collapsed = false,
+    this.onToggleCollapsed,
     required this.onAddSet,
     required this.onToggleSet,
     required this.onEditSet,
@@ -53,9 +58,11 @@ class ExerciseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final restMin = exercise.restTimeSeconds ~/ 60;
-    final restSec = exercise.restTimeSeconds % 60;
-    final restStr = restMin > 0 ? '${restMin}min$restSec' : '${restSec}s';
+    final loc = AppLocalizations.of(context)!;
+    final restStr = DurationFormat.minSecOrSeconds(exercise.restTimeSeconds);
+    final completed = exercise.completedSets;
+    final count = exercise.sets.length;
+    final finished = count > 0 && completed == count;
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -69,220 +76,220 @@ class ExerciseCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row: drag handle, category bar, name, rest time, info,
-            // and optional remove button.
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Drag handle — purely visual; the whole card is
-                // long-pressable to start the drag (ReorderableListView
-                // default behavior).
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Icon(
-                    Icons.drag_indicator,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant.withAlpha(140),
-                  ),
-                ),
-                Container(
-                  width: 4,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: exercise.categoryColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        exercise.localizedName(AppLocalizations.of(context)!),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+                  child: Semantics(
+                    expanded: onToggleCollapsed == null ? null : !collapsed,
+                    child: InkWell(
+                      onTap: onToggleCollapsed,
+                      borderRadius: BorderRadius.circular(8),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Row(
+                          children: [
+                            Icon(
+                              finished
+                                  ? Icons.check_circle
+                                  : Icons.drag_indicator,
+                              size: 20,
+                              color: finished
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 4,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: exercise.categoryColor,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    exercise.localizedName(loc),
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    [
+                                      if (count > 0)
+                                        loc.activeWorkoutSetsProgress(
+                                          completed,
+                                          count,
+                                        ),
+                                      exercise.localizedCategory(loc),
+                                    ].join(' · '),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (onToggleCollapsed != null)
+                              Icon(
+                                collapsed
+                                    ? Icons.expand_more
+                                    : Icons.expand_less,
+                                size: 20,
+                              ),
+                          ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 1),
-                      Text(
-                        exercise.localizedCategory(
-                          AppLocalizations.of(context)!,
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 11,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () => onChangeRestTime(exercise.restTimeSeconds),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                if (!collapsed)
+                  TextButton.icon(
+                    onPressed: () => onChangeRestTime(exercise.restTimeSeconds),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(8),
+                    icon: const Icon(Icons.timer_outlined, size: 16),
+                    label: Text(restStr),
+                  ),
+                PopupMenuButton<bool>(
+                  icon: const Icon(Icons.more_horiz),
+                  tooltip:
+                      '${loc.commonMoreOptions} · ${exercise.localizedName(loc)}',
+                  onSelected: (remove) {
+                    if (remove) {
+                      onRemoveExercise?.call();
+                    } else {
+                      _openExerciseDetails(context);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: false,
+                      child: Text(loc.activeWorkoutExerciseInfo),
+                    ),
+                    if (onRemoveExercise != null)
+                      PopupMenuItem(
+                        value: true,
+                        child: Text(
+                          loc.activeWorkoutRemoveAction,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            if (!collapsed) ...[
+              if (_shouldShowVolumeComparison) ...[
+                const SizedBox(height: 8),
+                _buildVolumeComparison(context),
+              ],
+              const SizedBox(height: 10),
+              _buildHeaderRow(context, theme),
+              const Divider(height: 4),
+              ...List.generate(exercise.sets.length, (i) {
+                final set = exercise.sets[i];
+                final isComplete = (set['is_complete'] as int?) == 1;
+                final isWarmup = (set['is_warmup'] as int?) == 1;
+                return InkWell(
+                  onTap: () => onEditSet(set['id'] as String, set, i + 1),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 2,
+                      horizontal: 2,
                     ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.timer_outlined,
-                          size: 14,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          restStr,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+                        Semantics(
+                          checked: isComplete,
+                          label: loc.activeWorkoutSetLabel(i + 1),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              onToggleSet(set['id'] as String);
+                            },
+                            child: SizedBox.square(
+                              dimension: 48,
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isComplete
+                                        ? theme.colorScheme.primary
+                                        : Colors.transparent,
+                                    border: Border.all(
+                                      color: isComplete
+                                          ? theme.colorScheme.primary
+                                          : theme.colorScheme.outline.withAlpha(
+                                              150,
+                                            ),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: isComplete
+                                      ? Icon(
+                                          Icons.check,
+                                          size: 16,
+                                          color: theme.colorScheme.onPrimary,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
+                        SizedBox(
+                          width: 32,
+                          child: isWarmup
+                              ? Align(
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.tertiary
+                                          .withAlpha(35),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Icon(
+                                      Icons.local_fire_department,
+                                      size: 14,
+                                      color: theme.colorScheme.tertiary,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  '${i + 1}',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                        ),
+                        ..._buildSetColumns(context, exercise, set, theme),
                       ],
                     ),
                   ),
-                ),
-                // Info button — opens the exercise details screen.
-                // (The previous onLongPress modal was removed because
-                // long-press is now used to start the drag.)
-                const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: () => _openExerciseDetails(context),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer.withAlpha(80),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-                if (onRemoveExercise != null) ...[
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () => onRemoveExercise!(),
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.error.withAlpha(20),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (_shouldShowVolumeComparison) ...[
-              const SizedBox(height: 8),
-              _buildVolumeComparison(context),
+                );
+              }),
+              const SizedBox(height: 6),
+              _buildAddSetButton(theme, context),
             ],
-            const SizedBox(height: 10),
-            _buildHeaderRow(context, theme),
-            const Divider(height: 4),
-            ...List.generate(exercise.sets.length, (i) {
-              final set = exercise.sets[i];
-              final isComplete = (set['is_complete'] as int?) == 1;
-              final isWarmup = (set['is_warmup'] as int?) == 1;
-              return InkWell(
-                onTap: () => onEditSet(set['id'] as String, set, i + 1),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 6,
-                    horizontal: 2,
-                  ),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          onToggleSet(set['id'] as String);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isComplete
-                                ? theme.colorScheme.primary
-                                : Colors.transparent,
-                            border: Border.all(
-                              color: isComplete
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.outline.withAlpha(150),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: isComplete
-                              ? Icon(
-                                  Icons.check,
-                                  size: 16,
-                                  color: theme.colorScheme.onPrimary,
-                                )
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      SizedBox(
-                        width: 32,
-                        child: isWarmup
-                            ? Align(
-                                alignment: Alignment.center,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.tertiary.withAlpha(
-                                      35,
-                                    ),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Icon(
-                                    Icons.local_fire_department,
-                                    size: 14,
-                                    color: theme.colorScheme.tertiary,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                '${i + 1}',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                      ),
-                      ..._buildSetColumns(context, exercise, set, theme),
-                    ],
-                  ),
-                ),
-              );
-            }),
-            const SizedBox(height: 6),
-            _buildAddSetButton(theme, context),
           ],
         ),
       ),
@@ -313,20 +320,21 @@ class ExerciseCard extends StatelessWidget {
           color: theme.colorScheme.outlineVariant.withAlpha(80),
         ),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        alignment: WrapAlignment.spaceBetween,
         children: [
           _VolumeText(
-            label: loc.activeWorkoutCurrent,
+            label: loc.activeWorkoutPlanned,
             value: '${_formatVolume(context, comparison.currentVolume)} kg',
             theme: theme,
           ),
-          const SizedBox(width: 10),
           _VolumeText(
             label: loc.activeWorkoutLast,
             value: '${_formatVolume(context, comparison.lastVolume)} kg',
             theme: theme,
           ),
-          const Spacer(),
           Text(
             _formatDelta(context, comparison),
             style: theme.textTheme.labelSmall?.copyWith(
@@ -386,9 +394,7 @@ class ExerciseCard extends StatelessWidget {
     final fields = {for (final key in keys) key: workoutFieldLabel(loc, key)};
     return Row(
       children: [
-        const SizedBox(width: 26),
-        const SizedBox(width: 10),
-        const SizedBox(width: 32, child: SizedBox.shrink()),
+        const SizedBox(width: 82),
         ..._buildHeaderFieldColumns(theme, fields, keys),
         const SizedBox(width: 40),
       ],
@@ -504,25 +510,22 @@ class _VolumeText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Flexible(
-      child: RichText(
-        overflow: TextOverflow.ellipsis,
-        text: TextSpan(
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontSize: 10,
-          ),
-          children: [
-            TextSpan(text: '$label '),
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
+    return Text.rich(
+      TextSpan(
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontSize: 11,
         ),
+        children: [
+          TextSpan(text: '$label '),
+          TextSpan(
+            text: value,
+            style: TextStyle(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -120,6 +120,69 @@ class WorkoutRepository extends BaseRepository {
     return id;
   }
 
+  /// Quick start honors explicit presets. For an exercise without presets
+  /// reuse only completed sets from this same routine day, never a draft,
+  /// a future plan or another routine's weights. All new sets start unchecked.
+  Future<String> createRoutinePreview(String dayId) async {
+    final database = await db;
+    return database.transaction((txn) async {
+      final exercises = await _getRoutineExercises(txn, dayId);
+      final presets = await txn.rawQuery(
+        '''
+        SELECT ps.* FROM predefined_sets ps
+        JOIN routine_exercises re ON re.id = ps.routine_exercise_id
+        WHERE re.routine_day_id = ? ORDER BY ps.order_index
+      ''',
+        [dayId],
+      );
+      final sets = <String, List<Map<String, dynamic>>>{};
+      for (final row in presets) {
+        (sets[row['routine_exercise_id'] as String] ??= []).add(row);
+      }
+      if (exercises.any((ex) => !sets.containsKey(ex['id']))) {
+        final prior = await txn.rawQuery(
+          '''
+          SELECT re.id AS source_id, s.weight, s.reps, s.distance,
+                 s.time_seconds, s.is_warmup
+          FROM routine_exercises re
+          JOIN sets s ON s.exercise_entry_id = (
+            SELECT ee.id FROM exercise_entries ee
+            JOIN workouts w ON w.id = ee.workout_id
+            WHERE w.routine_day_id = re.routine_day_id
+              AND ee.exercise_id = re.exercise_id
+              AND w.end_time IS NOT NULL AND w.date <= ?
+              AND EXISTS (SELECT 1 FROM sets prev
+                          WHERE prev.exercise_entry_id = ee.id AND prev.is_complete = 1)
+            ORDER BY w.date DESC, w.end_time DESC, ee.order_index LIMIT 1
+          )
+          WHERE re.routine_day_id = ? AND s.is_complete = 1
+            AND NOT EXISTS (SELECT 1 FROM predefined_sets ps WHERE ps.routine_exercise_id = re.id)
+            AND NOT EXISTS (SELECT 1 FROM routine_exercises other
+              WHERE other.routine_day_id = re.routine_day_id
+                AND other.exercise_id = re.exercise_id AND other.id != re.id)
+          ORDER BY s.order_index
+        ''',
+          [dateKey(DateTime.now()), dayId],
+        );
+        for (final row in prior) {
+          (sets[row['source_id'] as String] ??= []).add(row);
+        }
+      }
+      return createWorkoutIn(
+        txn,
+        routineDayId: dayId,
+        exercises: [
+          for (final ex in exercises)
+            {
+              'exercise_id': ex['exercise_id'],
+              'rest_time_seconds': ex['rest_time_seconds'],
+              'sets': sets[ex['id']],
+            },
+        ],
+      );
+    });
+  }
+
   /// Adds an exercise entry to an existing workout, pre-filled with the sets
   /// of its last session, in one transaction.
   /// Returns the newly created entry ID.
@@ -355,8 +418,9 @@ class WorkoutRepository extends BaseRepository {
     final today = dateKey(DateTime.now());
     return db.rawQuery(
       '''
-      SELECT DISTINCT w.* FROM workouts w
+      SELECT DISTINCT w.*, rd.name AS routine_day_name FROM workouts w
       JOIN exercise_entries ee ON ee.workout_id = w.id
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
       WHERE w.end_time IS NULL AND w.date = ?
       ORDER BY w.created_at DESC
     ''',
@@ -378,7 +442,11 @@ class WorkoutRepository extends BaseRepository {
     final db = await this.db;
     final (from, to) = _monthRange(year, month);
     return db.rawQuery(
-      'SELECT * FROM workouts WHERE date >= ? AND date < ? ORDER BY date DESC',
+      '''
+      SELECT w.*, rd.name AS routine_day_name FROM workouts w
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
+      WHERE w.date >= ? AND w.date < ? ORDER BY w.date DESC, w.start_time DESC
+      ''',
       [from, to],
     );
   }

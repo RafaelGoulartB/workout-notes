@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/main.dart';
@@ -5,6 +7,7 @@ import 'package:workout_notes/screens/nutrition/nutrition_home_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/screens/sleep/sleep_tracker_screen.dart';
 import 'package:workout_notes/screens/workout/workout_home_screen.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 
 /// Primary application navigation. Each tab keeps its own navigation state
 /// while the user switches between workout, sleep, nutrition and progress
@@ -19,6 +22,22 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _selectedIndex = 0;
+  int _revision = 0;
+  DateTime _today = dayOf(DateTime.now());
+  Timer? _midnight;
+  late final AppLifecycleListener _lifecycle;
+
+  void _checkDate() {
+    final now = DateTime.now();
+    final today = dayOf(now);
+    if (_today != today) {
+      _today = today;
+      _selectTab(_selectedIndex);
+    }
+    _midnight?.cancel();
+    _midnight = Timer(addDays(today, 1).difference(now), _checkDate);
+  }
+
   late final Map<int, Widget> _builtTabs = <int, Widget>{
     0: const WorkoutHomeScreen(),
   };
@@ -26,12 +45,16 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _checkDate);
+    _checkDate();
     WorkoutNotesApp.sections.addListener(_onSectionsChanged);
   }
 
   @override
   void dispose() {
     WorkoutNotesApp.sections.removeListener(_onSectionsChanged);
+    _lifecycle.dispose();
+    _midnight?.cancel();
     super.dispose();
   }
 
@@ -40,22 +63,25 @@ class _MainShellState extends State<MainShell> {
     setState(() {
       if (!WorkoutNotesApp.sections.planEnabled && _selectedIndex == 3) {
         _selectedIndex = 0;
+        _builtTabs[0] = _createTab(0, ++_revision);
       }
     });
   }
 
-  Widget _createTab(int index) => switch (index) {
-    0 => const WorkoutHomeScreen(),
-    1 => const SleepTrackerScreen(),
-    2 => const NutritionHomeScreen(),
-    3 => const PeriodizationHomeScreen(),
+  Widget _createTab(int index, int revision) => switch (index) {
+    0 => WorkoutHomeScreen(refreshToken: revision),
+    1 => SleepTrackerScreen(refreshToken: revision),
+    2 => NutritionHomeScreen(refreshToken: revision),
+    3 => PeriodizationHomeScreen(refreshToken: revision),
     _ => const SizedBox.shrink(),
   };
 
   void _selectTab(int index) {
     setState(() {
       _selectedIndex = index;
-      _builtTabs.putIfAbsent(index, () => _createTab(index));
+      // Same widget type and slot retain the tab's state. Refresh just the
+      // visible dashboard to pick up edits made from another feature.
+      _builtTabs[index] = _createTab(index, ++_revision);
     });
   }
 
@@ -63,6 +89,9 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final planEnabled = WorkoutNotesApp.sections.planEnabled;
+    final compact =
+        MediaQuery.sizeOf(context).width / (planEnabled ? 4 : 3) <
+        MediaQuery.textScalerOf(context).scale(12) * 6.5;
     return Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
@@ -94,7 +123,7 @@ class _MainShellState extends State<MainShell> {
           NavigationDestination(
             icon: const Icon(Icons.restaurant_outlined),
             selectedIcon: const Icon(Icons.restaurant),
-            label: loc.tabNutrition,
+            label: compact ? loc.tabNutritionShort : loc.tabNutrition,
           ),
           if (planEnabled)
             NavigationDestination(

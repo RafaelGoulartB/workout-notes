@@ -30,6 +30,10 @@ void main() {
       actualSleepMinutes: 420,
     );
 
+    expect(await repository.recordedDates(), [
+      DateTime(2026, 7, 24),
+      DateTime(2026, 7, 25),
+    ]);
     final entries = await repository.getEntries();
     expect(entries, hasLength(2));
     expect(entries.first.date, DateTime(2026, 7, 25));
@@ -41,6 +45,7 @@ void main() {
     expect((await repository.getLatest())!.id, entries.first.id);
 
     await repository.delete(byDate.id);
+    expect(await repository.recordedDates(), [DateTime(2026, 7, 25)]);
     expect(await repository.getByDate(DateTime(2026, 7, 24)), isNull);
   });
 
