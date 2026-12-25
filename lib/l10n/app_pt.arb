@@ -305,6 +305,7 @@
   "bodyTrackerSystolic": "Sistólica",
   "bodyTrackerDiastolic": "Diastólica",
   "bodyTrackerAddTitle": "Adicionar {type}",
+  "bodyTrackerEditTitle": "Editar {type}",
   "bodyTrackerComment": "Comentário",
   "bodyTrackerSave": "Salvar",
   "bodyTrackerSaved": "✅ Medida salva!",

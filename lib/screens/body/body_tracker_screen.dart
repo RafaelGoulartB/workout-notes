@@ -98,11 +98,13 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
     );
   }
 
-  Future<void> _load() => guardedLoad(() async {
-    setState(() {
-      isLoading = true;
-      _historyDisplayCount = 5;
-    });
+  Future<void> _load({bool keepHistory = false}) => guardedLoad(() async {
+    if (!keepHistory) {
+      setState(() {
+        isLoading = true;
+        _historyDisplayCount = 5;
+      });
+    }
     final all = await _bodyRepo.getBodyMeasurements(limit: 500);
     final summary = await _bodyRepo.getBodyMeasurementsSummary();
     final latestMap = <String, Map<String, dynamic>?>{};
@@ -359,6 +361,8 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
     final loc = AppLocalizations.of(context)!;
 
     return Scaffold(
+      // Only the modal measurement forms need to move above the keyboard.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text(loc.bodyTrackerTitle),
         centerTitle: true,
@@ -700,7 +704,7 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
           typeId: _selectedType,
           delta: delta,
           repo: _bodyRepo,
-          onDeleted: _load,
+          onChanged: () => _load(keepHistory: true),
         );
       },
       onLongPress: () async {

@@ -112,17 +112,22 @@ class BodySummaryCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  latestMeasurement != null && type.id == 'bloodPressure'
-                      ? formatMeasurementValue(latestMeasurement!, type)
-                      : (value != null
-                            ? AppNumberFormat.decimal(value!, 1)
-                            : '--'),
-                  style: theme.textTheme.displaySmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: -2,
-                    fontSize: 42,
-                    color: theme.colorScheme.onSurface,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      latestMeasurement != null && type.id == 'bloodPressure'
+                          ? formatMeasurementValue(latestMeasurement!, type)
+                          : (value != null
+                                ? AppNumberFormat.decimal(value!, 1)
+                                : '--'),
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -2,
+                        fontSize: 42,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
                   ),
                 ),
                 if (value != null) ...[
@@ -132,7 +137,8 @@ class BodySummaryCard extends StatelessWidget {
                     child: Text(
                       latestMeasurement != null && type.id == 'bloodPressure'
                           ? ''
-                          : type.unit,
+                          : measurements.firstOrNull?['unit'] as String? ??
+                                type.unit,
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
@@ -154,7 +160,9 @@ class BodySummaryCard extends StatelessWidget {
             ],
             if (value != null && measurements.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 4,
                 children: [
                   Icon(
                     Icons.access_time,
