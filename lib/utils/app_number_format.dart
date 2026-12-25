@@ -37,6 +37,14 @@ class AppNumberFormat {
     bool trimZeros = false,
   }) => value == null ? fallback : decimal(value, digits, trimZeros: trimZeros);
 
+  /// Preserve the stored precision when a value goes back into an editor.
+  static String exact(double value) {
+    if (!value.isFinite) return '--';
+    final raw = value.toString();
+    if (raw.endsWith('.0')) return raw.substring(0, raw.length - 2);
+    return raw.replaceFirst('.', _format(1, false).symbols.DECIMAL_SEP);
+  }
+
   /// Whole numbers without decimals, otherwise one decimal (`12`, `12,5`).
   static String compact(double value) =>
       value == value.roundToDouble() ? decimal(value, 0) : decimal(value, 1);

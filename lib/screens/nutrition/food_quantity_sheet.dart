@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
@@ -8,9 +11,11 @@ import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
 import 'package:workout_notes/models/nutrition/nutrition_values.dart';
+import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 import 'package:workout_notes/widgets/nutrition/nutrition_day_ui.dart';
+import 'package:workout_notes/widgets/ui/headers.dart';
 
 /// Helper to present the quantity modal for [food]. Returns the
 /// user's selection or null when dismissed.
@@ -20,6 +25,7 @@ Future<NutritionQuantitySelection?> showFoodQuantitySheet({
   required FoodVariant? primaryVariant,
   required List<FoodServing> servings,
   MealLogItem? existing,
+  bool showRecentPortions = true,
   VoidCallback? onRemove,
 }) async {
   if (primaryVariant == null) {
@@ -35,6 +41,7 @@ Future<NutritionQuantitySelection?> showFoodQuantitySheet({
         primaryVariant: primaryVariant,
         servings: servings,
         existing: existing,
+        showRecentPortions: showRecentPortions,
         onRemove: onRemove,
       );
     },
@@ -49,6 +56,7 @@ class FoodQuantitySheet extends StatefulWidget {
   final FoodVariant primaryVariant;
   final List<FoodServing> servings;
   final MealLogItem? existing;
+  final bool showRecentPortions;
   final VoidCallback? onRemove;
 
   const FoodQuantitySheet({
@@ -57,6 +65,7 @@ class FoodQuantitySheet extends StatefulWidget {
     required this.primaryVariant,
     required this.servings,
     this.existing,
+    this.showRecentPortions = true,
     this.onRemove,
   });
 
@@ -71,6 +80,7 @@ class _FoodQuantitySheetState extends State<FoodQuantitySheet> {
   String? _errorText;
   NutritionValues? _preview;
   bool _isEstimated = false;
+  List<NutritionConversion> _recent = const [];
 
   @override
   void initState() {
@@ -86,6 +96,32 @@ class _FoodQuantitySheetState extends State<FoodQuantitySheet> {
     }
     _recomputeUnitAvailability();
     _restoreExistingServing(initial);
+    _updatePreview();
+    if (initial == null &&
+        widget.showRecentPortions &&
+        widget.primaryVariant.foodId == widget.food.id) {
+      unawaited(_loadRecentPortions());
+    }
+  }
+
+  Future<void> _loadRecentPortions() async {
+    try {
+      final portions = await DatabaseHelper.instance.nutritionRepo
+          .getRecentPortions(
+            variant: widget.primaryVariant,
+            servings: widget.servings,
+          );
+      if (mounted && portions.isNotEmpty) setState(() => _recent = portions);
+    } catch (error) {
+      // History is optional. Manual entry stays available on read failure.
+      debugPrint('Could not load recent portions: $error');
+    }
+  }
+
+  void _applyPortion(NutritionConversion portion) {
+    _unit = portion.unit;
+    _selectedServing = portion.serving;
+    _quantityController.text = AppNumberFormat.exact(portion.quantity);
     _updatePreview();
   }
 
@@ -339,7 +375,30 @@ class _FoodQuantitySheetState extends State<FoodQuantitySheet> {
                   widget.primaryVariant.referenceUnit,
                 ),
               ),
-              const SizedBox(height: 18),
+              if (_recent.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                AppCardTitle(
+                  icon: Icons.history_rounded,
+                  title: loc.nutritionRecentPortions,
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final portion in _recent)
+                      ChoiceChip(
+                        label: Text(_portionLabel(loc, portion)),
+                        selected:
+                            portion.unit == _unit &&
+                            portion.serving == _selectedServing &&
+                            portion.quantity ==
+                                _parseQuantity(_quantityController.text),
+                        onSelected: (_) => _applyPortion(portion),
+                      ),
+                  ],
+                ),
+              ],
+              SizedBox(height: _recent.isEmpty ? 18 : 10),
               _buildUnitChoices(loc),
               if (_unit == 'serving' && widget.servings.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -399,6 +458,26 @@ class _FoodQuantitySheetState extends State<FoodQuantitySheet> {
         ),
       ),
     );
+  }
+
+  String _portionLabel(AppLocalizations loc, NutritionConversion portion) {
+    final quantity = AppNumberFormat.exact(portion.quantity);
+    if (portion.unit == 'g' || portion.unit == 'ml') {
+      return '$quantity ${portion.unit}';
+    }
+    final serving = portion.serving;
+    if (serving == null) return '$quantity × ${_unitLabel(loc, portion.unit)}';
+    final label = serving.label.trim();
+    final name = label.isEmpty ? loc.nutritionUnitServing : label;
+    final ambiguous = widget.servings.any(
+      (other) => other != serving && other.label.trim() == label,
+    );
+    if (!ambiguous && label.isNotEmpty) return '$quantity × $name';
+    final volume =
+        NutritionConversion.normalizeUnit(portion.referenceUnit) == 'ml' ||
+        serving.gramsEquivalent == null;
+    final size = volume ? serving.mlEquivalent! : serving.gramsEquivalent!;
+    return '$quantity × $name · ${AppNumberFormat.exact(size)} ${volume ? 'ml' : 'g'}';
   }
 
   Widget _buildUnitChoices(AppLocalizations loc) {

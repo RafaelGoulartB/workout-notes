@@ -1093,6 +1093,7 @@
   "nutritionUnitServing": "Serving",
   "nutritionUnitUnit": "Unit",
   "nutritionQuantity": "Quantity",
+  "nutritionRecentPortions": "Recent portions",
   "nutritionServingsAvailable": "Available servings",
   "nutritionPreview": "Preview",
   "nutritionEstimated": "Estimated values",
