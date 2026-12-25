@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/screens/settings/settings_screen.dart';
 import 'package:workout_notes/screens/sleep/sleep_settings_screen.dart';
 import 'package:workout_notes/services/alarm_wake_settings_service.dart';
 import 'package:workout_notes/services/sleep_diagnostic_store.dart';
@@ -166,6 +167,40 @@ void main() {
 
   Iterable<MethodCall> called(String method) =>
       calls.where((call) => call.method == method);
+
+  testWidgets(
+    'search reveals the mission after loading and preserves the result scroll',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 460));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AppSettingsScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'alarme');
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -480));
+      await tester.pumpAndSettle();
+      final mission = find.text(en.sleepMissionToggle);
+      final position = tester.getTopLeft(mission);
+      await tester.tap(mission);
+      await tester.pump();
+      await _pumpUntil(tester, find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(find.byType(SleepSettingsScreen), findsOneWidget);
+      expect(mission.hitTestable(), findsOneWidget);
+      expect(_isOn(tester, en.sleepMissionToggle), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('alarme'), findsOneWidget);
+      expect(tester.getTopLeft(mission), position);
+    },
+  );
 
   testWidgets('shows the defaults for a fresh install', (tester) async {
     await openScreen(tester);

@@ -1,120 +1,146 @@
 import 'package:flutter/material.dart';
-import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
-import 'package:workout_notes/screens/settings/ai_coach_settings_screen.dart';
-import 'package:workout_notes/screens/settings/data_privacy_screen.dart';
-import 'package:workout_notes/screens/settings/general_settings_screen.dart';
-import 'package:workout_notes/screens/settings/plan_settings_screen.dart';
-import 'package:workout_notes/screens/settings/workout_settings_screen.dart';
-import 'package:workout_notes/screens/sleep/sleep_settings_screen.dart';
+import 'package:workout_notes/screens/settings/settings_catalog.dart';
 import 'package:workout_notes/widgets/settings/settings.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
-/// Application-wide settings entry point. The same screen is opened from the
-/// workout, sleep and nutrition tabs so global preferences never appear to
-/// belong to one tracking area.
-class AppSettingsScreen extends StatelessWidget {
+/// Application-wide settings entry point shared by the tracking tabs.
+class AppSettingsScreen extends StatefulWidget {
   const AppSettingsScreen({super.key});
 
-  void _open(BuildContext context, Widget screen) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  @override
+  State<AppSettingsScreen> createState() => _AppSettingsScreenState();
+}
+
+class _AppSettingsScreenState extends State<AppSettingsScreen> {
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    setState(_search.clear);
+    _focus.unfocus();
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
+    final query = _search.text.trim();
+    final results = query.isEmpty
+        ? const <SettingsMatch>[]
+        : searchSettings(query);
 
-    return Scaffold(
-      appBar: SettingsAppBar(title: loc.settingsTitle),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          AppSectionHeader(
-            loc.settingsAppPreferencesSection,
-            padding: AppSectionHeader.compactPadding,
-          ),
-          SettingsCard(
-            children: [
-              SettingsLinkTile(
-                icon: Icons.tune_rounded,
-                iconColor: theme.colorScheme.primary,
-                title: loc.settingsGeneralTitle,
-                subtitle: loc.settingsGeneralSubtitle,
-                onTap: () => _open(context, const GeneralSettingsScreen()),
-              ),
-            ],
-          ),
-          AppSectionHeader(
-            loc.settingsBySectionTitle,
-            padding: AppSectionHeader.compactPadding,
-          ),
-          SettingsCard(
-            children: [
-              SettingsLinkTile(
-                icon: Icons.fitness_center_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.tabWorkout,
-                subtitle: loc.settingsWorkoutSubtitle,
-                onTap: () => _open(context, const WorkoutSettingsScreen()),
-              ),
-              const SettingsCardDivider(),
-              SettingsLinkTile(
-                icon: Icons.nightlight_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.tabSleep,
-                subtitle: loc.settingsSleepSubtitle,
-                onTap: () => _open(context, const SleepSettingsScreen()),
-              ),
-              const SettingsCardDivider(),
-              SettingsLinkTile(
-                icon: Icons.restaurant_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.tabNutrition,
-                subtitle: loc.settingsNutritionSubtitle,
-                onTap: () => _open(
-                  context,
-                  NutritionSettingsScreen(
-                    repository: DatabaseHelper.instance.nutritionRepo,
+    return PopScope(
+      canPop: _search.text.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _clear();
+      },
+      child: Scaffold(
+        appBar: SettingsAppBar(title: loc.settingsTitle),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: TextField(
+                controller: _search,
+                focusNode: _focus,
+                onChanged: (_) => setState(() {}),
+                textInputAction: TextInputAction.search,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  hintText: loc.settingsSearchHint,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: loc.commonClearSearch,
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: _clear,
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withAlpha(90),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
                 ),
               ),
-              const SettingsCardDivider(),
-              SettingsLinkTile(
-                icon: Icons.view_timeline_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.tabPlan,
-                subtitle: loc.settingsPlanSubtitle,
-                onTap: () => _open(context, const PlanSettingsScreen()),
+            ),
+            Expanded(
+              child: ListView(
+                key: query.isEmpty
+                    ? const PageStorageKey('settingsHub')
+                    : ValueKey(query),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                children: [
+                  if (query.isEmpty)
+                    for (final group in settingsCatalog) ...[
+                      AppSectionHeader(
+                        group.title(loc),
+                        padding: AppSectionHeader.compactPadding,
+                      ),
+                      _card(loc, [
+                        for (final entry in group.entries)
+                          (entry: entry, parent: null),
+                      ]),
+                    ]
+                  else if (results.isEmpty)
+                    Semantics(
+                      liveRegion: true,
+                      child: AppEmptyState(
+                        compact: true,
+                        icon: Icons.search_off_rounded,
+                        title: loc.settingsSearchEmpty,
+                        subtitle: loc.settingsSearchEmptyBody,
+                      ),
+                    )
+                  else ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: AppSectionHeader(
+                        loc.settingsSearchResults(results.length),
+                        padding: AppSectionHeader.compactPadding,
+                      ),
+                    ),
+                    _card(loc, results),
+                  ],
+                ],
               ),
-            ],
-          ),
-          AppSectionHeader(
-            loc.settingsResourcesSection,
-            padding: AppSectionHeader.compactPadding,
-          ),
-          SettingsCard(
-            children: [
-              SettingsLinkTile(
-                icon: Icons.smart_toy_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.settingsAiTitle,
-                subtitle: loc.settingsAiSubtitle,
-                onTap: () => _open(context, const AiCoachSettingsScreen()),
-              ),
-              const SettingsCardDivider(),
-              SettingsLinkTile(
-                icon: Icons.shield_outlined,
-                iconColor: theme.colorScheme.primary,
-                title: loc.settingsDataPrivacyTitle,
-                subtitle: loc.settingsDataPrivacySubtitle,
-                onTap: () => _open(context, const DataPrivacyScreen()),
-              ),
-            ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _card(AppLocalizations loc, List<SettingsMatch> matches) {
+    return SettingsCard(
+      children: [
+        for (final match in matches) ...[
+          if (match != matches.first) const SettingsCardDivider(),
+          SettingsLinkTile(
+            icon: match.entry.icon,
+            title: match.entry.title(loc),
+            subtitle:
+                match.parent?.title(loc) ?? match.entry.subtitle?.call(loc),
+            onTap: () {
+              _focus.unfocus();
+              match.entry.open(context, parent: match.parent);
+            },
           ),
         ],
-      ),
+      ],
     );
   }
 }

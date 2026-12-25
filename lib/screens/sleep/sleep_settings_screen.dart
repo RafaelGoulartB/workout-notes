@@ -325,8 +325,7 @@ class _SleepSettingsScreenState extends State<SleepSettingsScreen>
           ? const Center(child: CircularProgressIndicator())
           : loadFailed
           ? LoadErrorView(onRetry: _load)
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          : SettingsList(
               children: [
                 AppSectionHeader(
                   loc.sleepSettingsGoalSection,

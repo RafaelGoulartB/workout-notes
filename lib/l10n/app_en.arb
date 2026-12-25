@@ -157,6 +157,10 @@
   "workoutHomeEmptyCta": "Start first workout",
 
   "settingsTitle": "Settings",
+  "settingsSearchHint": "Search settings",
+  "settingsSearchEmpty": "No settings found",
+  "settingsSearchEmptyBody": "Try another term, like “theme”, “alarm” or “backup”.",
+  "settingsSearchResults": "{count, plural, =1{1 result} other{{count} results}}",
   "settingsAppPreferencesSection": "APP PREFERENCES",
   "settingsBySectionTitle": "SETTINGS BY SECTION",
   "settingsResourcesSection": "RESOURCES AND DATA",
