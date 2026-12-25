@@ -238,7 +238,7 @@ internal class FrameBroadbandTracker(private val framePeriodSeconds: Double) {
             // birdsong (1500-8000 Hz) with a quiet mid-band never score as human
             // movement.
             val midExcess = if (bandValid[2]) rawExcess[2] else Double.NEGATIVE_INFINITY
-            val score = minOf(sortedExcess[1], midExcess)
+            val score = minOf(sortedExcess[validCount - MIN_CALIBRATED_BANDS], midExcess)
             if (score.isFinite() && !isLowRumble(bandPowers) && !isSplitBandNotch()) {
                 if (score > peakDb) peakDb = score
                 if (score >= MOVEMENT_EXCESS_DB) {

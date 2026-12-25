@@ -159,6 +159,21 @@ void main() {
       }
     });
 
+    test('a silent band still requires all four remaining bands to rise', () {
+      final cursor = SleepWakeCursor(sessionId: 'bedside', startsAwake: true);
+      SleepMonitorSegment sample(int i, {bool low = false}) =>
+          SleepMonitorSegment.fromMap({
+            ...broadband(i, db: i < 20 ? 0 : 20).toMap(),
+            if (!low) 'spectral_band_energy_0': 10.0,
+            'spectral_band_energy_4': 0.0,
+          });
+      for (var i = 0; i < 20; i++) {
+        cursor.add(sample(i));
+      }
+      expect(cursor.add(sample(20)).reason, 'environmental_sound');
+      expect(cursor.add(sample(21, low: true)).reason, 'strong_movement');
+    });
+
     test('a loud vehicle that leaks into every band is rumble', () {
       // 40 dB below 200 Hz, falling to 9 dB at 1.5-4 kHz: every band is up,
       // but practically none of the added energy is above 1.5 kHz.
@@ -982,7 +997,7 @@ void main() {
     );
   });
 
-  group('v8 improvements', () {
+  group('bedside audio and device evidence', () {
     test('low_rumble is scale-invariant under a low-frequency fan floor', () {
       // A fan makes band 0 1000x louder in linear energy than bands 3-4.
       SleepMonitorSegment fanRoom(
@@ -1127,7 +1142,7 @@ void main() {
     );
 
     test(
-      'bedside device interaction catches silent phone use, split pickups, and caps stale unlocked screens',
+      'silent phone use and split pickups wake, lockscreen notifications do not',
       () {
         SleepMonitorSegment withDevice(
           int i, {
@@ -1174,25 +1189,53 @@ void main() {
               .every((e) => e.stage == SleepStageType.awake),
           true,
         );
-
-        // 4. Phone left unlocked & motionless all night ("stay awake while
-        // charging") stops overriding audio after 45 minutes (90 windows).
-        final stayAwake = [
-          for (var i = 0; i < 240; i++)
-            withDevice(i, deviceActive: 30, screenOn: 30, pickups: 0),
-        ];
-        final stayResult = runNight(stayAwake);
-        expect(
-          stayResult.decisionReasons[stayResult.epochs[89].id],
-          'device_interaction',
-        );
-        expect(
-          stayResult.decisionReasons[stayResult.epochs[90].id],
-          'quiet_audio',
-        );
-        expect(stayResult.epochs.last.isSleep, true);
       },
     );
+
+    test('an idle unlocked screen fades until audio takes over', () {
+      SleepMonitorSegment screen(
+        int i, {
+        int pickups = 0,
+        double active = 30,
+      }) => SleepMonitorSegment.fromMap({
+        ...bedsideSegment(i).toMap(),
+        'device_active_seconds': active,
+        'screen_on_seconds': active,
+        'phone_pickup_count': pickups,
+        'broadband_active_seconds': 0.0,
+      });
+      final extractor = SleepAudioEvidenceExtractor();
+      SleepAudioEvidence feed(SleepMonitorSegment s) =>
+          extractor.evaluate(s, sessionId: 'bedside');
+      double odds(SleepAudioEvidence e) =>
+          e.likelihoods!.first / e.likelihoods!.last;
+      final idle = [for (var i = 0; i < 20; i++) feed(screen(i))];
+      expect(odds(idle[3]), odds(idle.first));
+      expect(odds(idle[10]), lessThan(odds(idle.first)));
+      expect(odds(idle[18]), lessThan(odds(idle[10])));
+      expect(feed(screen(20)).reason, 'quiet_audio');
+      // A partial window at screen-off must not restart the wake period.
+      expect(feed(screen(21, active: 12)).reason, 'quiet_audio');
+      expect(odds(feed(screen(22, pickups: 1))), odds(idle.first));
+      for (var i = 23; i < 45; i++) {
+        feed(screen(i));
+      }
+      feed(screen(45, active: 0));
+      expect(odds(feed(screen(46))), odds(idle.first));
+
+      final night = runNight([
+        for (var i = 0; i < 60; i++) bedsideSegment(i),
+        for (var i = 60; i < 240; i++) screen(i),
+      ]);
+      // The identical first ten minutes could be someone silently reading.
+      expect(
+        night.epochs
+            .sublist(60, 80)
+            .every((e) => e.stage == SleepStageType.awake),
+        isTrue,
+      );
+      expect(night.epochs.skip(90).every((e) => e.isSleep), isTrue);
+    });
 
     test('process-recovered session recomputes stale checkpoint aggregates', () {
       final segments = [

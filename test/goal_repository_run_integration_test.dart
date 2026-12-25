@@ -22,7 +22,7 @@ void main() {
     await _activity(
       db,
       'bike',
-      now.subtract(const Duration(days: 1)),
+      now, // Yesterday belongs to the previous weekly goal on Mondays.
       type: 'stationary_bike',
       meters: 12000,
       seconds: 1800,

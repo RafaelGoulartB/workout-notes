@@ -77,7 +77,7 @@ void main() {
         ],
       });
       expect(imported.estimatedSleepMinutes, greaterThan(45));
-      expect(imported.stageAlgorithmVersion, 'sleep-wake-bedside-v8');
+      expect(imported.stageAlgorithmVersion, SleepWakeEngine.algorithmVersion);
       expect(imported.finalWakeAt, isNull);
       expect(imported.deepSleepMinutes, isNull);
       expect(imported.sleepEntryId, isNotNull);
@@ -141,7 +141,7 @@ void main() {
       );
       final result = await repository.reprocessDiagnostic(archive);
       expect(result!.estimatedSleepMinutes, greaterThan(0));
-      expect(result.stageAlgorithmVersion, 'sleep-wake-bedside-v8');
+      expect(result.stageAlgorithmVersion, SleepWakeEngine.algorithmVersion);
       expect(result.alarmDismissedAt, dismissedAt);
       expect(await repository.reprocessDiagnostic(archive), isNull);
       expect(await database.query('sleep_entries'), hasLength(1));
@@ -208,7 +208,7 @@ void main() {
         ).map((s) => s.toMap()).toList(),
       };
       final repaired = await repository.reprocessDiagnostic(archive);
-      expect(repaired!.stageAlgorithmVersion, 'sleep-wake-bedside-v8');
+      expect(repaired!.stageAlgorithmVersion, SleepWakeEngine.algorithmVersion);
       expect(repaired.estimatedSleepMinutes, isNotNull);
       expect(repaired.unknownMinutes, lessThan(369 * 0.2));
       expect(await repository.getUnestimatedSessions(), isEmpty);
@@ -232,6 +232,27 @@ void main() {
       expect(timeline.stages.last, SleepStageType.sleeping);
       expect(stored.stageTimeline!.length, lessThan(2000));
     });
+
+    test(
+      'v8 nights with an existing timeline still get the new analysis',
+      () async {
+        final imported = await repository.importNativeSpool(quietNight());
+        expect(imported.stageTimeline, isNotNull);
+        await database.update(
+          'sleep_monitor_sessions',
+          {'stage_algorithm_version': 'sleep-wake-bedside-v8'},
+          where: 'id = ?',
+          whereArgs: [imported.id],
+        );
+        expect(
+          await repository.getSessionsNeedingAnalysisRefresh(),
+          hasLength(1),
+        );
+        final refreshed = await repository.refreshAnalysis(quietNight());
+        expect(refreshed!.stageAlgorithmVersion, 'sleep-wake-bedside-v9');
+        expect(await repository.getSessionsNeedingAnalysisRefresh(), isEmpty);
+      },
+    );
 
     Future<SleepMonitorSession> olderNight({required int entryEstimate}) async {
       final imported = await repository.importNativeSpool(quietNight());

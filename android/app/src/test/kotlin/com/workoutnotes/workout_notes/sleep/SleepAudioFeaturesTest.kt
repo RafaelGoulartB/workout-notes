@@ -260,6 +260,21 @@ class SleepAudioFeaturesTest {
         assertFalse(sparseSnap.containsKey("broadband_active_seconds"))
     }
 
+    @Test fun threeRisingBandsAreNotBroadbandWhenOneBandIsSilent() {
+        val tracker = FrameBroadbandTracker(0.125)
+        fun feed(low: Double, middle: Double): Double {
+            val powers = doubleArrayOf(low, middle, middle, middle, 0.0)
+            repeat(240) {
+                tracker.recordHop(silent = false)
+                tracker.observe(powers)
+            }
+            return tracker.snapshot().getValue("broadband_active_seconds")
+        }
+        feed(1e-8, 1e-8)
+        assertEquals(0.0, feed(1e-8, 1e-6), 0.0)
+        assertEquals(30.0, feed(1e-6, 1e-6), 0.0)
+    }
+
     @Test fun frameBroadbandTrackerWorksAt44100HzFallback() {
         val rate = 44_100
         val features = SleepAudioFeatures(rate)
