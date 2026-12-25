@@ -154,6 +154,8 @@ Measure agent changes with `tool/ai_eval/ai_eval.dart` (real provider via `AI_EV
 ### Localization
 All user-visible strings go in `lib/l10n/app_en.arb` + `app_pt.arb` (both, identical key sets, `ai*`/`sleep*`/`alarm*` prefixes by module); the app supports English and Brazilian Portuguese and every visible change must work in both. Run `flutter gen-l10n` after edits; never edit the generated `app_localizations*.dart`. Remove keys from both files when the last reference goes away. Locale config is in `l10n.yaml` (output class `AppLocalizations`, locales `en` + `pt`). Format dates shown to the user with the active locale (`pt_BR` for Portuguese).
 
+`test/localization_catalog_test.dart` rejects duplicate JSON keys before they can silently overwrite translations and checks message parity across locales. Metadata may differ between locales.
+
 ## Testing
 
 - **Dart tests** in `test/` use `flutter_test` + `sqflite_common_ffi` for in-memory SQLite. For anything that touches SQLite, use `test/support/test_db.dart` (`installTestDb()` / `uninstallTestDb()`, or `openTestDb()`; it assigns sqflite's `databaseFactory` once, so do not set it again in tests): it opens an in-memory database with the **real schema** and installs it through `DatabaseHelper.overrideDatabase`. Do not hand-write `CREATE TABLE` statements in tests or open the application database. `test/support/ai_test_db.dart` (`installAiTestDb`/`uninstallAiTestDb`) is the same for AI tests; see also the other fixtures in `test/support/`.
