@@ -7,6 +7,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_activity_filter.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
+import 'package:workout_notes/screens/run/run_detail_screen.dart';
 import 'package:workout_notes/screens/run/run_history_screen.dart';
 
 import 'support/test_db.dart';
@@ -263,22 +264,128 @@ void main() {
   });
 
   group('RunHistoryScreen', () {
-    Future<void> pump(WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 900));
+    Future<void> pump(
+      WidgetTester tester, {
+      double width = 400,
+      String language = 'pt',
+      double scale = 1,
+    }) async {
+      await tester.binding.setSurfaceSize(Size(width, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.runAsync(() async {
         await tester.pumpWidget(
-          const MaterialApp(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            locale: Locale('pt'),
-            home: RunHistoryScreen(),
+            locale: Locale(language),
+            home: const RunHistoryScreen(),
           ),
         );
         await Future<void>.delayed(const Duration(milliseconds: 300));
         await tester.pump();
       });
     }
+
+    Future<void> selectPeriod(WidgetTester tester, String label) async {
+      await tester.tap(find.byKey(const ValueKey('runHistoryPeriod')));
+      await tester.pumpAndSettle();
+      final item = find.widgetWithText(
+        CheckedPopupMenuItem<RunHistoryPeriod>,
+        label,
+      );
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('custom period combines with type, survives cancel and clears', (
+      tester,
+    ) async {
+      await real(tester, () async {
+        await seed('before', DateTime(2023, 11, 1), title: 'Antes');
+        await seed('run', DateTime(2023, 12, 31, 23), title: 'Rua');
+        await seed(
+          'gym',
+          DateTime(2024, 1, 1, 22),
+          title: 'Academia',
+          type: 'treadmill',
+        );
+      });
+      // The Material date range header needs space for the wide Ahem test glyphs.
+      await pump(tester, width: 580);
+      await selectPeriod(tester, 'Intervalo personalizado');
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      final fields = find.descendant(
+        of: find.byType(DateRangePickerDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(fields.first, '31/12/2023');
+      await tester.enterText(fields.last, '01/01/2024');
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('31/12/2023 – 01/01/2024'), findsOneWidget);
+      expect(find.textContaining('2 atividades · 10,0 km'), findsOneWidget);
+      expect(find.text('Antes'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('runHistoryType_treadmill')));
+      await settle(tester);
+      expect(find.textContaining('1 atividade · 5,00 km'), findsOneWidget);
+      expect(find.text('Rua'), findsNothing);
+      expect(find.text('Academia'), findsOneWidget);
+
+      await selectPeriod(tester, 'Intervalo personalizado');
+      expect(
+        tester
+            .widget<DateRangePickerDialog>(find.byType(DateRangePickerDialog))
+            .initialDateRange
+            ?.start,
+        DateTime(2023, 12, 31),
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('31/12/2023 – 01/01/2024'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'sem resultados');
+      await tester.tap(find.text('Limpar filtros'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+      expect(find.text('Período'), findsOneWidget);
+      expect(find.text('Antes'), findsOneWidget);
+      expect(find.text('Rua'), findsOneWidget);
+      expect(find.text('Limpar filtros'), findsNothing);
+    });
+
+    testWidgets('English shortcut and empty results on a narrow screen', (
+      tester,
+    ) async {
+      await real(
+        tester,
+        () =>
+            seed('old', DateTime(2020), title: 'Long run', planWorkoutId: 'p'),
+      );
+      await pump(tester, width: 320, language: 'en', scale: 1.5);
+      await selectPeriod(tester, 'Last 7 days');
+      await settle(tester);
+      expect(find.text('No activities found'), findsOneWidget);
+      await tester.ensureVisible(find.text('Clear filters'));
+      await tester.tap(find.text('Clear filters'));
+      await settle(tester);
+      expect(find.text('Long run'), findsOneWidget);
+      expect(find.text('Period'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('shows the empty state without any run', (tester) async {
       await pump(tester);
@@ -349,29 +456,72 @@ void main() {
       expect(find.text('Nenhuma corrida ainda'), findsNothing);
     });
 
-    testWidgets('loads more rows while scrolling', (tester) async {
-      await real(tester, () async {
-        for (var i = 0; i < 45; i++) {
-          await seed(
-            'r$i',
-            DateTime(2026, 9, 1, 7).subtract(Duration(days: i)),
-            title: 'Corrida ${i.toString().padLeft(2, '0')}',
-          );
-        }
-      });
-      await pump(tester);
-      expect(find.text('Corrida 00'), findsOneWidget);
-      expect(find.text('Corrida 44'), findsNothing);
-      // The summary counts everything, not just the loaded page.
-      expect(find.textContaining('45 atividades'), findsOneWidget);
+    testWidgets(
+      'keeps loaded pages, filters and position after opening details',
+      (tester) async {
+        await real(tester, () async {
+          for (var i = 0; i < 45; i++) {
+            await seed(
+              'r$i',
+              DateTime(2026, 9, 1, 7).subtract(Duration(days: i)),
+              title: 'Corrida ${i.toString().padLeft(2, '0')}',
+            );
+          }
+        });
+        await pump(tester);
+        await tester.tap(find.byKey(const ValueKey('runHistoryType_run')));
+        await settle(tester);
+        expect(find.text('Corrida 00'), findsOneWidget);
+        expect(find.text('Corrida 44'), findsNothing);
+        // The summary counts everything, not just the loaded page.
+        expect(find.textContaining('45 atividades'), findsOneWidget);
 
-      for (var i = 0; i < 6; i++) {
+        for (var i = 0; i < 6; i++) {
+          await tester.drag(
+            find.byType(Scrollable).last,
+            const Offset(0, -2500),
+          );
+          await settle(tester, millis: 150);
+        }
         await tester.drag(find.byType(Scrollable).last, const Offset(0, -2500));
-        await settle(tester, millis: 150);
-      }
-      await tester.drag(find.byType(Scrollable).last, const Offset(0, -2500));
-      await settle(tester);
-      expect(find.text('Corrida 44'), findsOneWidget);
-    });
+        await settle(tester);
+        await tester.pumpAndSettle();
+        final last = find.text('Corrida 44');
+        expect(last, findsOneWidget);
+        final position = tester.getTopLeft(last);
+        await tester.runAsync(() async {
+          await tester.tap(last);
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        });
+        await tester.pumpAndSettle();
+        expect(find.byType(RunDetailScreen), findsOneWidget);
+        await real(
+          tester,
+          () => database.update(
+            'run_activities',
+            {'title': 'Atualizada'},
+            where: 'id = ?',
+            whereArgs: ['r44'],
+          ),
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await settle(tester);
+        expect(tester.getTopLeft(find.text('Atualizada')), position);
+        expect(
+          tester
+              .widget<ChoiceChip>(
+                find.byKey(const ValueKey('runHistoryType_run')),
+              )
+              .selected,
+          isTrue,
+        );
+        await tester.tap(find.byKey(const ValueKey('runHistoryType_all')));
+        await settle(tester);
+        expect(find.text('Corrida 00'), findsOneWidget);
+        expect(find.text('Atualizada'), findsNothing);
+      },
+    );
   });
 }
