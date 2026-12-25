@@ -269,6 +269,20 @@ void main() {
     },
   );
 
+  test(
+    'a version number without any backup collection cannot wipe data',
+    () async {
+      await expectInvalidAndUnchanged(
+        () => service.restoreFromJsonString('{"version":2,"unrelated":[]}'),
+      );
+    },
+  );
+
+  test('an empty legacy collection is still a valid backup', () async {
+    await service.restoreFromJsonString('{"version":2,"workouts":[]}');
+    expect(await _settings(database), _sleepDefaultSettings);
+  });
+
   test('accepts a version 2 backup without sleep records', () async {
     final backup = _validBackup()
       ..['version'] = ExportImportRepository.minimumSupportedBackupVersion
