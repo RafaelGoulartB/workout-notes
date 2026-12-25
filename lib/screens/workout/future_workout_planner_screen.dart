@@ -46,27 +46,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
       return;
     }
 
-    final entries = await _workoutRepo.getWorkoutExercises(widget.workoutId);
-    final exercises = <ExerciseWithSets>[];
-    for (final entry in entries) {
-      final sets = await _workoutRepo.getExerciseSets(entry['id'] as String);
-      exercises.add(
-        ExerciseWithSets(
-          entryId: entry['id'] as String,
-          exerciseId: entry['exercise_id'] as String? ?? '',
-          name: entry['exercise_name'] as String? ?? '',
-          localeKey: entry['exercise_locale_key'] as String?,
-          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
-          weightIncrement: (entry['weight_increment'] as num?)?.toDouble() ?? 1,
-          categoryId: entry['category_id'] as String?,
-          categoryName: entry['category_name'] as String? ?? '',
-          categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          sets: sets,
-          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
-        ),
-      );
-    }
-
+    final exercises = await _workoutRepo.getExercisesWithSets(widget.workoutId);
     if (mounted) {
       setState(() {
         _exercises = exercises;
@@ -257,25 +237,24 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${_exercises.length} ${loc.commonExercises}',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  dateStr[0].toUpperCase() + dateStr.substring(1),
+                  style: theme.textTheme.titleSmall,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '$_totalSets ${loc.commonSets}',
-                  style: theme.textTheme.bodySmall?.copyWith(
+                const SizedBox(height: 4),
+                DefaultTextStyle(
+                  style: theme.textTheme.bodyMedium!.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    children: [
+                      Text(loc.strengthHomeExercisesCount(_exercises.length)),
+                      Text(loc.strengthHomeSetsCount(_totalSets)),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-          Text(
-            dateStr[0].toUpperCase() + dateStr.substring(1),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -1080,8 +1059,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     final newDate = await showDatePicker(
       context: context,
       initialDate: currentDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(currentDate.year < 2020 ? currentDate.year : 2020),
+      lastDate: DateTime(currentDate.year + 10, 12, 31),
       helpText: loc.workoutDetailSelectDate,
     );
     if (newDate == null || !mounted) return;
@@ -1104,8 +1083,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     final newDate = await showDatePicker(
       context: context,
       initialDate: currentDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(currentDate.year < 2020 ? currentDate.year : 2020),
+      lastDate: DateTime(currentDate.year + 10, 12, 31),
       helpText: loc.workoutDetailCopy,
     );
     if (newDate == null || !mounted) return;
