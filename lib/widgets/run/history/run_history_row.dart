@@ -5,16 +5,12 @@ import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_achievement.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/run_activity_filter.dart';
+import 'package:workout_notes/utils/clock_format.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
+import 'package:workout_notes/widgets/run/record/run_record_activity_picker.dart';
 import 'package:workout_notes/widgets/run/run_medal_badge.dart';
 import 'package:workout_notes/widgets/run/run_route_sketch.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
-
-IconData runActivityTypeIcon(CardioActivityType type) => switch (type) {
-  CardioActivityType.running => Icons.directions_run_rounded,
-  CardioActivityType.treadmill => Icons.speed_rounded,
-  CardioActivityType.stationaryBike => Icons.pedal_bike_rounded,
-};
 
 /// Month section header: month name on the left, totals on the right.
 class RunHistoryMonthHeader extends StatelessWidget {
@@ -32,11 +28,13 @@ class RunHistoryMonthHeader extends StatelessWidget {
     final totals = this.totals;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Expanded(
+          Semantics(
+            header: true,
             child: Text(
               toBeginningOfSentenceCase(label, locale) ?? label,
               style: theme.textTheme.titleSmall?.copyWith(
@@ -81,10 +79,12 @@ class RunHistoryRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final loc = AppLocalizations.of(context)!;
     final locale = Localizations.localeOf(context).toString();
-    final date = DateFormat(
-      'EEE, d MMM · HH:mm',
-      locale,
-    ).format(activity.startedAt.toLocal());
+    final start = activity.startedAt.toLocal();
+    final date =
+        '${DateFormat.MMMEd(locale).format(start)} · ${ClockFormat.format(context, start)}';
+    final stacked =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16;
     final title = activity.title?.isNotEmpty == true
         ? activity.title!
         : loc.runDetailUntitled;
@@ -94,6 +94,29 @@ class RunHistoryRow extends StatelessWidget {
         : '${RunFormatters.paceWithUnit(activity.avgPaceSecPerKm)} · '
               '${RunFormatters.duration(activity.movingTimeSeconds)}';
 
+    final metrics = Column(
+      crossAxisAlignment: stacked
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.end,
+      children: [
+        Text(
+          RunFormatters.distanceWithUnit(activity.distanceMeters),
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            fontFeatures: AppUi.tabular,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          caption,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+            fontFeatures: AppUi.tabular,
+          ),
+        ),
+      ],
+    );
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppUi.tileRadius),
@@ -101,7 +124,10 @@ class RunHistoryRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         child: Row(
           children: [
-            _Thumbnail(activity: activity),
+            Semantics(
+              label: runActivityName(loc, activity.activityType),
+              child: _Thumbnail(activity: activity),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -137,36 +163,17 @@ class RunHistoryRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     date,
-                    maxLines: 1,
+                    maxLines: stacked ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                   ),
+                  if (stacked) metrics,
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  RunFormatters.distanceWithUnit(activity.distanceMeters),
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: AppUi.tabular,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  caption,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    fontFeatures: AppUi.tabular,
-                  ),
-                ),
-              ],
-            ),
+            if (!stacked) ...[const SizedBox(width: 8), metrics],
           ],
         ),
       ),
@@ -202,7 +209,7 @@ class _Thumbnail extends StatelessWidget {
               ),
             )
           : Icon(
-              runActivityTypeIcon(activity.activityType),
+              runActivityIcon(activity.activityType),
               color: colors.onPrimaryContainer,
               size: 24,
             ),
