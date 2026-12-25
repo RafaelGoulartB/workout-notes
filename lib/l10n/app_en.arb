@@ -942,6 +942,7 @@
   "aiEmptySubtitle": "Add an OpenAI-compatible endpoint (OpenAI, Ollama, OpenRouter…) to start using the AI Coach.",
   "aiEmptyConfigure": "Configure provider",
 
+  "tabNutritionShort": "Food",
   "tabNutrition": "Nutrition",
 
   "nutritionChooseDate": "Choose a day",

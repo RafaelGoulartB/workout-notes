@@ -5,19 +5,26 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/main.dart';
+import 'package:workout_notes/screens/main_shell.dart';
+import 'package:workout_notes/screens/nutrition/nutrition_home_screen.dart';
 import 'package:workout_notes/screens/workout/workout_home_screen.dart';
+import 'package:workout_notes/state/sections_notifier.dart';
 
 import 'support/strength_home_fixtures.dart';
 import 'support/test_db.dart';
 
-Future<void> _pumpHome(WidgetTester tester) async {
+Future<void> _pumpHome(
+  WidgetTester tester, {
+  Widget home = const WorkoutHomeScreen(),
+}) async {
   await tester.runAsync(() async {
     await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('pt'),
+      MaterialApp(
+        locale: const Locale('pt'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: WorkoutHomeScreen(),
+        home: home,
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -63,6 +70,39 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('the shell keeps the workout hub alive and refreshes on return', (
+    tester,
+  ) async {
+    phone(tester);
+    WorkoutNotesApp.sections = SectionsNotifier();
+    addTearDown(WorkoutNotesApp.sections.dispose);
+    await _pumpHome(tester, home: const MainShell());
+    Future<void> switchTo(String label) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      });
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    for (final label in ['Treino', 'Sono', 'Alimentação', 'Progresso']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    final home = find.byType(WorkoutHomeScreen);
+    final original = tester.state(home);
+    expect(find.byKey(const Key('workout-home-strength-hub')), findsOneWidget);
+    expect(find.byKey(const Key('workout-home-run-hub')), findsOneWidget);
+    expect(find.byType(NutritionHomeScreen, skipOffstage: false), findsNothing);
+    await switchTo('Alimentação');
+    expect(find.byType(NutritionHomeScreen), findsOneWidget);
+    await switchTo('Treino');
+    expect(tester.state(home), same(original));
+    expect(tester.widget<WorkoutHomeScreen>(home).refreshToken, greaterThan(0));
+    await tester.pumpWidget(const SizedBox.shrink());
+    _expectOnlyMissingPlugins(tester);
+  });
 
   testWidgets('first launch shows the empty state and both hub cards', (
     tester,

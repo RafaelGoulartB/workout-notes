@@ -39,7 +39,9 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 /// Progress tab: body weight, then the active plan — what today asks for,
 /// how this week is going, and the plan's phases on a roadmap.
 class PeriodizationHomeScreen extends StatefulWidget {
-  const PeriodizationHomeScreen({super.key});
+  const PeriodizationHomeScreen({super.key, this.refreshToken = 0});
+
+  final int refreshToken;
 
   @override
   State<PeriodizationHomeScreen> createState() =>
@@ -73,6 +75,13 @@ class _PeriodizationHomeScreenState extends State<PeriodizationHomeScreen> {
   DateTime get _day {
     final now = DateTime.now();
     return dayOf(now);
+  }
+
+  @override
+  void didUpdateWidget(PeriodizationHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken == oldWidget.refreshToken) return;
+    _load();
   }
 
   @override

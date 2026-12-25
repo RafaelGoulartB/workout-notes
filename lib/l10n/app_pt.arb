@@ -934,6 +934,7 @@
   "aiEmptySubtitle": "Adicione um endpoint OpenAI-compatible (OpenAI, Ollama, OpenRouter…) para começar a usar o Treinador IA.",
   "aiEmptyConfigure": "Configurar provedor",
 
+  "tabNutritionShort": "Nutrição",
   "tabNutrition": "Alimentação",
 
   "nutritionChooseDate": "Escolher um dia",
