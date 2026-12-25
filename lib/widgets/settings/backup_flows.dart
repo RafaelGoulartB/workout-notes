@@ -4,8 +4,8 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/services/backup_actions.dart';
 import 'package:workout_notes/services/backup_exception.dart';
 import 'package:workout_notes/services/export_service.dart';
+import 'package:workout_notes/widgets/settings/backup_restore_dialog.dart';
 import 'package:workout_notes/widgets/settings/settings.dart';
-import 'package:workout_notes/widgets/ui/ui.dart';
 
 /// Thin UI glue over [BackupActions]: the sheets, dialogs and snack bars of
 /// the JSON backup export and import flows. Every step re-checks
@@ -174,19 +174,15 @@ class BackupFlows {
   Future<void> _confirmAndRestore(BackupSource source) async {
     final loc = _loc;
     if (!context.mounted) return;
-    final confirmed = await showConfirmDialog(
-      context,
-      title: loc.settingsImportBackup,
-      message: loc.settingsImportWarning,
-      confirmLabel: loc.settingsImport,
-      destructive: true,
-      icon: Icons.warning_amber_rounded,
+    final backup = await showDialog<PreparedBackup>(
+      context: context,
+      builder: (_) => BackupRestoreDialog(actions: actions, source: source),
     );
 
-    if (confirmed != true || !context.mounted) return;
+    if (backup == null || !context.mounted) return;
 
     try {
-      final count = await actions.restore(source);
+      final count = await actions.restore(backup);
       if (!context.mounted) return;
       _snack(
         loc.settingsImportSuccess(count),
@@ -312,9 +308,9 @@ class BackupFlows {
     PickedBackup? picked;
     try {
       picked = await actions.pickBackupFile();
-    } catch (e) {
+    } catch (_) {
       if (!context.mounted) return;
-      _snack(loc.settingsImportPickerError(e.toString()));
+      _snack(loc.settingsImportPickerError(loc.commonSomethingWentWrong));
       return;
     }
 

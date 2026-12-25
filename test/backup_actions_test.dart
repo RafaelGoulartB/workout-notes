@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -49,23 +50,13 @@ class _FakeExportService extends ExportService {
     return 'Downloads/Workout Notes';
   }
 
-  Future<int> _restore(String what) async {
-    log.add('restore:$what');
+  @override
+  Future<int> restorePrepared(PreparedBackup backup) async {
+    log.add('restore:${backup.preview.workouts}');
     final error = restoreError;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return restoredCount;
   }
-
-  @override
-  Future<int> restoreFromFile(String filePath) => _restore('file:$filePath');
-
-  @override
-  Future<int> restoreFromJsonString(String jsonString) =>
-      _restore('json:$jsonString');
-
-  @override
-  Future<int> restoreFromBytes(Uint8List bytes) =>
-      _restore('bytes:${bytes.length}');
 }
 
 final class _FakePlatformFile extends PlatformFile {
@@ -186,41 +177,41 @@ void main() {
 
   group('restore', () {
     test('a file source restores then brings the app in line', () async {
-      final count = await actions.restore(const BackupFileSource('/b/a.json'));
+      final file = File('${tempDir.path}/backup.json')
+        ..writeAsStringSync('{"version":2,"workouts":[{}]}');
+      final backup = await actions.prepare(BackupFileSource(file.path));
+      expect(log, isEmpty);
+      final count = await actions.restore(backup);
 
       expect(count, 7);
-      expect(log, [
-        'restore:file:/b/a.json',
-        'alarms',
-        'medications',
-        'ai',
-        'appearance',
-      ]);
+      expect(log, ['restore:1', 'alarms', 'medications', 'ai', 'appearance']);
     });
 
     test('pasted JSON and picked bytes use their own restore path', () async {
       export.restoredCount = 3;
-      expect(await actions.restore(const BackupJsonSource('{"a":1}')), 3);
-      expect(
-        await actions.restore(BackupBytesSource(Uint8List.fromList([1, 2]))),
-        3,
+      final pasted = await actions.prepare(
+        const BackupJsonSource('{"version":2,"workouts":[]}'),
       );
-
+      final picked = await actions.prepare(
+        BackupBytesSource(utf8.encode('{"version":2,"workouts":[{},{}]}')),
+      );
+      expect(await actions.restore(pasted), 3);
+      expect(await actions.restore(picked), 3);
       expect(log.where((entry) => entry.startsWith('restore:')), [
-        'restore:json:{"a":1}',
-        'restore:bytes:2',
+        'restore:0',
+        'restore:2',
       ]);
     });
 
     test('a failed restore is rethrown and nothing is resynced', () async {
       export.restoreError = const FormatException('not a backup');
 
-      await expectLater(
-        actions.restore(const BackupJsonSource('garbage')),
-        throwsFormatException,
+      final backup = await actions.prepare(
+        const BackupJsonSource('{"version":2,"workouts":[]}'),
       );
+      await expectLater(actions.restore(backup), throwsFormatException);
 
-      expect(log, ['restore:json:garbage']);
+      expect(log, ['restore:0']);
     });
   });
 
