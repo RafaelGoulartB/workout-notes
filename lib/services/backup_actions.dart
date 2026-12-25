@@ -61,15 +61,17 @@ class BackupActions {
   Future<List<BackupFileInfo>> listLocalBackups() =>
       _service.listLocalBackups();
 
-  /// Restores [source] and returns the number of imported records. Once the
-  /// data is replaced, native alarms, reminders, AI state and the settings
-  /// notifiers are brought in line with it (see [AppDataCoordinator]).
-  Future<int> restore(BackupSource source) async {
-    final count = await switch (source) {
-      BackupFileSource(:final path) => _service.restoreFromFile(path),
-      BackupJsonSource(:final json) => _service.restoreFromJsonString(json),
-      BackupBytesSource(:final bytes) => _service.restoreFromBytes(bytes),
-    };
+  /// Reads and validates the source without replacing any local data.
+  Future<PreparedBackup> prepare(BackupSource source) => switch (source) {
+    BackupFileSource(:final path) => _service.prepareFromFile(path),
+    BackupJsonSource(:final json) => _service.prepareFromJsonString(json),
+    BackupBytesSource(:final bytes) => _service.prepareFromBytes(bytes),
+  };
+
+  /// Restores the confirmed snapshot, then resyncs native alarms, reminders,
+  /// AI state and settings (see [AppDataCoordinator]).
+  Future<int> restore(PreparedBackup backup) async {
+    final count = await _service.restorePrepared(backup);
     await _coordinator.afterDataReplaced(settingsReplaced: true);
     return count;
   }

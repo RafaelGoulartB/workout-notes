@@ -415,6 +415,13 @@ class ExportImportRepository extends BaseRepository {
       throw FormatException('Unsupported backup version: $version.');
     }
 
+    final keys = collectionKeysForVersion(version);
+    // Legacy tables are individually optional, but a version number alone
+    // must never turn an unrelated JSON object into a database wipe.
+    if (version < 15 && !keys.any((key) => data[key] is List)) {
+      throw const FormatException('Backup has no recognized collections.');
+    }
+
     if (version >= 15) {
       if (data['backup_type'] != backupType) {
         throw const FormatException('This is not a Workout Notes backup.');
@@ -423,7 +430,7 @@ class ExportImportRepository extends BaseRepository {
       if (counts is! Map) {
         throw const FormatException('Backup record counts are missing.');
       }
-      for (final key in collectionKeysForVersion(version)) {
+      for (final key in keys) {
         final rows = data[key];
         if (rows is! List) {
           throw FormatException('Backup collection "$key" is missing.');
@@ -434,7 +441,7 @@ class ExportImportRepository extends BaseRepository {
       }
     }
 
-    for (final key in collectionKeysForVersion(version)) {
+    for (final key in keys) {
       final rows = data[key];
       if (rows == null) continue;
       if (rows is! List || rows.any((row) => row is! Map)) {
