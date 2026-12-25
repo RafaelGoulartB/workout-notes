@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
+import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/screens/workout/future_workout_planner_screen.dart';
 import 'package:workout_notes/screens/workout/repeat_workout_sheet.dart';
 import 'package:workout_notes/screens/workout/workout_detail_screen.dart';
@@ -114,6 +117,7 @@ void main() {
       );
       expect(confirm.onPressed, isNull);
       await tester.binding.handlePopRoute();
+      await settle(tester);
       await tester.pumpAndSettle();
       expect(find.byType(RepeatWorkoutSheet), findsNothing);
       final rows = await tester.runAsync(() => db.query('workouts'));
@@ -168,6 +172,87 @@ void main() {
         expect(exercise.sets.single['weight'], 55);
         expect(exercise.sets.single['is_complete'], 0);
         expect((await repo.getWorkout('split'))!['end_time'], isNotNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'repeating today leaves an open workout intact and refreshes the caller on return',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 850));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final navigator = GlobalKey<NavigatorState>();
+      var returned = false;
+      await tester.runAsync(() async {
+        await seedWorkout(
+          db,
+          'live',
+          date: dateKey(DateTime.now()),
+          finished: false,
+          exercises: [
+            ('row', [seedSet(25, 8)]),
+          ],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navigator,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('pt'),
+            home: const Scaffold(body: Text('history')),
+          ),
+        );
+        unawaited(
+          navigator.currentState!
+              .push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => const WorkoutDetailScreen(workoutId: 'w1'),
+                ),
+              )
+              .then<void>((value) => returned = value == true),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      });
+      await tester.pumpAndSettle();
+      await openRepeat(tester);
+      expect(find.textContaining('treino em aberto'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Criar treino de hoje'));
+        for (
+          var i = 0;
+          i < 100 && find.byType(ActiveWorkoutScreen).evaluate().isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          await tester.pump();
+        }
+      });
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(returned, isFalse);
+      final active = tester.widget<ActiveWorkoutScreen>(
+        find.byType(ActiveWorkoutScreen),
+      );
+      expect(active.workoutId, isNot(anyOf('w1', 'live', isNull)));
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('history'), findsOneWidget);
+      expect(returned, isTrue);
+      await tester.runAsync(() async {
+        final repo = WorkoutRepository();
+        final entries = await repo.getActiveWorkouts();
+        expect(
+          entries.map((e) => e['id']),
+          unorderedEquals(['live', active.workoutId]),
+        );
+        expect(
+          (await repo.getExercisesWithSets(
+            'live',
+          )).single.sets.single['is_complete'],
+          1,
+        );
       });
     },
   );

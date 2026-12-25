@@ -305,7 +305,9 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen>
         completedSetIds: choice.setIds,
       );
       if (!mounted) return;
-      await Navigator.pushReplacement(
+      // The caller reloads when this route returns. Keep it pending
+      // until the new session closes so it sees edits and completion.
+      await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => isSameDay(choice.date, DateTime.now())
@@ -313,6 +315,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen>
               : FutureWorkoutPlannerScreen(workoutId: id),
         ),
       );
+      if (mounted && Navigator.canPop(context)) Navigator.pop(context, true);
     } catch (error, stack) {
       debugPrint('Could not repeat workout: $error\n$stack');
       if (mounted) {
