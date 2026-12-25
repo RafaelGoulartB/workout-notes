@@ -90,6 +90,9 @@ Use these instead of re-implementing them:
 - `GuardedLoad` (`lib/widgets/ui/guarded_load.dart`): State mixin for a screen's `_load` (generation token, `isLoading`/`loadFailed`, `debugPrint`); render `LoadErrorView` with retry on failure so a failed read never leaves a spinner. `showAppSnack(context, message, {action})` (`lib/widgets/ui/snacks.dart`) is the only snack helper; never show raw `e.toString()` to users (log with `debugPrint`, show `commonSomethingWentWrong` or a specific key).
 - Visible text never goes in widgets — see Localization.
 
+### Settings search
+Settings search uses the same entries as the hub (`lib/screens/settings/settings_catalog.dart`) and the AI coach links. Add only static localized labels and public aliases. A child without a page or action reveals the matching unique card or tile title in its parent's `SettingsList` after loading. Never index saved values or invoke a settings change from a search result.
+
 ### Database & repositories
 `DatabaseHelper` (`lib/database/database_helper.dart`) is a **singleton** — always `DatabaseHelper.instance.database`, never `new DatabaseHelper()`. Current schema version is `_dbVersion = 61`. It holds `late final` lazy repository instances (`.settingsRepo`, `.workoutRepo`, `.runRepo`, `.sleepMonitorRepo`, `.traditionalAlarmRepo`, etc.) and **no compatibility delegators**: call `DatabaseHelper.instance.xxxRepo.method(...)` (or accept an injectable repository in the constructor and default to that instance) — never construct `XxxRepository()` ad hoc in app code.
 

@@ -150,6 +150,10 @@
   "workoutHomeEmptyCta": "Começar primeiro treino",
 
   "settingsTitle": "Configurações",
+  "settingsSearchHint": "Buscar nas configurações",
+  "settingsSearchEmpty": "Nenhuma configuração encontrada",
+  "settingsSearchEmptyBody": "Tente outro termo, como “tema”, “alarme” ou “backup”.",
+  "settingsSearchResults": "{count, plural, =1{1 resultado} other{{count} resultados}}",
   "settingsAppPreferencesSection": "PREFERÊNCIAS DO APLICATIVO",
   "settingsBySectionTitle": "CONFIGURAÇÕES POR SEÇÃO",
   "settingsResourcesSection": "RECURSOS E DADOS",
