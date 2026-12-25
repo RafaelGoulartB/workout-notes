@@ -157,7 +157,7 @@ internal class SleepAudioEvidence(
 )
 
 /**
- * Mirror of `SleepAudioEvidenceExtractor` in Dart (`sleep-wake-bedside-v8`):
+ * Mirror of `SleepAudioEvidenceExtractor` in Dart (`sleep-wake-bedside-v9`):
  * combines zero-polling bedside device interaction (`audio-features-v6`),
  * per-frame simultaneous broadband bursts (`audio-features-v6`), and 30-second
  * broadband spectral excess with scale-invariant dB rumble filtering (`v3`–`v5`).
@@ -174,8 +174,8 @@ internal class SleepAudioEvidenceExtractor {
         private val SNORING_LIKELIHOOD = doubleArrayOf(0.02, 0.04, 0.10)
         private const val MINIMUM_DEVICE_ACTIVE_SECONDS = 5.0
         private const val MINIMUM_PICKUP_SCREEN_SECONDS = 1.0
-        private const val MOTIONLESS_UNLOCKED_SECONDS = 25.0
-        private const val MAXIMUM_MOTIONLESS_UNLOCKED_WINDOWS = 90
+        private const val FULL_DEVICE_WEIGHT_SECONDS = 120.0
+        private const val DEVICE_TIMEOUT_SECONDS = 600.0
         private const val FAINT_BROADBAND_BURST_SECONDS = 0.375
         private const val MINIMUM_BROADBAND_BURST_SECONDS = 1.0
         private const val STRONG_BROADBAND_BURST_SECONDS = 4.0
@@ -209,14 +209,14 @@ internal class SleepAudioEvidenceExtractor {
     /** Whether each of the last [RECENT_FLOOR_WINDOWS] windows had v6 broadband activity. */
     private val recentBroadbandActive = ArrayDeque<Boolean>()
     private var previousSnoreLike = false
-    private var motionlessUnlockedWindows = 0
+    private var unlockedSeconds = 0.0
     private var previousHadPickup = false
     private var previousHadScreenOn = false
 
     /** Windows are missing before the next one: runs do not continue across gaps. */
     fun interrupt() {
         previousSnoreLike = false
-        motionlessUnlockedWindows = 0
+        unlockedSeconds = 0.0
         previousHadPickup = false
         previousHadScreenOn = false
         recentBroadbandActive.clear()
@@ -225,7 +225,7 @@ internal class SleepAudioEvidenceExtractor {
     fun evaluate(segment: Map<String, Any?>, sessionId: String, seconds: Int): SleepAudioEvidence {
         if (segment["session_id"]?.toString() != sessionId || seconds <= 0 || seconds > 60) {
             previousSnoreLike = false
-            motionlessUnlockedWindows = 0
+            unlockedSeconds = 0.0
             previousHadPickup = false
             previousHadScreenOn = false
             recentBroadbandActive.clear()
@@ -259,22 +259,25 @@ internal class SleepAudioEvidenceExtractor {
         previousHadPickup = hadPickup
         previousHadScreenOn = hadScreenOn
 
-        if (deviceActive >= MOTIONLESS_UNLOCKED_SECONDS && pickups == 0) {
-            motionlessUnlockedWindows++
-        } else {
-            motionlessUnlockedWindows = 0
-        }
-        if (deviceActive >= MINIMUM_DEVICE_ACTIVE_SECONDS &&
-            motionlessUnlockedWindows <= MAXIMUM_MOTIONLESS_UNLOCKED_WINDOWS
-        ) {
+        // Scale log likelihood ratios down as the unlock ages. A partial
+        // window at screen-off does not itself signal a new unlock.
+        if (deviceActive == 0.0 || hadPickup) unlockedSeconds = 0.0
+        val elapsed = unlockedSeconds
+        unlockedSeconds += deviceActive
+        if (deviceActive >= MINIMUM_DEVICE_ACTIVE_SECONDS && elapsed < DEVICE_TIMEOUT_SECONDS) {
+            val weight = min(
+                1.0,
+                (DEVICE_TIMEOUT_SECONDS - elapsed) / (DEVICE_TIMEOUT_SECONDS - FULL_DEVICE_WEIGHT_SECONDS),
+            )
             previousHadPickup = false
             previousHadScreenOn = false
             recentBroadbandActive.clear()
             return SleepAudioEvidence(
                 "device_interaction",
                 true,
-                DEVICE_INTERACTION_LIKELIHOOD,
-                movementSeconds = max(activeOrZero, deviceActive),
+                if (weight == 1.0) DEVICE_INTERACTION_LIKELIHOOD else
+                    DoubleArray(DEVICE_INTERACTION_LIKELIHOOD.size) { DEVICE_INTERACTION_LIKELIHOOD[it].pow(weight) },
+                movementSeconds = max(activeOrZero, deviceActive) * weight,
             )
         }
         if ((hadPickup && (hadScreenOn || prevScreenOn)) ||
@@ -357,7 +360,7 @@ internal class SleepAudioEvidenceExtractor {
                         .map { level[it] - floor[it] }
                         .sorted()
                     if (excess30s.size >= MINIMUM_SCORED_BANDS &&
-                        excess30s[1] < ROOM_ADAPTED_FLOOR_EXCESS_DB
+                        excess30s[excess30s.size - MINIMUM_SCORED_BANDS] < ROOM_ADAPTED_FLOOR_EXCESS_DB
                     ) {
                         return SleepAudioEvidence(
                             "environmental_sound",
@@ -408,7 +411,7 @@ internal class SleepAudioEvidenceExtractor {
         if (snoreLike && snoreLikeBefore) {
             return SleepAudioEvidence("snoring", true, SNORING_LIKELIHOOD)
         }
-        val bin = bin(excess[1])
+        val bin = bin(excess[excess.size - MINIMUM_SCORED_BANDS])
         if (bin < 2) {
             return SleepAudioEvidence(
                 if (bin == 1) "faint_sound" else if (burst) "environmental_sound" else "quiet_audio",

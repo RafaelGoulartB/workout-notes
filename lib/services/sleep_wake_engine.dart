@@ -5,7 +5,7 @@ import 'package:workout_notes/models/sleep_stage_type.dart';
 import 'package:workout_notes/services/sleep_audio_evidence.dart';
 import 'package:workout_notes/services/sleep_wake_model.dart';
 
-/// Audio-only sleep/wake estimate for a phone on a bedside table.
+/// Audio and device-based sleep/wake estimate for a phone on a bedside table.
 ///
 /// Each window becomes evidence of a person moving next to the phone
 /// ([SleepAudioEvidenceExtractor]: sound that raises every frequency band at
@@ -21,7 +21,7 @@ import 'package:workout_notes/services/sleep_wake_model.dart';
 /// signals; the model assumes it lasts a few minutes after the last sound of
 /// a person. Probabilities are model probabilities, not calibrated ones.
 class SleepWakeEngine {
-  static const algorithmVersion = 'sleep-wake-bedside-v8';
+  static const algorithmVersion = 'sleep-wake-bedside-v9';
   static const source = 'bedside_heuristic';
   static const featureVersions = {
     'audio-features-v3',
@@ -68,10 +68,9 @@ class SleepWakeEngine {
         SleepAudioEvidenceExtractor.minimumDeviceActiveSeconds,
     'minimum_pickup_screen_seconds':
         SleepAudioEvidenceExtractor.minimumPickupScreenSeconds,
-    'motionless_unlocked_seconds':
-        SleepAudioEvidenceExtractor.motionlessUnlockedSeconds,
-    'maximum_motionless_unlocked_windows':
-        SleepAudioEvidenceExtractor.maximumMotionlessUnlockedWindows,
+    'full_device_weight_seconds':
+        SleepAudioEvidenceExtractor.fullDeviceWeightSeconds,
+    'device_timeout_seconds': SleepAudioEvidenceExtractor.deviceTimeoutSeconds,
     'rumble_tilt_db': SleepAudioEvidenceExtractor.rumbleTiltDb,
     'rumble_high_share': SleepAudioEvidenceExtractor.rumbleHighShare,
     'stationary_active_fraction':

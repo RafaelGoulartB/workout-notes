@@ -428,12 +428,22 @@ Map<String, dynamic> _syntheticNight() {
   add(screenOn: 5.0, deviceActive: 0.0, pickups: 0);
   add(screenOn: 15.0, deviceActive: 15.0, pickups: 1, invalid: true);
   add(screenOn: 5.0, deviceActive: 0.0, pickups: 0);
-  // 92 motionless unlocked windows: first 90 are device_interaction, 91st falls
-  // through; a gap resets the counter so the next unlocked window fires again.
-  for (var i = 0; i < 92; i++) {
+  // Fade, time out, then regain full weight on pickup or after a gap.
+  for (var i = 0; i < 22; i++) {
     add(screenOn: 30.0, deviceActive: 30.0, pickups: 0);
   }
-  add(screenOn: 30.0, deviceActive: 30.0, pickups: 0, gapBefore: 90);
+  add(screenOn: 12.0, deviceActive: 12.0);
+  add(screenOn: 30.0, deviceActive: 30.0, pickups: 1);
+  for (var i = 0; i < 8; i++) {
+    add(screenOn: 30.0, deviceActive: 30.0);
+  }
+  add(screenOn: 30.0, deviceActive: 30.0, gapBefore: 90);
+  // One silent band: three elevated bands are ambient, four are movement.
+  for (var i = 0; i < 10; i++) {
+    add(gain: const [1, 1, 1, 1, 0]);
+  }
+  add(gain: const [1, 100, 100, 100, 0], noise: 15, active: 3);
+  add(gain: const [100, 100, 100, 100, 0], noise: 15, active: 3);
   return {'columns': columns, 'rows': rows};
 }
 

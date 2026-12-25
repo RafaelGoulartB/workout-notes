@@ -44,8 +44,8 @@ class SleepAudioEvidence {
 ///    `screen_on_seconds`). A lockscreen notification alone is ignored (and a
 ///    12 s grace filters notification wakes without a real unlock from a locked
 ///    keyguard), Android dreams / screen savers stop device interaction, and an
-///    unlocked screen sitting motionless for more than 45 minutes (autoplay /
-///    stay-awake while charging) stops overriding audio.
+///    unlocked screen loses weight after two minutes without a pickup. After
+///    ten minutes the audio takes over, even if autoplay keeps the screen on.
 /// 2. **Broadband acoustic evidence (`v3`–`v6`):** a body moving in bed,
 ///    bedding, a voice or a hand on the phone raises **every** frequency band
 ///    at once, while birds (>1.5 kHz), traffic (<200 Hz) or a dove (mid-band)
@@ -56,7 +56,7 @@ class SleepAudioEvidence {
 ///      chirp at t=4 s never overlaps a truck at t=22 s.
 ///    - On `audio-features-v3`–`v5`, each band's 30-second level is compared in
 ///      dB with its recent quiet floor ([_floor]) and scored by its
-///      second-smallest band excess, with a scale-invariant dB tilt filter
+///      fourth-largest band excess, with a scale-invariant dB tilt filter
 ///      ([rumbleTiltDb]) for passing trucks/thunder.
 ///
 /// What this cannot do, by construction:
@@ -105,12 +105,10 @@ class SleepAudioEvidenceExtractor {
   /// Device interaction thresholds (`audio-features-v6`).
   static const minimumDeviceActiveSeconds = 5.0;
   static const minimumPickupScreenSeconds = 1.0;
-  static const motionlessUnlockedSeconds = 25.0;
 
-  /// After 45 minutes (90 windows) of an unlocked screen with zero motion
-  /// triggers, stop overriding audio so stay-awake / autoplay never ruins an
-  /// entire night while still covering long bedtime reading or scrolling.
-  static const maximumMotionlessUnlockedWindows = 90;
+  /// Continuous unlock cannot distinguish silent reading from autoplay.
+  static const fullDeviceWeightSeconds = 120.0;
+  static const deviceTimeoutSeconds = 600.0;
 
   /// Per-frame broadband burst thresholds (`audio-features-v6`).
   static const faintBroadbandBurstSeconds = 0.375;
@@ -184,7 +182,7 @@ class SleepAudioEvidenceExtractor {
   /// activity.
   final List<bool> _recentBroadbandActive = [];
   bool _previousSnoreLike = false;
-  int _motionlessUnlockedWindows = 0;
+  double _unlockedSeconds = 0.0;
   bool _previousHadPickup = false;
   bool _previousHadScreenOn = false;
 
@@ -197,7 +195,7 @@ class SleepAudioEvidenceExtractor {
   /// Windows are missing before the next one: runs do not continue across gaps.
   void interrupt() {
     _previousSnoreLike = false;
-    _motionlessUnlockedWindows = 0;
+    _unlockedSeconds = 0.0;
     _previousHadPickup = false;
     _previousHadScreenOn = false;
     _recentBroadbandActive.clear();
@@ -212,7 +210,7 @@ class SleepAudioEvidenceExtractor {
     final seconds = segment.durationSeconds;
     if (segment.sessionId != sessionId || seconds <= 0 || seconds > 60) {
       _previousSnoreLike = false;
-      _motionlessUnlockedWindows = 0;
+      _unlockedSeconds = 0.0;
       _previousHadPickup = false;
       _previousHadScreenOn = false;
       _recentBroadbandActive.clear();
@@ -247,13 +245,20 @@ class SleepAudioEvidenceExtractor {
     _previousHadPickup = hadPickup;
     _previousHadScreenOn = hadScreenOn;
 
-    if (deviceActive >= motionlessUnlockedSeconds && pickups == 0) {
-      _motionlessUnlockedWindows++;
-    } else {
-      _motionlessUnlockedWindows = 0;
-    }
+    // Accumulate unlocked time, including partial windows. A short final
+    // window when the screen turns off must not look like a fresh unlock.
+    if (deviceActive == 0 || hadPickup) _unlockedSeconds = 0;
+    final elapsed = _unlockedSeconds;
+    _unlockedSeconds += deviceActive;
     if (deviceActive >= minimumDeviceActiveSeconds &&
-        _motionlessUnlockedWindows <= maximumMotionlessUnlockedWindows) {
+        elapsed < deviceTimeoutSeconds) {
+      // Scale log likelihood ratios toward zero (equal odds) as the last
+      // physical evidence ages. A fresh pickup restores full weight.
+      final weight = math.min(
+        1.0,
+        (deviceTimeoutSeconds - elapsed) /
+            (deviceTimeoutSeconds - fullDeviceWeightSeconds),
+      );
       // Clear pickup carry-over once active use is credited so a pickup during
       // an unlocked window cannot fire phone_pickup on the next window.
       _previousHadPickup = false;
@@ -262,8 +267,13 @@ class SleepAudioEvidenceExtractor {
       return SleepAudioEvidence(
         reason: 'device_interaction',
         validSignal: true,
-        likelihoods: deviceInteractionLikelihood,
-        movementSeconds: math.max(activeOrZero, deviceActive),
+        likelihoods: weight == 1
+            ? deviceInteractionLikelihood
+            : [
+                for (final p in deviceInteractionLikelihood)
+                  math.pow(p, weight).toDouble(),
+              ],
+        movementSeconds: math.max(activeOrZero, deviceActive) * weight,
       );
     }
     if ((hadPickup && (hadScreenOn || prevScreenOn)) ||
@@ -375,7 +385,8 @@ class SleepAudioEvidenceExtractor {
               if (floor[band] > silent) level[band] - floor[band],
           ]..sort();
           if (excess30s.length >= minimumScoredBands &&
-              excess30s[1] < roomAdaptedFloorExcessDb) {
+              excess30s[excess30s.length - minimumScoredBands] <
+                  roomAdaptedFloorExcessDb) {
             return SleepAudioEvidence(
               reason: 'environmental_sound',
               validSignal: true,
@@ -439,7 +450,8 @@ class SleepAudioEvidenceExtractor {
         snoring: true,
       );
     }
-    final bin = _bin(excess[1]);
+    // Fourth largest: the weakest of four or the second weakest of five.
+    final bin = _bin(excess[excess.length - minimumScoredBands]);
     if (bin < 2) {
       return SleepAudioEvidence(
         reason: bin == 1
