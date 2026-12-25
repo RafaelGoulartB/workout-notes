@@ -426,7 +426,6 @@ void main() {
     tester,
   ) async {
     final h = await start(tester);
-    final created = DateTime(2026, 9, 30, 9);
     final call = aiCall('call_1', 'propose_body_measurement', {
       'measurements': [
         {'type': 'weight', 'value': 80},
@@ -440,7 +439,7 @@ void main() {
         aiAssistantMessage('a2', text: 'I prepared it.', minute: 3),
       ]);
       await prepareProposal(
-        AiProposalService(now: () => created),
+        AiProposalService(),
         'propose_body_measurement',
         {
           'measurements': [
