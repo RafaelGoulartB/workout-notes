@@ -7,7 +7,10 @@ import 'package:workout_notes/repositories/strength_history_repository.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/screens/workout/edit_workout_screen.dart';
 import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
+import 'package:workout_notes/screens/workout/future_workout_planner_screen.dart';
+import 'package:workout_notes/screens/workout/repeat_workout_sheet.dart';
 import 'package:workout_notes/services/export_service.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/strength_workout_records.dart';
 import 'package:workout_notes/widgets/strength/workout/strength_workout_comparison_card.dart';
 import 'package:workout_notes/widgets/strength/workout/strength_workout_exercise_card.dart';
@@ -33,6 +36,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen>
   final _workoutRepo = DatabaseHelper.instance.workoutRepo;
   final _historyRepo = DatabaseHelper.instance.strengthHistoryRepo;
   StrengthWorkoutDetail? _detail;
+  bool _repeating = false;
 
   @override
   void initState() {
@@ -147,6 +151,20 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen>
       padding: AppUi.screenPadding,
       children: [
         StrengthWorkoutHero(detail: detail),
+        if (detail.isFinished &&
+            detail.exercises.any(
+              (e) => e.sets.any((s) => s['is_complete'] == 1),
+            )) ...[
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            icon: const Icon(Icons.repeat_rounded),
+            label: Text(loc.workoutRepeat),
+            onPressed: _repeating ? null : () => _repeatWorkout(detail),
+          ),
+        ],
         if (detail.records.isNotEmpty) ...[
           AppSectionHeader(loc.workoutDetailRecordsTitle),
           StrengthWorkoutRecordsCard(records: detail.records),
@@ -262,6 +280,51 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen>
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  Future<void> _repeatWorkout(StrengthWorkoutDetail detail) async {
+    if (_repeating) return;
+    setState(() => _repeating = true);
+    try {
+      final active = await _workoutRepo.getActiveWorkouts();
+      if (!mounted) return;
+      final choice = await showModalBottomSheet<WorkoutRepeatChoice>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => RepeatWorkoutSheet(
+          exercises: detail.exercises,
+          hasOpenWorkout: active.isNotEmpty,
+        ),
+      );
+      if (choice == null || !mounted) return;
+      final id = await _workoutRepo.repeatWorkout(
+        widget.workoutId,
+        choice.date,
+        completedSetIds: choice.setIds,
+      );
+      if (!mounted) return;
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => isSameDay(choice.date, DateTime.now())
+              ? ActiveWorkoutScreen(workoutId: id)
+              : FutureWorkoutPlannerScreen(workoutId: id),
+        ),
+      );
+    } catch (error, stack) {
+      debugPrint('Could not repeat workout: $error\n$stack');
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppLocalizations.of(context)!.commonSomethingWentWrong,
+        );
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => _repeating = false);
+    }
   }
 
   Future<void> _copyWorkout() async {

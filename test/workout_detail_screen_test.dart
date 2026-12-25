@@ -4,7 +4,10 @@ import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
+import 'package:workout_notes/screens/workout/future_workout_planner_screen.dart';
+import 'package:workout_notes/screens/workout/repeat_workout_sheet.dart';
 import 'package:workout_notes/screens/workout/workout_detail_screen.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
@@ -79,6 +82,95 @@ void main() {
       await tester.pump();
     });
   }
+
+  Future<void> openRepeat(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Repetir treino'));
+      for (
+        var i = 0;
+        i < 80 && find.byType(RepeatWorkoutSheet).evaluate().isEmpty;
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'repeat previews only completed sets and cancellation is read-only',
+    (tester) async {
+      await pump(tester, 'w2');
+      await openRepeat(tester);
+      expect(find.textContaining('1 exercício · 3 séries'), findsOneWidget);
+      await tester.tap(find.text('Incluir aquecimentos'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 exercício · 2 séries'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('repeat-entry-w2-e0')));
+      await tester.pumpAndSettle();
+      final confirm = tester.widget<FilledButton>(
+        find.byKey(const Key('repeat-workout-confirm')),
+      );
+      expect(confirm.onPressed, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RepeatWorkoutSheet), findsNothing);
+      final rows = await tester.runAsync(() => db.query('workouts'));
+      expect(rows, hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'repeat schedules only the selected exercises and opens the planner',
+    (tester) async {
+      await tester.runAsync(
+        () => seedWorkout(
+          db,
+          'split',
+          date: '2026-08-02',
+          exercises: [
+            ('bench', [seedSet(55, 8), seedSet(70, 5, done: false)]),
+            ('row', [seedSet(30, 10)]),
+          ],
+        ),
+      );
+      await pump(tester, 'split');
+      await openRepeat(tester);
+      expect(find.textContaining('2 exercícios · 2 séries'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('repeat-entry-split-e1')));
+      await tester.tap(find.text('Amanhã'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Agendar treino'));
+        for (
+          var i = 0;
+          i < 100 && find.byType(FutureWorkoutPlannerScreen).evaluate().isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          await tester.pump();
+        }
+      });
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final planner = tester.widget<FutureWorkoutPlannerScreen>(
+        find.byType(FutureWorkoutPlannerScreen),
+      );
+      final repo = WorkoutRepository();
+      await tester.runAsync(() async {
+        final workout = await repo.getWorkout(planner.workoutId);
+        expect(workout!['date'], dateKey(addDays(DateTime.now(), 1)));
+        final exercise = (await repo.getExercisesWithSets(
+          planner.workoutId,
+        )).single;
+        expect(exercise.exerciseId, 'bench');
+        expect(exercise.sets.single['weight'], 55);
+        expect(exercise.sets.single['is_complete'], 0);
+        expect((await repo.getWorkout('split'))!['end_time'], isNotNull);
+      });
+    },
+  );
 
   testWidgets('shows hero, records, comparison and the sets table', (
     tester,
