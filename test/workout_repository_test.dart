@@ -277,6 +277,32 @@ void main() {
     });
   });
 
+  test(
+    'workout details and stats share two reads regardless of entry count',
+    () async {
+      final id = await repo.createWorkout(
+        exercises: [
+          for (var i = 0; i < 12; i++)
+            {
+              'exercise_id': 'bench',
+              'sets': [
+                {'weight': 40.0 + i, 'reps': 5},
+              ],
+            },
+          {'exercise_id': 'row'},
+        ],
+      );
+      await db.update('sets', {'is_complete': 1});
+      final workout = (await repo.getWorkout(id))!;
+      sqlLog.clear();
+      final exercises = await repo.getExercisesWithSets(id);
+      expect(exercises.last.sets, isEmpty);
+      expect(exercises[11].sets.single['weight'], 51);
+      expect(WorkoutRepository.statsFor(workout, exercises).completedSets, 12);
+      expect(sqlLog.reads, 2);
+    },
+  );
+
   group('copyWorkoutToDate', () {
     test('copies entries and sets unchecked to the new date', () async {
       final source = await repo.createWorkout(

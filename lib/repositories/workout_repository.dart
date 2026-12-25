@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/models/workout_stats.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
 import 'package:workout_notes/utils/date_utils.dart';
@@ -443,22 +444,53 @@ class WorkoutRepository extends BaseRepository {
     );
   }
 
-  Future<WorkoutStats?> getWorkoutStats(String workoutId) async {
-    final db = await this.db;
-    final workout = await _getWorkout(db, workoutId);
-    if (workout == null) return null;
-
+  /// Load a whole session in two queries, including repeated exercises
+  /// as separate entries and exercises without sets.
+  Future<List<ExerciseWithSets>> getExercisesWithSets(String workoutId) async {
     final entries = await getWorkoutExercises(workoutId);
-    final inputs = <WorkoutStatsExerciseInput>[];
+    final byEntry = await getWorkoutSetsByEntry(workoutId);
+    final exercises = <ExerciseWithSets>[];
     for (final entry in entries) {
-      if ((entry['exercise_type'] as String?) != 'weightReps') continue;
-      final sets = await getExerciseSets(entry['id'] as String);
-      inputs.add(
-        WorkoutStatsExerciseInput(
+      exercises.add(
+        ExerciseWithSets(
+          entryId: entry['id'] as String,
+          exerciseId: entry['exercise_id'] as String? ?? '',
+          name: entry['exercise_name'] as String? ?? '',
+          localeKey: entry['exercise_locale_key'] as String?,
+          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
+          weightIncrement: (entry['weight_increment'] as num?)?.toDouble() ?? 1,
           categoryId: entry['category_id'] as String?,
           categoryName: entry['category_name'] as String? ?? '',
           categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          sets: sets
+          sets: byEntry[entry['id']] ?? [],
+          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
+        ),
+      );
+    }
+
+    return exercises;
+  }
+
+  Future<WorkoutStats?> getWorkoutStats(String workoutId) async {
+    final workout = await getWorkout(workoutId);
+    if (workout == null) return null;
+    return statsFor(workout, await getExercisesWithSets(workoutId));
+  }
+
+  /// Reuse the same rows for the history summary and exercise cards.
+  static WorkoutStats statsFor(
+    Map<String, dynamic> workout,
+    List<ExerciseWithSets> exercises,
+  ) {
+    final inputs = <WorkoutStatsExerciseInput>[];
+    for (final entry in exercises) {
+      if (entry.exerciseType != 'weightReps') continue;
+      inputs.add(
+        WorkoutStatsExerciseInput(
+          categoryId: entry.categoryId,
+          categoryName: entry.categoryName,
+          categoryColor: entry.categoryColor,
+          sets: entry.sets
               .map(
                 (set) => WorkoutStatsSetInput(
                   weight: (set['weight'] as num?)?.toDouble() ?? 0,
@@ -474,7 +506,7 @@ class WorkoutRepository extends BaseRepository {
     }
 
     return WorkoutStats.calculate(
-      workoutId: workoutId,
+      workoutId: workout['id'] as String,
       durationSeconds: (workout['duration_seconds'] as int?) ?? 0,
       estimatedCalories: (workout['estimated_calories'] as num?)?.toDouble(),
       exercises: inputs,
