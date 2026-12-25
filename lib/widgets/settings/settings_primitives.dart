@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:workout_notes/widgets/settings/settings_list.dart';
+import 'package:workout_notes/widgets/settings/settings_tiles.dart';
+import 'package:workout_notes/widgets/settings/settings_value_picker.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 /// Grouped card container used to gather related settings tiles.
@@ -20,7 +23,8 @@ class SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppSectionCard(
+    final target = SettingsTarget.of(context);
+    final card = AppSectionCard(
       margin: const EdgeInsets.all(4),
       padding: EdgeInsets.zero,
       child: Column(
@@ -31,10 +35,21 @@ class SettingsCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
               child: AppCardTitle(icon: icon, title: title!),
             ),
-          ...children,
+          for (final child in children)
+            if (target == null)
+              child
+            else
+              target.reveal(switch (child) {
+                SettingsLinkTile(:final title) => title,
+                SettingsSwitchTile(:final title) => title,
+                SettingsValueTile(:final title) => title,
+                SettingsValuePickerTile(:final title) => title,
+                _ => null,
+              }, child),
         ],
       ),
     );
+    return target?.reveal(title, card) ?? card;
   }
 }
 

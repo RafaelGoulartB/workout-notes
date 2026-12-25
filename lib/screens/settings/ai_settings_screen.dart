@@ -45,8 +45,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final settings = _notifier.settings;
     return Scaffold(
       appBar: SettingsAppBar(title: l10n.aiSettingsTitle),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: SettingsList(
         children: [
           _buildConnectionStatus(settings),
           AppSectionHeader(

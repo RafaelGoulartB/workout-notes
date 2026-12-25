@@ -291,8 +291,7 @@ class _DataPrivacyScreenState extends State<DataPrivacyScreen> {
 
     return Scaffold(
       appBar: SettingsAppBar(title: loc.settingsDataPrivacyTitle),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: SettingsList(
         children: [
           // ===== EXPORTAÇÕES =====
           AppSectionHeader(
