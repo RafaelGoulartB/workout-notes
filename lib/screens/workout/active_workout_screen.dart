@@ -51,6 +51,8 @@ class ActiveWorkoutScreen extends StatefulWidget {
 
 class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
     with _ActiveWorkoutController, _ActiveWorkoutRoutineActions {
+  final _collapsed = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +71,11 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final loc = AppLocalizations.of(context)!;
+    final allCollapsed = _exercises.every(
+      (e) => _collapsed.contains(e.entryId),
+    );
+
     // An untouched routine preview is dropped before the route closes, so
     // the screen underneath never sees it as a workout in progress.
     final preview = _routinePreview && _createdHere && _timerStart == null;
@@ -77,7 +84,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final id = _workoutId;
-        if (id != null) {
+        if (id != null && _routinePreview) {
           await _workoutRepo.deleteUntouchedDraft(id);
           _workoutId = null;
         }
@@ -85,24 +92,22 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
       },
       child: Scaffold(
         appBar: AppBar(
+          titleSpacing: 0,
+          centerTitle: false,
+          title: _exercises.isEmpty
+              ? null
+              : Text(
+                  loc.strengthHomeExercisesCount(_exercises.length),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
           actions: [
             // The rest timer ticks every second: only this action listens.
             ListenableBuilder(
               listenable: _timerService,
               builder: (context, _) => _buildRestTimerAction(theme),
             ),
-            if (_isPaused)
-              IconButton(
-                icon: const Icon(Icons.play_arrow),
-                onPressed: _resumeTimer,
-                tooltip: AppLocalizations.of(context)!.restTimerResume,
-              )
-            else if (_timerStart != null && _timerEnd == null)
-              IconButton(
-                icon: const Icon(Icons.pause),
-                onPressed: _pauseTimer,
-                tooltip: AppLocalizations.of(context)!.restTimerPause,
-              ),
             if (_exercises.isNotEmpty)
               IconButton.filledTonal(
                 icon: const Icon(Icons.check_circle_outline),
@@ -186,13 +191,47 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
             : _exercises.isEmpty && _timerStart == null
             ? _buildEmptyState(theme)
             : _buildWorkoutView(theme),
-        floatingActionButton: _exercises.isEmpty && _timerStart == null
+        bottomNavigationBar:
+            _isLoading ||
+                _loadFailed ||
+                (_exercises.isEmpty && _timerStart == null)
             ? null
-            : FloatingActionButton.extended(
-                onPressed: _pickExercise,
-                icon: const Icon(Icons.add),
-                label: Text(
-                  AppLocalizations.of(context)!.activeWorkoutAddExercise,
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Row(
+                    children: [
+                      if (_exercises.isNotEmpty) ...[
+                        IconButton.filledTonal(
+                          tooltip: allCollapsed
+                              ? loc.activeWorkoutExpand
+                              : loc.activeWorkoutCollapse,
+                          icon: Icon(
+                            allCollapsed
+                                ? Icons.unfold_more
+                                : Icons.unfold_less,
+                          ),
+                          onPressed: () => setState(() {
+                            _collapsed.clear();
+                            if (!allCollapsed) {
+                              _collapsed.addAll(
+                                _exercises.map((e) => e.entryId),
+                              );
+                            }
+                          }),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _pickExercise,
+                          icon: const Icon(Icons.add),
+                          label: Text(loc.activeWorkoutAddExercise),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
       ),
@@ -412,7 +451,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
           child: _exercises.isEmpty
               ? const SizedBox.shrink()
               : ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                   itemCount: _exercises.length,
                   buildDefaultDragHandles: true,
                   proxyDecorator: _dragProxyDecorator,
@@ -421,6 +460,11 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen>
                   itemBuilder: (context, index) => ExerciseCard(
                     key: ValueKey(_exercises[index].entryId),
                     exercise: _exercises[index],
+                    collapsed: _collapsed.contains(_exercises[index].entryId),
+                    onToggleCollapsed: () => setState(() {
+                      final id = _exercises[index].entryId;
+                      if (!_collapsed.remove(id)) _collapsed.add(id);
+                    }),
                     onAddSet: () => _addSet(_exercises[index]),
                     onToggleSet: _toggleSet,
                     onEditSet: (setId, data, setIdx) => _editSetDialog(

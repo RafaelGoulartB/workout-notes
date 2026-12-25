@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 
 import 'support/sql_capture.dart';
+import 'support/strength_workout_seed.dart' show seedWorkout, seedSet;
 import 'support/test_db.dart';
 
 const _now = '2026-08-01T08:00:00.000';
@@ -71,6 +72,70 @@ void main() {
       }
     }
   }
+
+  test(
+    'preview keeps presets and rests, fills gaps only from completed sets on the same day',
+    () async {
+      await seedRoutine();
+      await db.delete(
+        'predefined_sets',
+        where: 'routine_exercise_id = ?',
+        whereArgs: ['re1'],
+      );
+      await seedWorkout(
+        db,
+        'old',
+        date: '2022-10-01',
+        routineId: 'routine',
+        dayId: 'day',
+        exercises: [
+          ('bench', [seedSet(200, 1)]),
+          (
+            'squat',
+            [
+              seedSet(20, 10, warmup: true),
+              seedSet(70, 8),
+              seedSet(100, 1, done: false),
+            ],
+          ),
+        ],
+      );
+      await seedWorkout(
+        db,
+        'draft',
+        date: '2022-10-02',
+        routineId: 'routine',
+        dayId: 'day',
+        finished: false,
+        exercises: [
+          ('squat', [seedSet(130, 3)]),
+        ],
+      );
+      await seedWorkout(
+        db,
+        'other',
+        date: '2022-10-03',
+        exercises: [
+          ('squat', [seedSet(150, 4)]),
+        ],
+      );
+      final id = await repo.createRoutinePreview('day');
+      final exercises = await repo.getWorkoutExercises(id);
+      expect(exercises.map((e) => e['rest_time_seconds']), [120, 120]);
+      final sets = await repo.getWorkoutSetsByEntry(id);
+      expect(sets[exercises.first['id']]!.map((s) => s['weight']), [
+        50,
+        51,
+        52,
+      ]);
+      final squat = sets[exercises.last['id']]!;
+      expect(squat.map((s) => s['weight']), [20, 70]);
+      expect(squat.map((s) => s['is_warmup']), [1, 0]);
+      expect(squat.every((s) => s['is_complete'] == 0), isTrue);
+      expect(await repo.deleteUntouchedDraft(id), isTrue);
+      expect(await count('workouts'), 3);
+    },
+  );
 
   group('createWorkout', () {
     test('writes the workout, entries and sets in one transaction', () async {
