@@ -51,6 +51,32 @@ void main() {
     ]);
   }
 
+  test('preview counts plans and logs without their component rows', () async {
+    final backup = await service.prepareFromJsonString('''
+      {"version":14,"exported_at":"unknown",
+       "periodization_plans":[{}],"run_plans":[{},{}],
+       "run_plan_workouts":[{},{}],"run_activities":[{}],
+       "meal_logs":[{},{}],"meal_log_items":[{},{},{}],
+       "sleep_entries":[{}],"sleep_monitor_sessions":[{},{}]}
+    ''');
+
+    expect(backup.preview.exportedAt, isNull);
+    expect(backup.preview.plans, 3);
+    expect(backup.preview.runs, 1);
+    expect(backup.preview.meals, 2);
+    expect(backup.preview.sleepEntries, 1);
+    expect(backup.preview.medications, 0);
+  });
+
+  test('a mismatched manifest cannot reach confirmation', () async {
+    final backup = _validBackup()..['workouts'] = [{}];
+    await expectLater(
+      service.prepareFromBytes(_bytes(backup)),
+      throwsFormatException,
+    );
+    expect(await _settings(database), {'current': 'unchanged'});
+  });
+
   test('restores a valid backup from bytes', () async {
     final count = await service.restoreFromBytes(_bytes(_validBackup()));
 
