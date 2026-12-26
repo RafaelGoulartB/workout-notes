@@ -67,10 +67,10 @@ void main() {
   tearDown(uninstallTestDb);
 
   test(
-    'two months of multi-meal history rank by days then recency, bounded per type',
+    'six months of multi-meal history rank by days then recency, bounded per type',
     () async {
-      for (var ago = -1; ago <= 75; ago++) {
-        // A full month of each breakfast, plus a different custom meal.
+      for (var ago = -1; ago <= 185; ago++) {
+        // Three months of each breakfast, plus a different custom meal.
         await log(ago, oats, amount: 30 + ago.toDouble());
         await log(ago, ago.isEven ? yogurt : fruit);
         await log(ago, yogurt, type: 'pre-run');
@@ -82,11 +82,11 @@ void main() {
       expect(sql.reads, 2);
       expect(sql.writes, 0);
       final meals = history['breakfast']!;
-      expect(meals.map((m) => m.days), [30, 30]);
+      expect(meals.map((m) => m.days), [90, 90]);
       expect(meals.first.lastDate, addDays(target, -1));
       expect(meals.first.items.map((i) => i.quantity), [31, 100, 10]);
       expect(meals.last.lastDate, addDays(target, -2));
-      expect(history['pre-run']!.single.days, 20);
+      expect(history['pre-run']!.single.days, 60);
       expect(history['pre-run']!.single.items.first.foodId, yogurt.food.id);
     },
   );
@@ -120,7 +120,7 @@ void main() {
     () async {
       final other = oats.variants.first.copyWith(id: 'other', label: 'Instant');
       await repo.upsertFoodWithDetails(food: oats.food, variants: [other]);
-      for (final ago in [12, 20, 60]) {
+      for (final ago in [12, 95, 180]) {
         await log(ago, yogurt);
         await log(ago, oats);
       }

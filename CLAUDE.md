@@ -83,7 +83,7 @@ Quick-starting a routine day uses `WorkoutRepository.createRoutinePreview`. Expl
 
 Both nutrition views use `NutritionRepository.getPreviousMeals` to find the most recent nonempty log per meal type strictly before the selected date. The repeat sheet previews item snapshots and appends only confirmed items to the original target date.
 
-The same cards show **Frequent meals** when `getFrequentMeals` (import `repositories/frequent_meals.dart`) finds combinations on at least two distinct dates in the previous 60 calendar days. Within each meal type, group by the set of at least two linked food variants, rank by days then recency and show up to five. Skip a whole combination if an ingredient lost its link. Saved recipes contribute their logged ingredients. Preview the latest recorded portions, scale all snapshot nutrients in the original units and append the confirmed selection atomically via `copyItemsToMeal` without changing the source or the recipe.
+The same cards show **Frequent meals** when `getFrequentMeals` (import `repositories/frequent_meals.dart`) finds combinations on at least two distinct dates in the previous 180 calendar days. Within each meal type, group by the set of at least two linked food variants, rank by days then recency and show up to five. Skip a whole combination if an ingredient lost its link. Saved recipes contribute their logged ingredients. Preview the latest recorded portions, scale all snapshot nutrients in the original units and append the confirmed selection atomically via `copyItemsToMeal` without changing the source or the recipe.
 
 ### Shared helpers
 Use these instead of re-implementing them:

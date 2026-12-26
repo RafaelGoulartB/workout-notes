@@ -5,7 +5,7 @@ import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 /// A recurring combination, with portions from its most recent occurrence.
 class FrequentMeal {
-  static const historyDays = 60;
+  static const historyDays = 180;
 
   final int days;
   final DateTime lastDate;
