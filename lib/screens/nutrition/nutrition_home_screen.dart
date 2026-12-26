@@ -6,16 +6,19 @@ import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/daily_nutrition_summary.dart';
+import 'package:workout_notes/models/nutrition/frequent_meal.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
 import 'package:workout_notes/models/nutrition/meal_log_with_items.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
+import 'package:workout_notes/repositories/frequent_meals.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/food_library_screen.dart';
 import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/screens/nutrition/food_search_screen.dart';
+import 'package:workout_notes/screens/nutrition/frequent_meals_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_day_detail_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_progress_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
@@ -59,6 +62,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   Map<String, double> _weeklyCalories = const {};
   List<MealTypeDefinition> _mealTypes = const [];
   List<MealLogWithItems> _meals = const [];
+  Map<String, List<FrequentMeal>> _frequent = const {};
   Map<String, MealLogWithItems> _previous = const {};
   late DateTime _selectedDate;
   bool _isLoading = true;
@@ -114,6 +118,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
           endDate: addDays(weekStart, 6),
         ),
         _repository.getPreviousMeals(date),
+        _repository.getFrequentMeals(date),
       ]);
       if (!mounted || generation != _loadGeneration) return;
       final weeklyCalories = <String, double>{};
@@ -127,6 +132,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
         _summary = results[0] as DailyNutritionSummary;
         _effective = EffectiveNutritionGoal(goal: results[1] as NutritionGoal?);
         _weeklyCalories = weeklyCalories;
+        _frequent = results[6] as Map<String, List<FrequentMeal>>;
         _previous = results[5] as Map<String, MealLogWithItems>;
         _mealTypes = results[2] as List<MealTypeDefinition>;
         _meals = results[3] as List<MealLogWithItems>;
@@ -467,6 +473,15 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
               title: type.displayName(loc),
               emptyLabel: loc.nutritionNoFoodsYet,
               meal: _mealFor(type.key),
+              onFrequent: _frequent.containsKey(type.key)
+                  ? () => openFrequentMeals(
+                      context,
+                      meals: _frequent[type.key]!,
+                      target: _mealFor(type.key),
+                      title: type.displayName(loc),
+                      reload: _load,
+                    )
+                  : null,
               onRepeat: _previous.containsKey(type.key)
                   ? () async {
                       if (await repeatMeal(
