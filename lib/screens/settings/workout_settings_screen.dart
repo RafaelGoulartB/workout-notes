@@ -48,8 +48,7 @@ class _WorkoutSettingsScreenState extends State<WorkoutSettingsScreen> {
               settings['notification_rest_timer_enabled'] != 'false';
           final workoutTimerNotifications =
               settings['notification_workout_timer_enabled'] != 'false';
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          return SettingsList(
             children: [
               // ===== TREINO =====
               AppSectionHeader(

@@ -82,6 +82,9 @@ class RoutineDayCard extends StatelessWidget {
   final bool isNext;
   final VoidCallback onOpen;
   final VoidCallback onStart;
+  final ValueChanged<String> onDuplicate;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   const RoutineDayCard({
     super.key,
@@ -89,6 +92,9 @@ class RoutineDayCard extends StatelessWidget {
     required this.index,
     required this.onOpen,
     required this.onStart,
+    required this.onDuplicate,
+    this.onMoveUp,
+    this.onMoveDown,
     this.isNext = false,
   });
 
@@ -130,22 +136,20 @@ class RoutineDayCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (isNext) ...[
-                      const SizedBox(width: 6),
-                      AppPill(label: loc.routinesNextBadge),
-                    ],
+                    if (isNext) AppPill(label: loc.routinesNextBadge),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -188,6 +192,40 @@ class RoutineDayCard extends StatelessWidget {
             tooltip: loc.routinesStartDay,
             onPressed: day.exerciseCount == 0 ? null : onStart,
             icon: const Icon(Icons.play_arrow_rounded),
+          ),
+          PopupMenuButton<VoidCallback>(
+            tooltip: loc.routineFormDayOptions(name),
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              for (final (action, icon, label) in [
+                (
+                  () => onDuplicate(name),
+                  Icons.copy_rounded,
+                  loc.routineFormDayDuplicate,
+                ),
+                (
+                  onMoveUp,
+                  Icons.arrow_upward_rounded,
+                  loc.routineFormDayMoveUp,
+                ),
+                (
+                  onMoveDown,
+                  Icons.arrow_downward_rounded,
+                  loc.routineFormDayMoveDown,
+                ),
+              ])
+                if (action != null)
+                  PopupMenuItem(
+                    value: action,
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 20),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(label)),
+                      ],
+                    ),
+                  ),
+            ],
           ),
         ],
       ),

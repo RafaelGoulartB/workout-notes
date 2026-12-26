@@ -4,6 +4,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_entry.dart';
 import 'package:workout_notes/models/sleep_monitor_session.dart';
 import 'package:workout_notes/services/sleep_wake_engine.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/sleep/sleep_ui.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
@@ -30,6 +31,9 @@ class SleepLastNightCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final loc = AppLocalizations.of(context)!;
+    final title = isSameDay(entry.date, DateTime.now())
+        ? loc.sleepLastNight
+        : loc.sleepLatestEntry;
     final slept = entry.effectiveSleepMinutes;
     final ratio = goalMinutes <= 0 ? 0.0 : slept / goalMinutes;
     final reached = slept >= goalMinutes;
@@ -44,7 +48,7 @@ class SleepLastNightCard extends StatelessWidget {
       container: true,
       button: true,
       label:
-          '${loc.sleepLastNight}: ${SleepUi.duration(loc, slept)}, '
+          '$title: ${SleepUi.duration(loc, slept)}, '
           '${reached ? loc.sleepGoalReached : loc.sleepGoalMissed}',
       child: AppSoftCard(
         padding: SleepUi.cardPadding,
@@ -54,8 +58,9 @@ class SleepLastNightCard extends StatelessWidget {
           children: [
             SleepCardHeader(
               icon: Icons.bedtime_rounded,
-              title: loc.sleepLastNight,
-              subtitle: '· ${SleepUi.weekdayDayMonth(entry.date)}',
+              title: title,
+              subtitle:
+                  '· ${MediaQuery.textScalerOf(context).scale(14) > 16 || MediaQuery.sizeOf(context).width < 360 ? SleepUi.dayMonth(entry.date) : SleepUi.weekdayDayMonth(entry.date)}',
               trailing: Icon(
                 Icons.chevron_right_rounded,
                 color: colors.onSurfaceVariant,

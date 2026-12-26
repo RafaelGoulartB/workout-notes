@@ -20,7 +20,8 @@ import 'support/test_db.dart';
 class _Host extends StatelessWidget {
   final ValueChanged<Object?> onResult;
 
-  const _Host({required this.onResult});
+  final bool preview;
+  const _Host({required this.onResult, this.preview = false});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -30,7 +31,9 @@ class _Host extends StatelessWidget {
           final result = await Navigator.push<Object?>(
             context,
             MaterialPageRoute(
-              builder: (_) => const ActiveWorkoutScreen(workoutId: 'live'),
+              builder: (_) => preview
+                  ? const ActiveWorkoutScreen(routineDayId: 'push')
+                  : const ActiveWorkoutScreen(workoutId: 'live'),
             ),
           );
           onResult(result);
@@ -79,7 +82,10 @@ void main() {
         ],
       );
 
-  Future<List<Object?>> open(WidgetTester tester) async {
+  Future<List<Object?>> open(
+    WidgetTester tester, {
+    bool preview = false,
+  }) async {
     tester.view.physicalSize = const Size(600, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -94,7 +100,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
-        home: _Host(onResult: results.add),
+        home: _Host(onResult: results.add, preview: preview),
       ),
     );
     await tester.tap(find.text('open-workout'));
@@ -138,6 +144,33 @@ void main() {
             where: "id = 'live-e0'",
           )).single['rest_time_seconds']
           as int?;
+
+  testWidgets(
+    'back drops a preview but preserves edits before the timer starts',
+    (tester) async {
+      await tester.runAsync(
+        () => seedRoutineExercise(
+          db,
+          id: 'preset',
+          dayId: 'push',
+          exerciseId: 'bench',
+          sets: 2,
+        ),
+      );
+      await open(tester, preview: true);
+      await tester.pageBack();
+      await settle(tester);
+      expect(await query(tester, 'workouts'), isEmpty);
+      await tester.tap(find.text('open-workout'));
+      await settle(tester);
+      await tester.tap(find.text('Add Set'));
+      await settle(tester);
+      await tester.pageBack();
+      await settle(tester);
+      expect(await query(tester, 'workouts'), hasLength(1));
+      expect(await query(tester, 'sets'), hasLength(3));
+    },
+  );
 
   group('importing a routine day', () {
     testWidgets('without routines says so', (tester) async {
@@ -311,7 +344,7 @@ void main() {
     testWidgets('a preset updates the exercise', (tester) async {
       await tester.runAsync(seedLive);
       await open(tester);
-      expect(find.text('1min30'), findsOneWidget);
+      expect(find.text('1:30'), findsOneWidget);
 
       await openRestSheet(tester);
       expect(find.text('Rest Time'), findsOneWidget);
@@ -320,7 +353,7 @@ void main() {
       await settle(tester);
 
       expect(await restOf(tester), 120);
-      expect(find.text('2min0'), findsOneWidget);
+      expect(find.text('2:00'), findsOneWidget);
       expect(find.text('Rest Time'), findsNothing);
     });
 

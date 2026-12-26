@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:workout_notes/database/database_helper.dart';
@@ -43,7 +44,7 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
   static const _pageSize = 30;
 
   final _repo = DatabaseHelper.instance.runRepo;
-  final _scroll = ScrollController();
+  final _scroll = ScrollController(keepScrollOffset: false);
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
 
@@ -56,7 +57,9 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
   bool _loadingMore = false;
   bool _hasMore = false;
   bool _backfilled = false;
-  int _generation = 0;
+  bool _pageFailed = false;
+  bool _filtering = false;
+  RunActivityFilter _query = RunActivityFilter.all;
 
   @override
   void initState() {
@@ -73,57 +76,80 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
     super.dispose();
   }
 
-  RunActivityFilter get _query => _filter.toQuery(DateTime.now());
-
-  Future<void> _load({bool showSpinner = true}) => guardedLoad(() async {
-    final generation = ++_generation;
-    if (showSpinner && _activities.isEmpty) setState(() => isLoading = true);
+  Future<void> _load({bool filterChanged = false}) => guardedLoad(() async {
+    final token = loadToken;
+    // Freeze relative dates across pages. A refresh (including a return from
+    // details) reloads the visible prefix so the scroll position stays valid.
+    final query = _filter.toQuery(DateTime.now());
+    final limit = filterChanged
+        ? _pageSize
+        : max(_pageSize, _activities.length);
+    _hasMore = false;
+    _loadingMore = false;
+    _pageFailed = false;
     if (!_backfilled) {
-      _backfilled = true;
       await _repo.backfillMissingEfforts(limit: 40);
+      if (!mounted || !isLoadCurrent(token)) return;
+      _backfilled = true;
     }
-    final query = _query;
-    final results = await Future.wait<Object>([
-      _repo.searchActivities(query, limit: _pageSize),
+    final (page, totals, months, ranking) = await (
+      _repo.searchActivities(query, limit: limit),
       _repo.summarizeActivities(query),
       _repo.monthlyTotals(query),
-      _repo.listActivities(limit: null),
-    ]);
-    if (!mounted || generation != _generation) return;
-    final page = results[0] as List<RunActivity>;
+      // All-time medals are independent of the search and period.
+      filterChanged
+          ? Future<List<RunActivity>?>.value()
+          : _repo.listActivitiesForRanking(),
+    ).wait;
+    if (!mounted || !isLoadCurrent(token)) return;
     setState(() {
+      _filtering = false;
+      _query = query;
       _activities
         ..clear()
         ..addAll(page);
-      _totals = results[1] as RunActivityTotals;
-      _monthTotals = results[2] as Map<String, RunActivityTotals>;
-      _board = RunAchievementEngine.build(results[3] as List<RunActivity>);
-      _hasMore = page.length >= _pageSize;
+      _totals = totals;
+      _monthTotals = months;
+      if (ranking != null) _board = RunAchievementEngine.build(ranking);
+      _hasMore = page.length < totals.count;
       _entries = _buildEntries();
-      isLoading = false;
     });
   });
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || isLoading) return;
-    final generation = _generation;
-    setState(() => _loadingMore = true);
-    final page = await _repo.searchActivities(
-      _query,
-      limit: _pageSize,
-      offset: _activities.length,
-    );
-    if (!mounted || generation != _generation) return;
+    final token = loadToken;
     setState(() {
-      _activities.addAll(page);
-      _hasMore = page.length >= _pageSize;
-      _loadingMore = false;
-      _entries = _buildEntries();
+      _loadingMore = true;
+      _pageFailed = false;
     });
+    try {
+      final page = await _repo.searchActivities(
+        _query,
+        limit: _pageSize,
+        offset: _activities.length,
+      );
+      if (!mounted || !isLoadCurrent(token)) return;
+      setState(() {
+        _activities.addAll(page);
+        _hasMore = page.isNotEmpty && _activities.length < _totals.count;
+        _loadingMore = false;
+        _entries = _buildEntries();
+      });
+    } catch (error, stack) {
+      debugPrint('Run history page failed: $error\n$stack');
+      if (!mounted || !isLoadCurrent(token)) return;
+      setState(() {
+        _loadingMore = false;
+        _pageFailed = true;
+      });
+    }
   }
 
   void _onScroll() {
-    if (_scroll.hasClients && _scroll.position.extentAfter < 500) {
+    if (!_pageFailed &&
+        _scroll.hasClients &&
+        _scroll.position.extentAfter < 500) {
       _loadMore();
     }
   }
@@ -144,8 +170,13 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
   }
 
   void _setFilter(RunHistoryFilter filter) {
-    setState(() => _filter = filter);
-    _load(showSpinner: false);
+    _searchDebounce?.cancel();
+    setState(() {
+      _filter = filter.copyWith(query: _searchController.text);
+      _filtering = true;
+    });
+    _load(filterChanged: true);
+    if (_scroll.hasClients && _scroll.offset != 0) _scroll.jumpTo(0);
   }
 
   void _onQueryChanged(String text) {
@@ -153,7 +184,7 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 300), () {
       if (!mounted) return;
-      _setFilter(_filter.copyWith(query: text));
+      _setFilter(_filter);
     });
   }
 
@@ -167,7 +198,7 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
       context,
       MaterialPageRoute(builder: (_) => const RunRecordScreen()),
     );
-    if (mounted) await _load(showSpinner: false);
+    if (mounted) await _load();
   }
 
   Future<void> _openDetail(RunActivity activity) async {
@@ -177,49 +208,69 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
         builder: (_) => RunDetailScreen(activityId: activity.id),
       ),
     );
-    if (mounted) await _load(showSpinner: false);
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final isEmptyHistory =
-        !isLoading && !_filter.isActive && _totals.count == 0;
+        !isLoading && !_filtering && !_filter.isActive && _totals.count == 0;
 
     return Scaffold(
       appBar: AppBar(title: Text(loc.runHistoryTitle)),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openRecord,
-        icon: const Icon(Icons.directions_run),
-        label: Text(loc.runRecordStart),
-      ),
+      floatingActionButton: isEmptyHistory || loadFailed || isLoading
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _openRecord,
+              icon: const Icon(Icons.directions_run),
+              label: Text(loc.runRecordStart),
+            ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : loadFailed
           ? LoadErrorView(onRetry: _load)
           : isEmptyHistory
-          ? AppEmptyState(
-              icon: Icons.directions_run,
-              title: loc.runHistoryEmptyTitle,
-              subtitle: loc.runHistoryEmptySubtitle,
-              actionLabel: loc.runHistoryEmptyCta,
-              onAction: _openRecord,
+          ? Center(
+              child: SingleChildScrollView(
+                child: AppEmptyState(
+                  icon: Icons.directions_run,
+                  title: loc.runHistoryEmptyTitle,
+                  subtitle: loc.runHistoryEmptySubtitle,
+                  actionLabel: loc.runHistoryEmptyCta,
+                  onAction: _openRecord,
+                ),
+              ),
             )
-          : Column(
-              children: [
-                RunHistoryFilterBar(
-                  filter: _filter,
-                  searchController: _searchController,
-                  onQueryChanged: _onQueryChanged,
-                  onChanged: _setFilter,
-                ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () => _load(showSpinner: false),
-                    child: _buildList(loc),
+          : LayoutBuilder(
+              builder: (context, constraints) => Column(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.7,
+                    ),
+                    child: SingleChildScrollView(
+                      child: RunHistoryFilterBar(
+                        filter: _filter,
+                        searchController: _searchController,
+                        onQueryChanged: _onQueryChanged,
+                        onChanged: _setFilter,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: _filtering
+                        ? const Align(
+                            alignment: Alignment.topCenter,
+                            child: LinearProgressIndicator(),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: _load,
+                            child: _buildList(loc),
+                          ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -229,14 +280,18 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
       // Scrollable so pull-to-refresh keeps working.
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 16, bottom: 104),
         children: [
-          const SizedBox(height: 48),
-          AppEmptyState(
-            icon: Icons.search_off_rounded,
-            title: loc.runHistoryNoResultsTitle,
-            subtitle: loc.runHistoryNoResultsSubtitle,
-            actionLabel: loc.runHistoryClearFilters,
-            onAction: _clearFilters,
+          Semantics(
+            liveRegion: true,
+            child: AppEmptyState(
+              compact: true,
+              icon: Icons.search_off_rounded,
+              title: loc.runHistoryNoResultsTitle,
+              subtitle: loc.runHistoryNoResultsSubtitle,
+              actionLabel: loc.runHistoryClearFilters,
+              onAction: _clearFilters,
+            ),
           ),
         ],
       );
@@ -257,6 +312,7 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
         }
         final entryIndex = index - 1;
         if (entryIndex == _entries.length) {
+          if (_pageFailed) return LoadErrorView(onRetry: _loadMore);
           return _loadingMore
               ? const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
@@ -280,7 +336,7 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> with GuardedLoad {
   }
 }
 
-/// One-line result of the current filter (replaces the old duplicate hero).
+/// Totals for the whole result, including pages not loaded yet.
 class _SummaryLine extends StatelessWidget {
   final RunActivityTotals totals;
   final RunHistoryFilter filter;
@@ -298,9 +354,12 @@ class _SummaryLine extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 0, 0),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Expanded(
+          Semantics(
+            liveRegion: true,
             child: Text(
               loc.runHistorySummary(
                 totals.count,
@@ -317,7 +376,6 @@ class _SummaryLine extends StatelessWidget {
           if (filter.isActive)
             TextButton(
               onPressed: onClear,
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
               child: Text(loc.runHistoryClearFilters),
             ),
         ],

@@ -232,6 +232,34 @@ void main() {
       expect(await repo.firstRoutineWithDays(), 'ppl');
     });
 
+    test('routine time uses the median of recent finished sessions', () async {
+      await seedRoutineExercise(
+        db,
+        id: 're',
+        dayId: 'push',
+        exerciseId: 'bench',
+        sets: 2,
+      );
+      for (final (index, minutes) in [10, 40, 46, 50, 53, 200, 1].indexed) {
+        await seedWorkout(
+          db,
+          id: 'workout-$index',
+          date: '2026-09-0${index + 1}',
+          routineId: 'ppl',
+          routineDayId: 'push',
+          durationSeconds: minutes * 60,
+          sets: [seedSet('bench', 80, 5, warmup: index == 6)],
+        );
+        final info = await repo.loadRoutineDayInfo('push');
+        if (index == 1) expect(info!.estimatedSeconds, 140);
+        if (index == 3) expect(info!.estimatedSeconds, 43 * 60);
+      }
+      expect(
+        (await repo.loadRoutineDayInfo('push'))!.estimatedSeconds,
+        50 * 60,
+      );
+    });
+
     test('loadRoutineDayInfo counts exercises, muscles and time', () async {
       await seedRoutineExercise(
         db,

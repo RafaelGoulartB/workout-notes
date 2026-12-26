@@ -568,32 +568,13 @@ class StrengthHistoryRepository extends BaseRepository {
     if (workout == null) return null;
     final database = await db;
 
-    final entries = await _workouts.getWorkoutExercises(workoutId);
-    final exercises = <ExerciseWithSets>[];
-    for (final entry in entries) {
-      final sets = await _workouts.getExerciseSets(entry['id'] as String);
-      exercises.add(
-        ExerciseWithSets(
-          entryId: entry['id'] as String,
-          exerciseId: entry['exercise_id'] as String? ?? '',
-          name: entry['exercise_name'] as String? ?? '',
-          localeKey: entry['exercise_locale_key'] as String?,
-          categoryId: entry['category_id'] as String?,
-          categoryName: entry['category_name'] as String? ?? '',
-          categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
-          sets: sets,
-          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
-        ),
-      );
-    }
-
+    final exercises = await _workouts.getExercisesWithSets(workoutId);
     final names = await _routineNames(database, workout);
-    final stats = await _workouts.getWorkoutStats(workoutId);
+    final stats = WorkoutRepository.statsFor(workout, exercises);
     WorkoutStatsComparison? comparison;
     WorkoutComparable? comparable;
     String? comparableName;
-    if (stats != null && workout['end_time'] != null) {
+    if (workout['end_time'] != null) {
       comparable = await _workouts.findComparableWorkout(workoutId);
       if (comparable != null) {
         final previous = await _workouts.getWorkoutStats(comparable.id);

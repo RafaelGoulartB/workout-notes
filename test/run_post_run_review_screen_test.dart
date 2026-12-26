@@ -8,6 +8,8 @@ import 'package:workout_notes/models/run_review_draft.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/screens/run/run_post_run_review_screen.dart';
+import 'package:workout_notes/widgets/run/run_review_widgets.dart';
+
 import 'support/test_db.dart';
 
 void main() {
@@ -91,8 +93,16 @@ void main() {
           home: RunPostRunReviewScreen(draft: draft),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      await tester.pump();
+      // The plan comes from SQLite on a real clock. Settling Flutter's
+      // fake clock while the review is still loading can spin forever.
+      final plan = find.byType(RunReviewPlanCard);
+      final deadline = Stopwatch()..start();
+      while (plan.evaluate().isEmpty &&
+          deadline.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+      expect(plan, findsOneWidget);
     });
 
     expect(find.text('Revisar corrida'), findsOneWidget);

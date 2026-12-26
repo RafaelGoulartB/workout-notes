@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 
 import 'support/sql_capture.dart';
+import 'support/strength_workout_seed.dart' show seedWorkout, seedSet;
 import 'support/test_db.dart';
 
 const _now = '2026-08-01T08:00:00.000';
@@ -71,6 +72,70 @@ void main() {
       }
     }
   }
+
+  test(
+    'preview keeps presets and rests, fills gaps only from completed sets on the same day',
+    () async {
+      await seedRoutine();
+      await db.delete(
+        'predefined_sets',
+        where: 'routine_exercise_id = ?',
+        whereArgs: ['re1'],
+      );
+      await seedWorkout(
+        db,
+        'old',
+        date: '2022-10-01',
+        routineId: 'routine',
+        dayId: 'day',
+        exercises: [
+          ('bench', [seedSet(200, 1)]),
+          (
+            'squat',
+            [
+              seedSet(20, 10, warmup: true),
+              seedSet(70, 8),
+              seedSet(100, 1, done: false),
+            ],
+          ),
+        ],
+      );
+      await seedWorkout(
+        db,
+        'draft',
+        date: '2022-10-02',
+        routineId: 'routine',
+        dayId: 'day',
+        finished: false,
+        exercises: [
+          ('squat', [seedSet(130, 3)]),
+        ],
+      );
+      await seedWorkout(
+        db,
+        'other',
+        date: '2022-10-03',
+        exercises: [
+          ('squat', [seedSet(150, 4)]),
+        ],
+      );
+      final id = await repo.createRoutinePreview('day');
+      final exercises = await repo.getWorkoutExercises(id);
+      expect(exercises.map((e) => e['rest_time_seconds']), [120, 120]);
+      final sets = await repo.getWorkoutSetsByEntry(id);
+      expect(sets[exercises.first['id']]!.map((s) => s['weight']), [
+        50,
+        51,
+        52,
+      ]);
+      final squat = sets[exercises.last['id']]!;
+      expect(squat.map((s) => s['weight']), [20, 70]);
+      expect(squat.map((s) => s['is_warmup']), [1, 0]);
+      expect(squat.every((s) => s['is_complete'] == 0), isTrue);
+      expect(await repo.deleteUntouchedDraft(id), isTrue);
+      expect(await count('workouts'), 3);
+    },
+  );
 
   group('createWorkout', () {
     test('writes the workout, entries and sets in one transaction', () async {
@@ -275,6 +340,124 @@ void main() {
       expect(sets.map((s) => s['weight']), [70.0, 72.5]);
       expect(sets.every((s) => s['is_complete'] == 0), isTrue);
     });
+  });
+
+  test(
+    'workout details and stats share two reads regardless of entry count',
+    () async {
+      final id = await repo.createWorkout(
+        exercises: [
+          for (var i = 0; i < 12; i++)
+            {
+              'exercise_id': 'bench',
+              'sets': [
+                {'weight': 40.0 + i, 'reps': 5},
+              ],
+            },
+          {'exercise_id': 'row'},
+        ],
+      );
+      await db.update('sets', {'is_complete': 1});
+      final workout = (await repo.getWorkout(id))!;
+      sqlLog.clear();
+      final exercises = await repo.getExercisesWithSets(id);
+      expect(exercises.last.sets, isEmpty);
+      expect(exercises[11].sets.single['weight'], 51);
+      expect(WorkoutRepository.statsFor(workout, exercises).completedSets, 12);
+      expect(sqlLog.reads, 2);
+    },
+  );
+
+  group('repeatWorkout', () {
+    Future<String> createSource() async {
+      final source = await repo.createWorkout(
+        date: DateTime(2026, 7, 1),
+        exercises: [
+          for (final name in ['bench', 'row', 'bench'])
+            {
+              'exercise_id': name,
+              'rest_time_seconds': 125,
+              'notes': 'previous session',
+              'sets': [
+                {'weight': 40.0, 'reps': 10, 'is_warmup': 1},
+                {'weight': 70.0, 'reps': 8, 'rpe': 9.0, 'comment': 'hard'},
+                {'weight': 75.0, 'reps': 6},
+              ],
+            },
+        ],
+      );
+      await db.update('sets', {'is_complete': 1}, where: 'order_index < 2');
+      await db.update('workouts', {'end_time': _now, 'feeling_rating': 3});
+      return source;
+    }
+
+    test(
+      'repeats exactly the selected sets in source order, without feedback',
+      () async {
+        final source = await createSource();
+        final entries = await repo.getExercisesWithSets(source);
+        final selected = {
+          entries.last.sets[1]['id'] as String,
+          entries.first.sets[0]['id'] as String,
+          entries.first.sets[1]['id'] as String,
+        };
+        sqlLog.clear();
+        final copy = await repo.repeatWorkout(
+          source,
+          DateTime(2027, 1, 1),
+          completedSetIds: selected,
+        );
+        expect(sqlLog.reads, 3);
+        expect(sqlLog.writes, 1);
+        final row = (await repo.getWorkout(copy))!;
+        expect(row['date'], '2027-01-01');
+        expect(row['end_time'], isNull);
+        expect(row['feeling_rating'], isNull);
+        final repeated = await repo.getExercisesWithSets(copy);
+        expect(repeated.map((e) => e.exerciseId), ['bench', 'bench']);
+        expect(repeated.first.sets.first['is_warmup'], 1);
+        expect(repeated.last.restTimeSeconds, 125);
+        final set = repeated.last.sets.single;
+        expect(set['order_index'], 0);
+        expect(set['weight'], 70);
+        expect(set['reps'], 8);
+        expect(set['is_complete'], 0);
+        expect(set['rpe'], isNull);
+        expect(set['comment'], isNull);
+        expect(selected.contains(set['id']), isFalse);
+        expect((await repo.getWorkoutExercises(copy)).first['notes'], isNull);
+        expect(
+          (await repo.getExercisesWithSets(source)).last.sets[1]['rpe'],
+          9,
+        );
+        expect(await count('sets'), 12);
+      },
+    );
+
+    test(
+      'rejects an empty, incomplete, foreign or stale selection atomically',
+      () async {
+        final source = await createSource();
+        final other = await createSource();
+        final sets = (await repo.getExercisesWithSets(source)).first.sets;
+        final good = sets[0]['id'] as String;
+        final foreign =
+            (await repo.getExercisesWithSets(other)).first.sets.first['id']
+                as String;
+        Future<String> repeat(Set<String> ids) =>
+            repo.repeatWorkout(source, DateTime.now(), completedSetIds: ids);
+        await expectLater(repeat({}), throwsArgumentError);
+        await expectLater(
+          repeat({good, sets.last['id'] as String}),
+          throwsStateError,
+        );
+        await expectLater(repeat({good, foreign}), throwsStateError);
+        await db.update('workouts', {'end_time': null});
+        await expectLater(repeat({good}), throwsStateError);
+        expect(await count('workouts'), 2);
+        expect(await count('sets'), 18);
+      },
+    );
   });
 
   group('copyWorkoutToDate', () {

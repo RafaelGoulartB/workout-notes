@@ -9,6 +9,7 @@
 library;
 
 export 'package:workout_notes/widgets/settings/settings_app_bar.dart';
+export 'package:workout_notes/widgets/settings/settings_list.dart';
 export 'package:workout_notes/widgets/settings/settings_primitives.dart';
 export 'package:workout_notes/widgets/settings/settings_sheet_helpers.dart';
 export 'package:workout_notes/widgets/settings/settings_tiles.dart';

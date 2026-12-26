@@ -147,7 +147,6 @@ class StrengthTodayService {
   }) async {
     final clock = now ?? DateTime.now();
     final day = dayOf(clock);
-    final helper = DatabaseHelper.instance;
 
     final todayWorkouts =
         (finished ?? await _repo.loadFinishedWorkouts(from: day, to: day))
@@ -155,24 +154,7 @@ class StrengthTodayService {
             .toList();
     final doneToday = todayWorkouts.isEmpty ? null : todayWorkouts.first;
 
-    final dayPlan = await _safe(helper.periodizationRepo.getDayPlan(day));
-    final target = dayPlan?.target;
-    final plannedDays = <int>[
-      if (dayPlan != null)
-        for (final d in dayPlan.week)
-          if (d.strength) d.weekday,
-    ];
-
-    final suggestion = await _safe(
-      helper.periodizationRepo.getRoutineSuggestion(day),
-    );
-    String? dayId = suggestion?.routineDayId;
-    final fromPlan = dayId != null;
-    dayId ??= await _safe<String?>(_fallbackDayId());
-    final info = dayId == null
-        ? null
-        : await _safe(_repo.loadRoutineDayInfo(dayId));
-
+    final (target, plannedDays, info, fromPlan) = await _suggestion(day);
     final status = StrengthTodayResolver.status(
       today: day,
       doneToday: doneToday != null,
@@ -213,6 +195,39 @@ class StrengthTodayService {
       upcoming: await _safe(_repo.loadUpcoming(after: day)) ?? const [],
       hasRoutines: await _repo.routineCount() > 0,
     );
+  }
+
+  /// Only used when the agenda already knows no session exists on [day].
+  /// Skip history, upcoming sessions and goal queries for this surface.
+  Future<StrengthRoutineDayInfo?> suggestionForEmptyDay(DateTime day) async {
+    final (_, plannedDays, info, _) = await _suggestion(day);
+    return plannedDays.isEmpty || plannedDays.contains(day.weekday)
+        ? info
+        : null;
+  }
+
+  Future<(PeriodizationTarget?, List<int>, StrengthRoutineDayInfo?, bool)>
+  _suggestion(DateTime day) async {
+    final helper = DatabaseHelper.instance;
+    final dayPlan = await _safe(helper.periodizationRepo.getDayPlan(day));
+
+    final plannedDays = <int>[
+      if (dayPlan != null)
+        for (final d in dayPlan.week)
+          if (d.strength) d.weekday,
+    ];
+
+    final suggestion = await _safe(
+      helper.periodizationRepo.getRoutineSuggestion(day),
+    );
+    String? dayId = suggestion?.routineDayId;
+    final fromPlan = dayId != null;
+    dayId ??= await _safe<String?>(_fallbackDayId());
+    final info = dayId == null
+        ? null
+        : await _safe(_repo.loadRoutineDayInfo(dayId));
+
+    return (dayPlan?.target, plannedDays, info, fromPlan);
   }
 
   /// Without a planning suggestion: the day after the one last trained from

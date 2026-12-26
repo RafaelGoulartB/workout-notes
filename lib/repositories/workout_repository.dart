@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/models/workout_stats.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
 import 'package:workout_notes/utils/date_utils.dart';
@@ -118,6 +119,79 @@ class WorkoutRepository extends BaseRepository {
     }
     await batch.commit(noResult: true);
     return id;
+  }
+
+  /// Quick start honors explicit presets. For an exercise without presets
+  /// reuse only completed sets from this same routine day, never a draft,
+  /// a future plan or another routine's weights. All new sets start unchecked.
+  Future<String> createRoutinePreview(String dayId) async {
+    final database = await db;
+    return database.transaction((txn) => createRoutinePreviewIn(txn, dayId));
+  }
+
+  Future<String> createRoutinePreviewIn(
+    DatabaseExecutor txn,
+    String dayId, {
+    DateTime? date,
+  }) async {
+    final exercises = await _getRoutineExercises(txn, dayId);
+    if (date != null && exercises.isEmpty) {
+      throw StateError('Empty routine day');
+    }
+    final presets = await txn.rawQuery(
+      '''
+        SELECT ps.* FROM predefined_sets ps
+        JOIN routine_exercises re ON re.id = ps.routine_exercise_id
+        WHERE re.routine_day_id = ? ORDER BY ps.order_index
+      ''',
+      [dayId],
+    );
+    final sets = <String, List<Map<String, dynamic>>>{};
+    for (final row in presets) {
+      (sets[row['routine_exercise_id'] as String] ??= []).add(row);
+    }
+    if (exercises.any((ex) => !sets.containsKey(ex['id']))) {
+      final prior = await txn.rawQuery(
+        '''
+          SELECT re.id AS source_id, s.weight, s.reps, s.distance,
+                 s.time_seconds, s.is_warmup
+          FROM routine_exercises re
+          JOIN sets s ON s.exercise_entry_id = (
+            SELECT ee.id FROM exercise_entries ee
+            JOIN workouts w ON w.id = ee.workout_id
+            WHERE w.routine_day_id = re.routine_day_id
+              AND ee.exercise_id = re.exercise_id
+              AND w.end_time IS NOT NULL AND w.date <= ?
+              AND EXISTS (SELECT 1 FROM sets prev
+                          WHERE prev.exercise_entry_id = ee.id AND prev.is_complete = 1)
+            ORDER BY w.date DESC, w.end_time DESC, ee.order_index LIMIT 1
+          )
+          WHERE re.routine_day_id = ? AND s.is_complete = 1
+            AND NOT EXISTS (SELECT 1 FROM predefined_sets ps WHERE ps.routine_exercise_id = re.id)
+            AND NOT EXISTS (SELECT 1 FROM routine_exercises other
+              WHERE other.routine_day_id = re.routine_day_id
+                AND other.exercise_id = re.exercise_id AND other.id != re.id)
+          ORDER BY s.order_index
+        ''',
+        [dateKey(DateTime.now()), dayId],
+      );
+      for (final row in prior) {
+        (sets[row['source_id'] as String] ??= []).add(row);
+      }
+    }
+    return createWorkoutIn(
+      txn,
+      date: date,
+      routineDayId: dayId,
+      exercises: [
+        for (final ex in exercises)
+          {
+            'exercise_id': ex['exercise_id'],
+            'rest_time_seconds': ex['rest_time_seconds'],
+            'sets': sets[ex['id']],
+          },
+      ],
+    );
   }
 
   /// Adds an exercise entry to an existing workout, pre-filled with the sets
@@ -239,13 +313,36 @@ class WorkoutRepository extends BaseRepository {
     );
   }
 
+  /// Start a fresh session from the checked sets in a finished workout.
+  /// Recheck the entire selection in the same transaction as the insert.
+  Future<String> repeatWorkout(
+    String sourceWorkoutId,
+    DateTime date, {
+    required Set<String> completedSetIds,
+  }) async {
+    final selection = Set<String>.unmodifiable(completedSetIds);
+    if (selection.isEmpty) {
+      throw ArgumentError.value(selection, 'completedSetIds');
+    }
+    return (await db).transaction(
+      (txn) => copyWorkoutToDateIn(
+        txn,
+        sourceWorkoutId,
+        date,
+        completedSetIds: selection,
+      ),
+    );
+  }
+
   /// [copyWorkoutToDate] on an explicit executor. A caller-supplied [newId]
-  /// becomes the copy's primary key.
+  /// becomes the copy's primary key. A selection requests a fresh workout
+  /// without old effort ratings or annotations. Full copies keep them.
   Future<String> copyWorkoutToDateIn(
     DatabaseExecutor txn,
     String sourceWorkoutId,
     DateTime newDate, {
     String? newId,
+    Set<String>? completedSetIds,
   }) async {
     newId ??= const Uuid().v4();
     final sourceWorkout = await _getWorkout(txn, sourceWorkoutId);
@@ -257,18 +354,23 @@ class WorkoutRepository extends BaseRepository {
       whereArgs: [sourceWorkoutId],
       orderBy: 'order_index ASC',
     );
-    final setsByEntry = <Object?, List<Map<String, Object?>>>{};
-    if (entries.isNotEmpty) {
-      final sets = await txn.query(
-        'sets',
-        where:
-            'exercise_entry_id IN '
-            '(${List.filled(entries.length, '?').join(', ')})',
-        whereArgs: [for (final entry in entries) entry['id']],
-        orderBy: 'order_index ASC',
-      );
-      for (final set in sets) {
-        setsByEntry.putIfAbsent(set['exercise_entry_id'], () => []).add(set);
+    final setsByEntry = await _setsByEntry(txn, sourceWorkoutId);
+    final repeat = completedSetIds != null;
+    if (repeat) {
+      if (sourceWorkout['end_time'] == null || completedSetIds.isEmpty) {
+        throw StateError(
+          'A repeat requires a finished workout and selected sets.',
+        );
+      }
+      var matched = 0;
+      for (final sets in setsByEntry.values) {
+        sets.retainWhere(
+          (s) => s['is_complete'] == 1 && completedSetIds.contains(s['id']),
+        );
+        matched += sets.length;
+      }
+      if (matched != completedSetIds.length) {
+        throw StateError('The selected sets are no longer available.');
       }
     }
 
@@ -286,19 +388,22 @@ class WorkoutRepository extends BaseRepository {
       'routine_day_id': ?sourceWorkout['routine_day_id'],
       'created_at': DateTime.now().toIso8601String(),
     });
+    var entryIndex = 0;
     for (final entry in entries) {
+      final sets = setsByEntry[entry['id']] ?? const [];
+      if (repeat && sets.isEmpty) continue;
       final newEntryId = const Uuid().v4();
       batch.insert('exercise_entries', {
         'id': newEntryId,
         'workout_id': newId,
         'exercise_id': entry['exercise_id'],
-        'order_index': entry['order_index'],
+        'order_index': repeat ? entryIndex++ : entry['order_index'],
         'superset_group_id': entry['superset_group_id'],
-        'notes': entry['notes'],
+        'notes': repeat ? null : entry['notes'],
         'rest_time_seconds': entry['rest_time_seconds'],
       });
-      for (final s
-          in setsByEntry[entry['id']] ?? const <Map<String, Object?>>[]) {
+      var setIndex = 0;
+      for (final s in sets) {
         batch.insert('sets', {
           'id': const Uuid().v4(),
           'exercise_entry_id': newEntryId,
@@ -308,9 +413,9 @@ class WorkoutRepository extends BaseRepository {
           'time_seconds': s['time_seconds'],
           'is_complete': 0,
           'is_warmup': s['is_warmup'] ?? 0,
-          'rpe': s['rpe'],
-          'comment': s['comment'],
-          'order_index': s['order_index'],
+          'rpe': repeat ? null : s['rpe'],
+          'comment': repeat ? null : s['comment'],
+          'order_index': repeat ? setIndex++ : s['order_index'],
         });
       }
     }
@@ -355,8 +460,9 @@ class WorkoutRepository extends BaseRepository {
     final today = dateKey(DateTime.now());
     return db.rawQuery(
       '''
-      SELECT DISTINCT w.* FROM workouts w
+      SELECT DISTINCT w.*, rd.name AS routine_day_name FROM workouts w
       JOIN exercise_entries ee ON ee.workout_id = w.id
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
       WHERE w.end_time IS NULL AND w.date = ?
       ORDER BY w.created_at DESC
     ''',
@@ -378,7 +484,11 @@ class WorkoutRepository extends BaseRepository {
     final db = await this.db;
     final (from, to) = _monthRange(year, month);
     return db.rawQuery(
-      'SELECT * FROM workouts WHERE date >= ? AND date < ? ORDER BY date DESC',
+      '''
+      SELECT w.*, rd.name AS routine_day_name FROM workouts w
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
+      WHERE w.date >= ? AND w.date < ? ORDER BY w.date DESC, w.start_time DESC
+      ''',
       [from, to],
     );
   }
@@ -443,22 +553,53 @@ class WorkoutRepository extends BaseRepository {
     );
   }
 
-  Future<WorkoutStats?> getWorkoutStats(String workoutId) async {
-    final db = await this.db;
-    final workout = await _getWorkout(db, workoutId);
-    if (workout == null) return null;
-
+  /// Load a whole session in two queries, including repeated exercises
+  /// as separate entries and exercises without sets.
+  Future<List<ExerciseWithSets>> getExercisesWithSets(String workoutId) async {
     final entries = await getWorkoutExercises(workoutId);
-    final inputs = <WorkoutStatsExerciseInput>[];
+    final byEntry = await getWorkoutSetsByEntry(workoutId);
+    final exercises = <ExerciseWithSets>[];
     for (final entry in entries) {
-      if ((entry['exercise_type'] as String?) != 'weightReps') continue;
-      final sets = await getExerciseSets(entry['id'] as String);
-      inputs.add(
-        WorkoutStatsExerciseInput(
+      exercises.add(
+        ExerciseWithSets(
+          entryId: entry['id'] as String,
+          exerciseId: entry['exercise_id'] as String? ?? '',
+          name: entry['exercise_name'] as String? ?? '',
+          localeKey: entry['exercise_locale_key'] as String?,
+          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
+          weightIncrement: (entry['weight_increment'] as num?)?.toDouble() ?? 1,
           categoryId: entry['category_id'] as String?,
           categoryName: entry['category_name'] as String? ?? '',
           categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          sets: sets
+          sets: byEntry[entry['id']] ?? [],
+          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
+        ),
+      );
+    }
+
+    return exercises;
+  }
+
+  Future<WorkoutStats?> getWorkoutStats(String workoutId) async {
+    final workout = await getWorkout(workoutId);
+    if (workout == null) return null;
+    return statsFor(workout, await getExercisesWithSets(workoutId));
+  }
+
+  /// Reuse the same rows for the history summary and exercise cards.
+  static WorkoutStats statsFor(
+    Map<String, dynamic> workout,
+    List<ExerciseWithSets> exercises,
+  ) {
+    final inputs = <WorkoutStatsExerciseInput>[];
+    for (final entry in exercises) {
+      if (entry.exerciseType != 'weightReps') continue;
+      inputs.add(
+        WorkoutStatsExerciseInput(
+          categoryId: entry.categoryId,
+          categoryName: entry.categoryName,
+          categoryColor: entry.categoryColor,
+          sets: entry.sets
               .map(
                 (set) => WorkoutStatsSetInput(
                   weight: (set['weight'] as num?)?.toDouble() ?? 0,
@@ -474,7 +615,7 @@ class WorkoutRepository extends BaseRepository {
     }
 
     return WorkoutStats.calculate(
-      workoutId: workoutId,
+      workoutId: workout['id'] as String,
       durationSeconds: (workout['duration_seconds'] as int?) ?? 0,
       estimatedCalories: (workout['estimated_calories'] as num?)?.toDouble(),
       exercises: inputs,
@@ -1152,8 +1293,12 @@ class WorkoutRepository extends BaseRepository {
   /// (in set order): one query instead of one per exercise.
   Future<Map<String, List<Map<String, dynamic>>>> getWorkoutSetsByEntry(
     String workoutId,
+  ) async => _setsByEntry(await db, workoutId);
+
+  Future<Map<String, List<Map<String, dynamic>>>> _setsByEntry(
+    DatabaseExecutor db,
+    String workoutId,
   ) async {
-    final db = await this.db;
     final rows = await db.rawQuery(
       '''
       SELECT s.* FROM sets s

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/screens/settings/settings_screen.dart';
 import 'package:workout_notes/screens/sleep/sleep_settings_screen.dart';
 import 'package:workout_notes/services/alarm_wake_settings_service.dart';
 import 'package:workout_notes/services/sleep_diagnostic_store.dart';
@@ -24,7 +25,7 @@ const _alarmChannel = MethodChannel('workout_notes/traditional_alarms/methods');
 const _pathChannel = MethodChannel('plugins.flutter.io/path_provider');
 
 class _FakeFilePicker extends FilePickerPlatform {
-  final saved = <({String fileName, Uint8List bytes})>[];
+  final saved = <({String fileName, String mimeType, Uint8List bytes})>[];
   Error? error;
 
   @override
@@ -34,6 +35,8 @@ class _FakeFilePicker extends FilePickerPlatform {
     required String mimeType,
     String? dialogTitle,
     String? initialDirectory,
+    List<String>? allowedExtensions,
+    DarwinOptions darwinOptions = const DarwinOptions(),
     Function(FilePickerStatus)? onFileSaving,
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
@@ -41,7 +44,7 @@ class _FakeFilePicker extends FilePickerPlatform {
   }) async {
     final failure = error;
     if (failure != null) throw failure;
-    saved.add((fileName: fileName, bytes: bytes));
+    saved.add((fileName: fileName, mimeType: mimeType, bytes: bytes));
     return Uri.file('/tmp/$fileName');
   }
 }
@@ -167,6 +170,40 @@ void main() {
   Iterable<MethodCall> called(String method) =>
       calls.where((call) => call.method == method);
 
+  testWidgets(
+    'search reveals the mission after loading and preserves the result scroll',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 460));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AppSettingsScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'alarme');
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -480));
+      await tester.pumpAndSettle();
+      final mission = find.text(en.sleepMissionToggle);
+      final position = tester.getTopLeft(mission);
+      await tester.tap(mission);
+      await tester.pump();
+      await _pumpUntil(tester, find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(find.byType(SleepSettingsScreen), findsOneWidget);
+      expect(mission.hitTestable(), findsOneWidget);
+      expect(_isOn(tester, en.sleepMissionToggle), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('alarme'), findsOneWidget);
+      expect(tester.getTopLeft(mission), position);
+    },
+  );
+
   testWidgets('shows the defaults for a fresh install', (tester) async {
     await openScreen(tester);
 
@@ -287,6 +324,7 @@ void main() {
       await _settle(tester, 1);
     }
     expect(picker.saved.single.fileName, 'sleep_diagnostic.json');
+    expect(picker.saved.single.mimeType, 'application/json');
     expect(
       String.fromCharCodes(picker.saved.single.bytes),
       '{"schema":"sleep-aggregate-replay"}',

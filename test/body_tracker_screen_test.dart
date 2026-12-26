@@ -624,6 +624,239 @@ void main() {
     });
   });
 
+  group('edit measurement', () {
+    Future<void> edit(WidgetTester tester) async {
+      await tester.tap(find.byType(BodyMeasurementCard).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'updates the original entry and refreshes history without losing metadata',
+      (tester) async {
+        await add(tester, 'weight', 159, sep1, unit: 'lb');
+        await tester.runAsync(
+          () => helper.bodyMeasurementRepo.addBodyMeasurement(
+            'weight',
+            157.125,
+            'lb',
+            date: sep8,
+            comment: 'After walk',
+            isFasted: true,
+            timeOfDay: 'morning',
+            photosPaths: ['front.jpg', 'side.jpg'],
+          ),
+        );
+        final before = await stored(tester);
+        await pumpScreen(tester);
+        await edit(tester);
+        expect(find.text('Edit Body Weight'), findsOneWidget);
+        expect(find.text('157.125'), findsOneWidget);
+        expect(find.text(' lb'), findsOneWidget);
+        expect(
+          find.widgetWithText(TextFormField, 'After walk'),
+          findsOneWidget,
+        );
+        expect(find.text(DateFormat.yMMMd('en').format(sep8)), findsWidgets);
+        expect(
+          tester.widget<FilterChip>(find.byType(FilterChip)).selected,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<TimeOfDaySelector>(find.byType(TimeOfDaySelector))
+              .value,
+          'morning',
+        );
+
+        await tester.enterText(find.byType(TextFormField).first, '158,25');
+        await tester.tap(find.text('Save'));
+        await settleDb(tester);
+        expect(await stored(tester), [
+          {...before.first, 'value': 158.25},
+          before.last,
+        ]);
+        final card = tester.widget<BodyMeasurementCard>(
+          find.byType(BodyMeasurementCard).first,
+        );
+        expect(card.measurement['value'], 158.25);
+        expect(card.delta, -0.75);
+      },
+    );
+
+    testWidgets('correcting the date reorders history by measurement day', (
+      tester,
+    ) async {
+      await add(tester, 'weight', 70, DateTime(2024, 3, 4));
+      await add(tester, 'weight', 71, DateTime(2024, 3, 8));
+      final before = await stored(tester);
+      await pumpScreen(tester);
+      await edit(tester);
+      await tester.tap(find.byIcon(Icons.calendar_today));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1').first);
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await settleDb(tester);
+      expect(await stored(tester), [
+        before.last,
+        {...before.first, 'date': '2024-03-01'},
+      ]);
+      expect(
+        tester
+            .widget<BodyMeasurementCard>(find.byType(BodyMeasurementCard).first)
+            .measurement['id'],
+        before.last['id'],
+      );
+    });
+
+    testWidgets(
+      'cancel discards the draft and editing a note keeps full precision',
+      (tester) async {
+        await add(
+          tester,
+          'weight',
+          80.12345,
+          sep8,
+          comment: 'Original',
+          timeOfDay: 'evening',
+          fasted: true,
+        );
+        final before = (await stored(tester)).single;
+        await pumpScreen(tester);
+        await edit(tester);
+        await tester.enterText(find.byType(TextFormField).first, '95');
+        await tester.enterText(find.byType(TextFormField).last, 'Draft');
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect((await stored(tester)).single, before);
+        await edit(tester);
+        await tester.enterText(find.byType(TextFormField).last, '');
+        await tester.tap(find.widgetWithText(FilterChip, 'Fasting'));
+        await tester.pump();
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not informed').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save'));
+        await settleDb(tester);
+        expect((await stored(tester)).single, {
+          ...before,
+          'comment': null,
+          'is_fasted': 0,
+          'time_of_day': null,
+        });
+      },
+    );
+
+    testWidgets(
+      'validates both pressure readings and saves the pair in place',
+      (tester) async {
+        await add(tester, 'bloodPressure', 121, sep8, secondary: 78);
+        final before = (await stored(tester)).single;
+        await pumpScreen(tester);
+        await pickType(tester, 'Blood');
+        await edit(tester);
+        final systolic = find.widgetWithText(TextFormField, 'Systolic');
+        final diastolic = find.widgetWithText(TextFormField, 'Diastolic');
+        expect(find.widgetWithText(TextFormField, '121'), findsOneWidget);
+        expect(find.widgetWithText(TextFormField, '78'), findsOneWidget);
+        await tester.enterText(systolic, 'NaN');
+        await tester.enterText(diastolic, 'Infinity');
+        await tester.tap(find.text('Save'));
+        await tester.pump();
+        expect(find.text('Invalid value'), findsNWidgets(2));
+        expect((await stored(tester)).single, before);
+        await tester.enterText(systolic, '119');
+        await tester.enterText(diastolic, '75');
+        await tester.tap(find.text('Save'));
+        await settleDb(tester);
+        expect((await stored(tester)).single, {
+          ...before,
+          'value': 119.0,
+          'secondary_value': 75.0,
+        });
+        expect(find.text('119/75 mmHg'), findsWidgets);
+      },
+    );
+
+    testWidgets('prefills the recorded side and supports correcting it', (
+      tester,
+    ) async {
+      await add(tester, 'arm', 34.5, sep8, side: 'right');
+      final before = (await stored(tester)).single;
+      await pumpScreen(tester);
+      await pickType(tester, 'Arm');
+      await edit(tester);
+      expect(
+        tester.widget<SideSelector>(find.byType(SideSelector)).value,
+        'right',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SideSelector),
+          matching: find.text('Left'),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await settleDb(tester);
+      expect((await stored(tester)).single, {...before, 'side': 'left'});
+    });
+
+    testWidgets(
+      'Portuguese editor fits a narrow phone and accepts decimal commas',
+      (tester) async {
+        await add(tester, 'weight', 71.25, sep1);
+        await pumpScreen(tester, locale: const Locale('pt'));
+        await edit(tester);
+        tester.view.physicalSize = const Size(320, 640);
+        await tester.pumpAndSettle();
+        expect(find.text('Editar Peso Corporal'), findsOneWidget);
+        expect(find.text('71,25'), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField).first, '0');
+        await tester.tap(find.text('Salvar'));
+        await tester.pumpAndSettle();
+        expect(find.text('Valor inválido'), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField).first, '71,5');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Salvar'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Salvar'));
+        tester.view.resetViewInsets();
+        await settleDb(tester);
+        expect((await stored(tester)).single['value'], 71.5);
+      },
+    );
+
+    testWidgets(
+      'a missing row leaves the draft open and never inserts a replacement',
+      (tester) async {
+        await add(tester, 'weight', 71, sep1);
+        final id = (await stored(tester)).single['id'] as String;
+        await pumpScreen(tester);
+        await edit(tester);
+        await tester.runAsync(
+          () => helper.bodyMeasurementRepo.deleteBodyMeasurement(id),
+        );
+        await tester.enterText(find.byType(TextFormField).first, '72.5');
+        await tester.tap(find.text('Save'));
+        await settleDb(tester);
+        expect(
+          find.text('Something went wrong. Please try again.'),
+          findsOneWidget,
+        );
+        expect(find.text('72.5'), findsOneWidget);
+        expect(await stored(tester), isEmpty);
+      },
+    );
+  });
+
   group('measurement detail sheet', () {
     testWidgets('shows the full entry and deletes it after confirming', (
       tester,

@@ -68,6 +68,30 @@ void main() {
   });
 
   group('ActiveSessionBanner', () {
+    testWidgets('the clock recomputes its subtitle on each tick', (
+      tester,
+    ) async {
+      var seconds = 0;
+      await tester.pumpWidget(
+        _host(
+          ActiveSessionBanner(
+            background: Colors.blue,
+            foreground: Colors.white,
+            title: 'Training',
+            tickEverySecond: true,
+            subtitle: () => '${seconds}s',
+            action: const SizedBox(),
+            onTap: () {},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('0s'), findsOneWidget);
+      seconds = 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('1s'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
     testWidgets('its subtitle follows the listenable without the parent', (
       tester,
     ) async {

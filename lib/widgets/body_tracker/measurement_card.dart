@@ -86,7 +86,10 @@ class BodyMeasurementCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             formatMeasurementValue(measurement, type),
@@ -94,18 +97,11 @@ class BodyMeasurementCard extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (side != null && type.isBilateral) ...[
-                            const SizedBox(width: 6),
+                          if (side != null && type.isBilateral)
                             SideBadge(side: side),
-                          ],
-                          if (timeOfDay != null && timeOfDay.isNotEmpty) ...[
-                            const SizedBox(width: 6),
+                          if (timeOfDay != null && timeOfDay.isNotEmpty)
                             TimeOfDayBadge(tod: timeOfDay),
-                          ],
-                          if (isFasted) ...[
-                            const SizedBox(width: 4),
-                            const FastedBadge(),
-                          ],
+                          if (isFasted) const FastedBadge(),
                         ],
                       ),
                       if (comment != null && comment.isNotEmpty) ...[

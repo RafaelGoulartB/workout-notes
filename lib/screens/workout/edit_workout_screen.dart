@@ -65,26 +65,7 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
       return;
     }
 
-    final entries = await _workoutRepo.getWorkoutExercises(widget.workoutId);
-    final exercises = <ExerciseWithSets>[];
-    for (final entry in entries) {
-      final sets = await _workoutRepo.getExerciseSets(entry['id'] as String);
-      exercises.add(
-        ExerciseWithSets(
-          entryId: entry['id'] as String,
-          exerciseId: entry['exercise_id'] as String? ?? '',
-          name: entry['exercise_name'] as String? ?? '',
-          localeKey: entry['exercise_locale_key'] as String?,
-          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
-          categoryId: entry['category_id'] as String?,
-          categoryName: entry['category_name'] as String? ?? '',
-          categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          sets: sets,
-          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
-        ),
-      );
-    }
-
+    final exercises = await _workoutRepo.getExercisesWithSets(widget.workoutId);
     final startStr = _workout!['start_time'] as String?;
     final endStr = _workout!['end_time'] as String?;
     final dateStr = _workout!['date'] as String?;

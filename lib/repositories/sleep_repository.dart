@@ -21,6 +21,16 @@ class SleepRepository extends BaseRepository {
     return rows.map(SleepEntry.fromMap).toList();
   }
 
+  /// Dates only, so the history picker doesn't need to load every night.
+  Future<List<DateTime>> recordedDates() async {
+    final rows = await (await db).query(
+      'sleep_entries',
+      columns: ['date'],
+      orderBy: 'date ASC',
+    );
+    return [for (final row in rows) DateTime.parse(row['date'] as String)];
+  }
+
   Future<int> getEntryCount() async {
     final result = await (await db).rawQuery(
       'SELECT COUNT(*) AS count FROM sleep_entries',
@@ -88,7 +98,7 @@ class SleepRepository extends BaseRepository {
       efficiency30Days: _average(
         entries30.where((e) => e.efficiency != null).map((e) => e.efficiency!),
       ),
-      regularity7Days: _regularityScore(regularityEntries),
+      regularity7Days: regularityScore(regularityEntries),
       regularitySampleCount: regularityEntries.length,
     );
   }
@@ -138,12 +148,12 @@ class SleepRepository extends BaseRepository {
     return list.reduce((a, b) => a > b ? a : b);
   }
 
-  /// Returns a non-clinical schedule consistency score for the last seven days.
+  /// Non-clinical schedule consistency for nights with both clock times.
   ///
   /// Bedtime and wake-up values are circular clock values, so 23:50 and 00:10
   /// remain close. The average deviation of both clock times is mapped to a
   /// 0-100 score, with deviations of three hours or more scoring zero.
-  static double? _regularityScore(List<SleepEntry> entries) {
+  static double? regularityScore(List<SleepEntry> entries) {
     if (entries.length < 2) return null;
     final bedtimes = entries.map((entry) => entry.bedtimeMinutes!).toList();
     final wakeTimes = entries.map((entry) => entry.wakeTimeMinutes!).toList();

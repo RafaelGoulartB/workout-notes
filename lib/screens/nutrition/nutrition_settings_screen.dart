@@ -365,8 +365,7 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
           }
           final effective = _controller.effective;
           final mealTypes = _controller.mealTypes;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          return SettingsList(
             children: [
               GoalPreviewCard(
                 label: effective.fromPlan

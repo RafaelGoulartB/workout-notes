@@ -117,6 +117,12 @@ class BackupMediaService {
   /// to [commitRestore] after the database succeeds or [discardRestore] after
   /// a failure.
   Future<Directory?> materializeForRestore(Map<String, dynamic> data) async {
+    return prepareRestore(data)();
+  }
+
+  /// Checks the manifest, size limits and references before confirmation.
+  /// Only running the returned operation decodes photos or writes any files.
+  Future<Directory?> Function() prepareRestore(Map<String, dynamic> data) {
     final requirePortable =
         data['version'] is int && (data['version'] as int) >= 15;
     final entries = _validateManifest(data);
@@ -126,6 +132,14 @@ class BackupMediaService {
       for (final entry in entries) '$_uriPrefix${entry.id}': entry.id,
     }, requirePortableReferences: requirePortable);
 
+    return () => _materialize(data, entries, requirePortable);
+  }
+
+  Future<Directory?> _materialize(
+    Map<String, dynamic> data,
+    List<_ManifestEntry> entries,
+    bool requirePortable,
+  ) async {
     Directory? restoreDirectory;
     try {
       final paths = <String, String>{};

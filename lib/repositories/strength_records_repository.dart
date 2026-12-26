@@ -165,12 +165,14 @@ class StrengthRecordsRepository extends BaseRepository {
   /// (inclusive, `yyyy-MM-dd`). With [includeUnweighted] bodyweight and timed
   /// sets (no load) are returned too, for set counts and frequency; records
   /// leave them out. [exerciseId] / [exerciseIds] restrict the exercises.
+  /// [useWorkoutDate] groups by calendar date even after a workout was moved.
   Future<List<StrengthSetSample>> loadSets({
     DateTime? from,
     DateTime? to,
     String? exerciseId,
     Iterable<String>? exerciseIds,
     bool includeUnweighted = false,
+    bool useWorkoutDate = false,
   }) async {
     final database = await db;
     final ids = exerciseIds?.toList();
@@ -207,9 +209,11 @@ class StrengthRecordsRepository extends BaseRepository {
       for (final r in rows)
         StrengthSetSample(
           workoutId: r['workout_id'] as String,
-          date:
-              DateTime.tryParse(r['start_time'] as String? ?? '') ??
-              DateTime.parse(r['date'] as String),
+          // A workout moved in the calendar may retain its original start.
+          date: useWorkoutDate
+              ? DateTime.parse(r['date'] as String)
+              : DateTime.tryParse(r['start_time'] as String? ?? '') ??
+                    DateTime.parse(r['date'] as String),
           exerciseId: r['exercise_id'] as String,
           exerciseName: r['exercise_name'] as String? ?? '',
           exerciseLocaleKey: r['locale_key'] as String?,

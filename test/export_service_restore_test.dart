@@ -51,6 +51,32 @@ void main() {
     ]);
   }
 
+  test('preview counts plans and logs without their component rows', () async {
+    final backup = await service.prepareFromJsonString('''
+      {"version":14,"exported_at":"unknown",
+       "periodization_plans":[{}],"run_plans":[{},{}],
+       "run_plan_workouts":[{},{}],"run_activities":[{}],
+       "meal_logs":[{},{}],"meal_log_items":[{},{},{}],
+       "sleep_entries":[{}],"sleep_monitor_sessions":[{},{}]}
+    ''');
+
+    expect(backup.preview.exportedAt, isNull);
+    expect(backup.preview.plans, 3);
+    expect(backup.preview.runs, 1);
+    expect(backup.preview.meals, 2);
+    expect(backup.preview.sleepEntries, 1);
+    expect(backup.preview.medications, 0);
+  });
+
+  test('a mismatched manifest cannot reach confirmation', () async {
+    final backup = _validBackup()..['workouts'] = [{}];
+    await expectLater(
+      service.prepareFromBytes(_bytes(backup)),
+      throwsFormatException,
+    );
+    expect(await _settings(database), {'current': 'unchanged'});
+  });
+
   test('restores a valid backup from bytes', () async {
     final count = await service.restoreFromBytes(_bytes(_validBackup()));
 
@@ -268,6 +294,20 @@ void main() {
       );
     },
   );
+
+  test(
+    'a version number without any backup collection cannot wipe data',
+    () async {
+      await expectInvalidAndUnchanged(
+        () => service.restoreFromJsonString('{"version":2,"unrelated":[]}'),
+      );
+    },
+  );
+
+  test('an empty legacy collection is still a valid backup', () async {
+    await service.restoreFromJsonString('{"version":2,"workouts":[]}');
+    expect(await _settings(database), _sleepDefaultSettings);
+  });
 
   test('accepts a version 2 backup without sleep records', () async {
     final backup = _validBackup()

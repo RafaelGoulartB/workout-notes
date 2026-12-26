@@ -32,7 +32,7 @@ void main() {
       _localized(
         SleepLastNightCard(
           entry: _entry(
-            date: DateTime(2026, 7, 26),
+            date: DateTime.now(),
             sleepMinutes: 480,
             actualSleepMinutes: 420,
             bedtimeMinutes: 1380,
@@ -72,7 +72,7 @@ void main() {
     await tester.pumpWidget(
       _localized(
         SleepLastNightCard(
-          entry: _entry(date: DateTime(2026, 7, 26), sleepMinutes: 510),
+          entry: _entry(date: DateTime(2000, 7, 26), sleepMinutes: 510),
           goalMinutes: 480,
           onTap: () {},
         ),
@@ -81,6 +81,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Goal reached'), findsOneWidget);
+    expect(find.text('Latest entry'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

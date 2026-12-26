@@ -69,6 +69,7 @@ mixin _ActiveWorkoutRoutineActions
     final workoutId = _workoutId;
     if (workoutId == null) return;
     if (!mounted) return;
+    _routinePreview = false;
     await _workoutRepo.importRoutineDayToWorkout(workoutId, dayId);
     await _loadExercises();
     if (!mounted) return;
@@ -410,6 +411,7 @@ mixin _ActiveWorkoutRoutineActions
     ExerciseWithSets exercise,
     int seconds,
   ) async {
+    _routinePreview = false;
     await _workoutRepo.updateExerciseEntryRestTime(exercise.entryId, seconds);
     await _loadExercises();
     if (mounted) setState(() {});
@@ -443,6 +445,7 @@ mixin _ActiveWorkoutRoutineActions
         },
         onExerciseRemoved: (exercise) async {
           final exerciseId = exercise['id'] as String;
+          _routinePreview = false;
           await _workoutRepo.removeExerciseEntryFromWorkout(
             _workoutId!,
             exerciseId,

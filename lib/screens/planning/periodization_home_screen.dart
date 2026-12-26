@@ -21,6 +21,7 @@ import 'package:workout_notes/screens/planning/periodization_phase_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_plan_editor_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_plan_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_plans_screen.dart';
+import 'package:workout_notes/screens/planning/weekly_review_screen.dart';
 import 'package:workout_notes/screens/run/run_record_screen.dart';
 import 'package:workout_notes/screens/settings/settings_screen.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
@@ -39,7 +40,9 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 /// Progress tab: body weight, then the active plan — what today asks for,
 /// how this week is going, and the plan's phases on a roadmap.
 class PeriodizationHomeScreen extends StatefulWidget {
-  const PeriodizationHomeScreen({super.key});
+  const PeriodizationHomeScreen({super.key, this.refreshToken = 0});
+
+  final int refreshToken;
 
   @override
   State<PeriodizationHomeScreen> createState() =>
@@ -73,6 +76,13 @@ class _PeriodizationHomeScreenState extends State<PeriodizationHomeScreen> {
   DateTime get _day {
     final now = DateTime.now();
     return dayOf(now);
+  }
+
+  @override
+  void didUpdateWidget(PeriodizationHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken == oldWidget.refreshToken) return;
+    _load();
   }
 
   @override
@@ -192,6 +202,14 @@ class _PeriodizationHomeScreenState extends State<PeriodizationHomeScreen> {
       future.then<Object?>((value) => value).catchError((Object _) => null);
 
   // ---- navigation ----
+
+  Future<void> _openWeeklyReview() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const WeeklyReviewScreen()),
+    );
+    if (mounted) await _load();
+  }
 
   Future<void> _openBodyTracker() async {
     await Navigator.push(
@@ -406,6 +424,40 @@ class _PeriodizationHomeScreenState extends State<PeriodizationHomeScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
                 children: [
                   if (_loadFailed) LoadErrorBanner(onRetry: _load),
+                  PlanningCard(
+                    onTap: _openWeeklyReview,
+                    color: theme.colorScheme.primaryContainer.withAlpha(110),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                    child: Row(
+                      children: [
+                        const AppIconBadge(
+                          Icons.insights_rounded,
+                          size: 42,
+                          iconSize: 24,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                loc.weeklyReviewTitle,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                loc.weeklyReviewSubtitle,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   BodyMeasurementsTeaserCard(
                     weightKg: _weightKg,
                     unit: _weightUnit,
