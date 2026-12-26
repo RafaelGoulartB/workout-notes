@@ -540,7 +540,7 @@ void main() {
     );
 
     test(
-      'getLatestMealItems returns the most recent meal before a date',
+      'getPreviousMeals finds the latest nonempty log per type before a date',
       () async {
         final banana = await createFood('Banana', calories: 90);
         final apple = await createFood('Maçã', calories: 52);
@@ -548,28 +548,19 @@ void main() {
         await logMeal('2026-08-07', 'breakfast', apple, quantity: 100);
         await logMeal('2026-08-07', 'lunch', banana, quantity: 100);
 
-        final latest = await repository.getLatestMealItems(
-          'breakfast',
-          beforeDate: '2026-08-08',
+        await repository.ensureMealLog(
+          date: '2026-08-06',
+          mealType: 'breakfast',
         );
-        expect(latest, hasLength(1));
-        expect(latest.first.foodNameSnapshot, 'Maçã');
-
-        expect(
-          await repository.getLatestMealItems(
-            'breakfast',
-            beforeDate: '2026-08-06',
-          ),
-          hasLength(1),
-        );
-        expect(await repository.getLatestMealItems('breakfast'), hasLength(1));
-        expect(
-          await repository.getLatestMealItems(
-            'breakfast',
-            beforeDate: '2026-08-04',
-          ),
-          isEmpty,
-        );
+        final previous = await repository.getPreviousMeals('2026-08-07');
+        expect(previous.keys, ['breakfast']);
+        expect(previous['breakfast']!.log.date, '2026-08-05');
+        expect(previous['breakfast']!.items.single.foodNameSnapshot, 'Banana');
+        final latest = await repository.getPreviousMeals('2026-08-08');
+        expect(latest, hasLength(2));
+        expect(latest['breakfast']!.items.single.foodNameSnapshot, 'Maçã');
+        expect(latest['lunch']!.items.single.foodNameSnapshot, 'Banana');
+        expect(await repository.getPreviousMeals('2026-08-05'), isEmpty);
       },
     );
 
@@ -840,22 +831,6 @@ void main() {
         expect(target.single.items, hasLength(1));
       },
     );
-
-    test('getLatestMealName returns the previous custom name', () async {
-      await repository.ensureMealLog(
-        date: '2026-08-05',
-        mealType: 'lunch',
-        name: 'Almoço',
-      );
-      expect(
-        await repository.getLatestMealName('lunch', beforeDate: '2026-08-08'),
-        'Almoço',
-      );
-      expect(
-        await repository.getLatestMealName('lunch', beforeDate: '2026-08-04'),
-        isNull,
-      );
-    });
   });
 }
 

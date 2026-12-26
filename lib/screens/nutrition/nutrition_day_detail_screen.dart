@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/daily_nutrition_summary.dart';
+import 'package:workout_notes/models/nutrition/frequent_meal.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
 import 'package:workout_notes/models/nutrition/meal_log_with_items.dart';
@@ -10,12 +11,15 @@ import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
 import 'package:workout_notes/models/nutrition/saved_meal_item_draft.dart';
+import 'package:workout_notes/repositories/frequent_meals.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/screens/nutrition/food_search_screen.dart';
+import 'package:workout_notes/screens/nutrition/frequent_meals_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_progress_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_replicate_day_dialog.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
+import 'package:workout_notes/screens/nutrition/repeat_meal_sheet.dart';
 import 'package:workout_notes/screens/nutrition/saved_meal_editor_screen.dart';
 import 'package:workout_notes/screens/nutrition/saved_meals_screen.dart';
 import 'package:workout_notes/services/effective_nutrition_goal_service.dart';
@@ -23,6 +27,8 @@ import 'package:workout_notes/services/nutrition_gateway.dart';
 import 'package:workout_notes/services/open_food_facts_gateway.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/nutrition/nutrition_day_ui.dart';
+import 'package:workout_notes/widgets/ui/guarded_load.dart';
+import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 part 'nutrition_day_detail_widgets.dart';
@@ -53,7 +59,7 @@ class NutritionDayDetailScreen extends StatefulWidget {
 }
 
 class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, GuardedLoad {
   final NutritionRepository _repository = DatabaseHelper.instance.nutritionRepo;
   final NutritionGateway _gateway = OpenFoodFactsGateway.instance;
 
@@ -62,7 +68,8 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
   List<MealLogWithItems> _meals = const [];
   DailyNutritionSummary _summary = DailyNutritionSummary.empty;
   EffectiveNutritionGoal _effective = const EffectiveNutritionGoal();
-  bool _isLoading = true;
+  Map<String, List<FrequentMeal>> _frequent = const {};
+  Map<String, MealLogWithItems> _previous = const {};
   bool _isMutating = false;
   late final TabController _tabController;
   final Map<String, GlobalKey> _mealSectionKeys = {};
@@ -83,35 +90,32 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (!mounted) return;
-    setState(() => _isLoading = true);
-    try {
-      final date = dateKey(_selectedDate);
-      final results = await Future.wait([
-        _repository.getMealTypes(),
-        _repository.getDayMeals(date),
-        _repository.getDailySummary(date),
-        // The active plan's current week overrides the settings goal.
-        EffectiveNutritionGoalService.resolve(
-          nutritionRepository: _repository,
-          date: _selectedDate,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _mealTypes = results[0] as List<MealTypeDefinition>;
-        _meals = results[1] as List<MealLogWithItems>;
-        _summary = results[2] as DailyNutritionSummary;
-        _effective = results[3] as EffectiveNutritionGoal;
-        _isLoading = false;
-      });
-      _scheduleInitialMealScroll();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-    }
-  }
+  Future<void> _load() => guardedLoad(() async {
+    final token = loadToken;
+    final date = dateKey(_selectedDate);
+    final results = await Future.wait([
+      _repository.getMealTypes(),
+      _repository.getDayMeals(date),
+      _repository.getDailySummary(date),
+      // The active plan's current week overrides the settings goal.
+      EffectiveNutritionGoalService.resolve(
+        nutritionRepository: _repository,
+        date: _selectedDate,
+      ),
+      _repository.getPreviousMeals(date),
+      _repository.getFrequentMeals(date),
+    ]);
+    if (!mounted || !isLoadCurrent(token)) return;
+    setState(() {
+      _frequent = results[5] as Map<String, List<FrequentMeal>>;
+      _previous = results[4] as Map<String, MealLogWithItems>;
+      _mealTypes = results[0] as List<MealTypeDefinition>;
+      _meals = results[1] as List<MealLogWithItems>;
+      _summary = results[2] as DailyNutritionSummary;
+      _effective = results[3] as EffectiveNutritionGoal;
+    });
+    _scheduleInitialMealScroll();
+  }, showSpinner: true);
 
   void _scheduleInitialMealScroll() {
     final mealType = widget.initialMealType;
@@ -383,6 +387,7 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          scrollable: true,
           title: Text(loc.nutritionCopyTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -478,39 +483,6 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
     }
   }
 
-  /// Repeats the most recent instance of [meal]'s type (before the
-  /// selected day) into the selected day, keeping the section name.
-  Future<void> _repeatMeal(MealLogWithItems meal) async {
-    final loc = AppLocalizations.of(context)!;
-    final before = dateKey(_selectedDate);
-    final items = await _repository.getLatestMealItems(
-      meal.log.mealType,
-      beforeDate: before,
-    );
-    if (items.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(loc.nutritionRepeatNoPrevious)));
-      return;
-    }
-    final name = await _repository.getLatestMealName(
-      meal.log.mealType,
-      beforeDate: before,
-    );
-    final count = await _repository.copyItemsToMeal(
-      date: before,
-      mealType: meal.log.mealType,
-      name: name,
-      items: items,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(loc.nutritionCopiedItems(count))));
-    await _load();
-  }
-
   /// Saves [meal]'s items as a meal template.
   Future<void> _saveMealFromDay(MealLogWithItems meal) async {
     final loc = AppLocalizations.of(context)!;
@@ -600,7 +572,7 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
             onPressed: () => _changeDay(1),
             icon: const Icon(Icons.chevron_right_rounded),
           ),
-          _buildMenu(loc),
+          if (!isLoading && !loadFailed) _buildMenu(loc),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(60),
@@ -620,8 +592,10 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
           ),
         ),
       ),
-      body: _isLoading
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
+          : loadFailed
+          ? LoadErrorView(onRetry: _load)
           : IgnorePointer(
               ignoring: _isMutating,
               child: TabBarView(
@@ -775,8 +749,27 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
           onOpen: meal.items.isEmpty ? add : null,
           onAdd: add,
           onEditItem: _editItem,
+          onFrequent: _frequent.containsKey(meal.log.mealType)
+              ? () => openFrequentMeals(
+                  context,
+                  meals: _frequent[meal.log.mealType]!,
+                  target: meal,
+                  title: title,
+                  reload: _load,
+                )
+              : null,
           menu: _MealMenu(
-            onRepeat: () => _repeatMeal(meal),
+            onRepeat: () async {
+              if (await repeatMeal(
+                    context,
+                    source: _previous[meal.log.mealType],
+                    target: meal,
+                    title: title,
+                  ) &&
+                  mounted) {
+                await _load();
+              }
+            },
             onSaveAsMeal: () => _saveMealFromDay(meal),
           ),
         ),

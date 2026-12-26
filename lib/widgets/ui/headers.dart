@@ -209,3 +209,50 @@ class AppTodayFooter extends StatelessWidget {
     );
   }
 }
+
+/// Prefer a full localized date. As toolbar actions or text size take more
+/// space, abbreviate the date before losing its day or month to ellipsis.
+class AppDashboardDate extends StatelessWidget {
+  const AppDashboardDate(this.date, {super.key});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context).toString();
+    final full = DateFormat.MMMMEEEEd(locale).format(date);
+    final style = Theme.of(
+      context,
+    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final measure = TextPainter(
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        );
+        var label = DateFormat.Md(locale).format(date);
+        for (final candidate in [
+          full,
+          DateFormat.MMMEd(locale).format(date),
+          DateFormat.MMMd(locale).format(date),
+        ]) {
+          measure.text = TextSpan(text: candidate, style: style);
+          measure.layout();
+          if (measure.width <= box.maxWidth) {
+            label = candidate;
+            break;
+          }
+        }
+        measure.dispose();
+        return Text(
+          label,
+          semanticsLabel: full,
+          style: style,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
+    );
+  }
+}

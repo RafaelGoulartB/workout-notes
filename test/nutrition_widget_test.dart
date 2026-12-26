@@ -20,6 +20,7 @@ import 'package:workout_notes/screens/nutrition/nutrition_home_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_progress_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_replicate_day_dialog.dart';
 import 'package:workout_notes/services/nutrition_gateway.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 import 'package:workout_notes/widgets/ai/ai_coach_header_button.dart';
 
@@ -116,6 +117,72 @@ void main() {
   });
 
   tearDown(uninstallTestDb);
+
+  testWidgets('repeat previews an older meal, then logs only selected foods', (
+    tester,
+  ) async {
+    final day = dayOf(DateTime.now());
+    final sourceDate = dateKey(addDays(day, -10));
+    await tester.runAsync(() async {
+      await repository.ensureMealLog(
+        date: sourceDate,
+        mealType: 'breakfast',
+        name: 'Before training',
+      );
+      for (final name in ['Apple', 'Pear']) {
+        final food = await repository.createManualFood(
+          name: name,
+          referenceAmount: 100,
+          referenceUnit: 'g',
+          referenceValues: const NutritionValues(calories: 70),
+        );
+        final details = (await repository.getFoodWithDetails(food.id))!;
+        await repository.addMealLogItem(
+          date: sourceDate,
+          mealType: 'breakfast',
+          food: food,
+          variant: details.variants.first,
+          conversion: const NutritionConversion(
+            quantity: 100,
+            unit: 'g',
+            referenceAmount: 100,
+            referenceUnit: 'g',
+          ),
+        );
+      }
+      await repository.ensureMealLog(
+        date: dateKey(addDays(day, -1)),
+        mealType: 'breakfast',
+      );
+      await tester.pumpWidget(_app(const NutritionHomeScreen()));
+    });
+    final repeat = find.byKey(const Key('nutrition-home-repeat-breakfast'));
+    await _waitUntilFound(tester, repeat);
+    await tester.ensureVisible(repeat);
+    await tester.pumpAndSettle();
+    await tester.tap(repeat);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('140 kcal'), findsOneWidget);
+    await tester.tap(find.text('Pear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('repeat-meal-confirm')));
+    await tester.pumpAndSettle();
+    await _waitUntilFound(tester, find.text('Apple'));
+    await tester.runAsync(() async {
+      final target = await repository.getDayMeals(dateKey(day));
+      expect(target.single.log.name, 'Before training');
+      expect(target.single.items.single.foodNameSnapshot, 'Apple');
+      expect(
+        (await repository.getDayMeals(sourceDate)).single.items,
+        hasLength(2),
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('nutrition-home-repeat-breakfast')),
+      findsNothing,
+    );
+  });
 
   testWidgets('Nutrition home opens meal details from the summary card', (
     tester,

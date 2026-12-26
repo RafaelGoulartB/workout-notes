@@ -28,6 +28,7 @@ part 'nutrition_repository_calorie_analytics.dart';
 part 'nutrition_repository_goals.dart';
 part 'nutrition_repository_meal_logs.dart';
 part 'nutrition_repository_meal_types.dart';
+part 'nutrition_repository_recent_portions.dart';
 part 'nutrition_repository_reports.dart';
 part 'nutrition_repository_saved_meals.dart';
 

@@ -23,6 +23,16 @@ abstract final class NutritionMacroColors {
 String nutritionNumber(double value) =>
     NumberFormat('0.#', Intl.defaultLocale).format(value);
 
+/// Display units are localized, while snapshots keep their canonical keys.
+String nutritionQuantity(AppLocalizations loc, MealLogItem item) {
+  final amount = nutritionNumber(item.quantity);
+  return switch (item.unit.trim()) {
+    'serving' => loc.nutritionServingAmount(item.quantity, amount),
+    'unit' => loc.nutritionUnitAmount(item.quantity, amount),
+    final unit => '$amount $unit'.trim(),
+  };
+}
+
 /// Grams of a macro with its share of the daily [goal] as a thin bar.
 Widget nutritionMacroStat(
   String label,
@@ -195,20 +205,26 @@ class NutritionSummaryCard extends StatelessWidget {
                     Icon(Icons.flag_outlined, size: 16, color: colors.primary),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
-                        loc.nutritionHomeConfigureGoalPrompt,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      loc.nutritionConfigureGoal,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            loc.nutritionHomeConfigureGoalPrompt,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            loc.nutritionConfigureGoal,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -392,6 +408,8 @@ class NutritionMealCard extends StatelessWidget {
   final String title;
   final MealLogWithItems meal;
   final VoidCallback? onOpen;
+  final VoidCallback? onRepeat;
+  final VoidCallback? onFrequent;
   final VoidCallback onAdd;
   final ValueChanged<MealLogItem> onEditItem;
   final String emptyLabel;
@@ -406,6 +424,8 @@ class NutritionMealCard extends StatelessWidget {
     required this.title,
     required this.meal,
     this.onOpen,
+    this.onRepeat,
+    this.onFrequent,
     required this.onAdd,
     required this.onEditItem,
     required this.emptyLabel,
@@ -453,7 +473,9 @@ class NutritionMealCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
-                        hasItems ? Icons.restaurant_rounded : Icons.add_rounded,
+                        hasItems
+                            ? Icons.restaurant_rounded
+                            : Icons.restaurant_outlined,
                         color: hasItems
                             ? colors.primary
                             : colors.onSurfaceVariant,
@@ -497,14 +519,18 @@ class NutritionMealCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    if (onRepeat != null && !hasItems)
+                      IconButton(
+                        key: ValueKey('$keyPrefix-repeat-$type'),
+                        tooltip: loc.nutritionRepeatPrevious,
+                        onPressed: onRepeat,
+                        icon: const Icon(Icons.history_rounded),
+                      ),
                     IconButton(
                       key: ValueKey('$keyPrefix-add-$type'),
                       tooltip: loc.nutritionAddItem,
                       onPressed: onAdd,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 36,
-                        height: 36,
-                      ),
+
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
                         backgroundColor: colors.primary.withAlpha(
@@ -522,6 +548,36 @@ class NutritionMealCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (onFrequent != null)
+              InkWell(
+                key: ValueKey('$keyPrefix-frequent-$type'),
+                onTap: onFrequent,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_motion_outlined,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          loc.nutritionFrequentMeals,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: colors.primary),
+                    ],
+                  ),
+                ),
+              ),
             if (hasItems) ...[
               Divider(
                 height: 1,
@@ -577,11 +633,9 @@ class NutritionFoodRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final unit = item.unit.trim();
-    final quantity = nutritionNumber(item.quantity);
     final brand = item.brandSnapshot?.trim();
     final details = [
-      unit.isEmpty ? quantity : '$quantity $unit',
+      nutritionQuantity(AppLocalizations.of(context)!, item),
       if (detailed && brand != null && brand.isNotEmpty) brand,
     ].join(' · ');
     final calories = item.calories;
@@ -652,9 +706,9 @@ class NutritionFoodRow extends StatelessWidget {
 /// `● P 29  ● C 34  ● G 24` with the macro colors. [compact] drops the
 /// letters' spacing for use inside a food row.
 class NutritionMacroLine extends StatelessWidget {
-  final double proteinG;
-  final double carbsG;
-  final double fatG;
+  final double? proteinG;
+  final double? carbsG;
+  final double? fatG;
   final bool compact;
 
   const NutritionMacroLine({
@@ -673,7 +727,7 @@ class NutritionMacroLine extends StatelessWidget {
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    Widget macro(String label, double grams, Color color) => Row(
+    Widget macro(String label, double? grams, Color color) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
@@ -683,7 +737,9 @@ class NutritionMacroLine extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Text(
-          compact
+          grams == null
+              ? '${label.characters.first} –'
+              : compact
               ? nutritionNumber(grams.roundToDouble())
               : '${label.characters.first} ${nutritionNumber(grams)} g',
           style: style,

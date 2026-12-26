@@ -6,19 +6,23 @@ import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/daily_nutrition_summary.dart';
+import 'package:workout_notes/models/nutrition/frequent_meal.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
 import 'package:workout_notes/models/nutrition/meal_log_with_items.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
+import 'package:workout_notes/repositories/frequent_meals.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/food_library_screen.dart';
 import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/screens/nutrition/food_search_screen.dart';
+import 'package:workout_notes/screens/nutrition/frequent_meals_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_day_detail_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_progress_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
+import 'package:workout_notes/screens/nutrition/repeat_meal_sheet.dart';
 import 'package:workout_notes/screens/nutrition/saved_meals_screen.dart';
 import 'package:workout_notes/screens/settings/settings_screen.dart';
 import 'package:workout_notes/services/effective_nutrition_goal_service.dart';
@@ -40,7 +44,9 @@ export 'package:workout_notes/screens/nutrition/nutrition_day_detail_screen.dart
 /// + buttons open food search pre-bound to the meal, while the summary
 /// card opens the detailed diary at the top.
 class NutritionHomeScreen extends StatefulWidget {
-  const NutritionHomeScreen({super.key});
+  const NutritionHomeScreen({super.key, this.refreshToken = 0});
+
+  final int refreshToken;
 
   @override
   State<NutritionHomeScreen> createState() => _NutritionHomeScreenState();
@@ -56,6 +62,8 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   Map<String, double> _weeklyCalories = const {};
   List<MealTypeDefinition> _mealTypes = const [];
   List<MealLogWithItems> _meals = const [];
+  Map<String, List<FrequentMeal>> _frequent = const {};
+  Map<String, MealLogWithItems> _previous = const {};
   late DateTime _selectedDate;
   bool _isLoading = true;
   bool _hasLoaded = false;
@@ -66,6 +74,18 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   bool _loadFailed = false;
   DateTime? _dataDate;
   int _loadGeneration = 0;
+
+  DateTime _today = dayOf(DateTime.now());
+
+  @override
+  void didUpdateWidget(NutritionHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken == oldWidget.refreshToken) return;
+    final now = dayOf(DateTime.now());
+    if (_selectedDate == _today) _selectedDate = now;
+    _today = now;
+    _load();
+  }
 
   @override
   void initState() {
@@ -97,6 +117,8 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
           startDate: weekStart,
           endDate: addDays(weekStart, 6),
         ),
+        _repository.getPreviousMeals(date),
+        _repository.getFrequentMeals(date),
       ]);
       if (!mounted || generation != _loadGeneration) return;
       final weeklyCalories = <String, double>{};
@@ -110,6 +132,8 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
         _summary = results[0] as DailyNutritionSummary;
         _effective = EffectiveNutritionGoal(goal: results[1] as NutritionGoal?);
         _weeklyCalories = weeklyCalories;
+        _frequent = results[6] as Map<String, List<FrequentMeal>>;
+        _previous = results[5] as Map<String, MealLogWithItems>;
         _mealTypes = results[2] as List<MealTypeDefinition>;
         _meals = results[3] as List<MealLogWithItems>;
         _isLoading = false;
@@ -152,6 +176,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   Future<void> _selectDate(DateTime date) async {
     final normalized = dayOf(date);
     if (isSameDay(normalized, _selectedDate)) return;
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     setState(() => _selectedDate = normalized);
     await _load();
   }
@@ -232,20 +257,14 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   String? _formatKcalLabel(AppLocalizations loc, double? calories) {
     final value = calories ?? 0;
     if (value <= 0) return null;
-    return loc.nutritionConsumedKcal(_formatNum(value));
-  }
-
-  static String _formatNum(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
+    return loc.nutritionConsumedKcal(AppNumberFormat.decimal(value.round(), 0));
   }
 
   Future<void> _openFoodSearchForMeal(
     String? mealType,
     String? mealLabel,
   ) async {
+    final date = dateKey(_selectedDate);
     final result = await Navigator.of(context).push<NutritionSelection>(
       MaterialPageRoute(
         builder: (_) => FoodSearchScreen(
@@ -253,7 +272,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
           repository: _repository,
           mealType: mealType,
           mealName: mealLabel,
-          date: dateKey(_selectedDate),
+          date: date,
         ),
       ),
     );
@@ -277,6 +296,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
       return;
     }
     await _persistAdd(
+      date,
       result.mealType ?? mealType,
       result.mealName ?? mealLabel,
       quantity,
@@ -291,12 +311,12 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
   }
 
   Future<void> _persistAdd(
+    String date,
     String? mealType,
     String? mealLabel,
     NutritionQuantitySelection selection,
   ) async {
     final loc = AppLocalizations.of(context)!;
-    final date = dateKey(_selectedDate);
     // If the user came from a per-meal tap and the search screen
     // didn't bind a meal, fall back to the first configured type so
     // we always persist to a real section.
@@ -451,8 +471,29 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
             delay: const Duration(milliseconds: 30),
             child: NutritionMealCard(
               title: type.displayName(loc),
-              emptyLabel: loc.nutritionHomeEmptyMeals,
+              emptyLabel: loc.nutritionNoFoodsYet,
               meal: _mealFor(type.key),
+              onFrequent: _frequent.containsKey(type.key)
+                  ? () => openFrequentMeals(
+                      context,
+                      meals: _frequent[type.key]!,
+                      target: _mealFor(type.key),
+                      title: type.displayName(loc),
+                      reload: _load,
+                    )
+                  : null,
+              onRepeat: _previous.containsKey(type.key)
+                  ? () async {
+                      if (await repeatMeal(
+                        context,
+                        source: _previous[type.key],
+                        target: _mealFor(type.key),
+                        title: type.displayName(loc),
+                      )) {
+                        await _load();
+                      }
+                    }
+                  : null,
               onOpen: () => _openMealInDay(type.key),
               onAdd: () => _addToMeal(type),
               onEditItem: _editItem,
@@ -466,7 +507,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
             delay: const Duration(milliseconds: 30),
             child: NutritionMealCard(
               title: meal.log.displayName(loc),
-              emptyLabel: loc.nutritionHomeEmptyMeals,
+              emptyLabel: loc.nutritionNoFoodsYet,
               meal: meal,
               onOpen: () => _openMealInDay(meal.log.mealType),
               onEditItem: _editItem,
@@ -520,19 +561,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: Text(
-                      DateFormat(
-                        'EEEE, d MMMM',
-                        Intl.defaultLocale,
-                      ).format(_selectedDate),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  Flexible(child: AppDashboardDate(_selectedDate)),
                   const SizedBox(width: 2),
                   Icon(
                     Icons.arrow_drop_down_rounded,
@@ -547,6 +576,11 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
         centerTitle: false,
         automaticallyImplyLeading: false,
         actions: [
+          if (!isSameDay(_selectedDate, DateTime.now()))
+            TextButton(
+              onPressed: () => _selectDate(DateTime.now()),
+              child: Text(loc.nutritionJumpToday),
+            ),
           const AiCoachHeaderButton(),
           IconButton(
             tooltip: loc.settingsTitle,
@@ -568,7 +602,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
                 Expanded(child: LoadErrorView(onRetry: _load)),
               ],
             )
-          : _isLoading && !_hasLoaded
+          : _isLoading && (!_hasLoaded || _dataDate != _selectedDate)
           ? Column(
               children: [
                 _NutritionWeekSelector(
@@ -645,7 +679,7 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
                         ),
                       ),
                       ..._buildMealSlivers(loc, theme),
-                      const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
                     ],
                   ),
                 ),

@@ -75,6 +75,7 @@ class _SavedMealEditorScreenState extends State<SavedMealEditorScreen> {
       food: selection.food,
       primaryVariant: selection.primaryVariant,
       servings: selection.servings,
+      showRecentPortions: false,
     );
     if (quantity == null) return;
     if (!mounted) return;
