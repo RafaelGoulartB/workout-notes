@@ -43,8 +43,6 @@ class _Host extends StatelessWidget {
 void main() {
   late Database db;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
     await seedStrengthBasics(db);
@@ -160,19 +158,35 @@ void main() {
     expect(find.text('3 séries'), findsOneWidget);
   });
 
-  testWidgets('an empty plan offers adding an exercise or a routine', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => seedWorkout(db, 'empty', date: _date, finished: false),
-    );
-    await open(tester, workoutId: 'empty');
+  testWidgets(
+    'empty plans offer both actions and persist rapid picker changes',
+    (tester) async {
+      await tester.runAsync(
+        () => seedWorkout(db, 'empty', date: _date, finished: false),
+      );
+      await open(tester, workoutId: 'empty');
 
-    expect(find.text('0 exercises'), findsOneWidget);
-    expect(find.text('Start this workout'), findsNothing);
-    expect(find.text('Add Exercise'), findsWidgets);
-    expect(find.text('Import from Routine'), findsWidgets);
-  });
+      expect(find.text('0 exercises'), findsOneWidget);
+      expect(find.text('Start this workout'), findsNothing);
+      expect(find.text('Add Exercise'), findsWidgets);
+      expect(find.text('Import from Routine'), findsWidgets);
+      await tester.tap(find.byIcon(Icons.add).first);
+      await settle(tester);
+      await tester.tap(find.text('Back').first);
+      await settle(tester);
+      await tester.tap(find.text('Barbell Row'));
+      await tester.tap(find.text('Barbell Row'));
+      await tester.tap(find.text('Barbell Row'));
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('Barbell Row'), findsOneWidget);
+      expect(find.text('Start this workout'), findsOneWidget);
+
+      final entries = await query(tester, 'exercise_entries');
+      expect(entries.map((e) => e['exercise_id']), ['row']);
+      expect(entries.single['workout_id'], 'empty');
+    },
+  );
 
   testWidgets('a workout that no longer exists closes the screen', (
     tester,
@@ -313,24 +327,6 @@ void main() {
         .map((t) => t.data)
         .toList();
     expect(names, ['Barbell Row', 'Bench Press']);
-  });
-
-  testWidgets('the picker adds an exercise to the workout', (tester) async {
-    await tester.runAsync(
-      () => seedWorkout(db, 'empty', date: _date, finished: false),
-    );
-    await open(tester, workoutId: 'empty');
-
-    await tester.tap(find.byIcon(Icons.add).first);
-    await settle(tester);
-    await tester.tap(find.text('Back').first);
-    await settle(tester);
-    await tester.tap(find.text('Barbell Row'));
-    await settle(tester);
-
-    final entries = await query(tester, 'exercise_entries');
-    expect(entries.map((e) => e['exercise_id']), ['row']);
-    expect(entries.single['workout_id'], 'empty');
   });
 
   group('importing a routine day', () {

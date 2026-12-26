@@ -19,10 +19,6 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   /// not one opened by id), so it may discard it if it stays blank.
   bool _createdHere = false;
 
-  /// Exercises whose category is aerobic (not strength); they never count for
-  /// strength records.
-  Set<String> _cardioExerciseIds = {};
-
   // Timer tracking
   DateTime? _timerStart;
   DateTime? _timerEnd;
@@ -264,36 +260,9 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   Future<void> _loadExercises() async {
     final workoutId = _workoutId;
     if (workoutId == null) return;
-    final entries = await _workoutRepo.getWorkoutExercises(workoutId);
-    final setsByEntry = await _workoutRepo.getWorkoutSetsByEntry(workoutId);
+    final exercises = await _workoutRepo.getExercisesWithSets(workoutId);
     final history = await _workoutRepo.recentPerformances(workoutId);
-    final loadedExercises = <ExerciseWithSets>[];
-    final cardioIds = <String>{};
-    for (final entry in entries) {
-      final entryId = entry['id'] as String;
-      if (entry['category_energy'] == 'aerobic') {
-        cardioIds.add(entry['exercise_id'] as String);
-      }
-      loadedExercises.add(
-        ExerciseWithSets(
-          entryId: entryId,
-          exerciseId: entry['exercise_id'] as String,
-          name: entry['exercise_name'] as String? ?? '',
-          localeKey: entry['exercise_locale_key'] as String?,
-          categoryId: entry['category_id'] as String?,
-          exerciseType: entry['exercise_type'] as String? ?? 'weightReps',
-          weightIncrement: (entry['weight_increment'] as num?)?.toDouble() ?? 1,
-          categoryName: entry['category_name'] as String? ?? '',
-          categoryColor: Color(entry['category_color'] as int? ?? 0xFF757575),
-          sets: List<Map<String, dynamic>>.from(
-            setsByEntry[entryId] ?? const [],
-          ),
-          restTimeSeconds: (entry['rest_time_seconds'] as int?) ?? 90,
-        ),
-      );
-    }
-    _exercises = loadedExercises;
-    _cardioExerciseIds = cardioIds;
+    _exercises = exercises;
     _history = history;
     _lastVolumes = {
       for (final e in history.entries) e.key: e.value.first.volume,
@@ -411,50 +380,9 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
 
   // ===================== EXERCISE ACTIONS =====================
 
-  Future<void> addExercise(
-    String exerciseId,
-    String name,
-    String catName,
-    Color catColor, {
-    int? restTimeSeconds,
-  }) async {
-    final workoutId = _workoutId;
-    if (workoutId == null) return;
-    // Inserts the entry and fills its sets from the exercise's last workout.
-    _routinePreview = false;
-    await _workoutRepo.addExerciseToWorkout(
-      workoutId,
-      exerciseId,
-      restTimeSeconds: restTimeSeconds,
-    );
-    await _loadExercises();
-    if (mounted) setState(() {});
-  }
-
   Future<void> _addSet(ExerciseWithSets exercise) async {
-    double? lastWeight;
-    int? lastReps;
-    double? lastDistance;
-    int? lastTimeSeconds;
-    bool lastWarmup = false;
-    if (exercise.sets.isNotEmpty) {
-      final last = exercise.sets.last;
-      lastWeight = (last['weight'] as num?)?.toDouble();
-      lastReps = (last['reps'] as int?);
-      lastDistance = (last['distance'] as num?)?.toDouble();
-      lastTimeSeconds = (last['time_seconds'] as int?);
-      lastWarmup = (last['is_warmup'] as int?) == 1;
-    }
-
     _routinePreview = false;
-    final setId = await _workoutRepo.addSet(
-      exerciseEntryId: exercise.entryId,
-      weight: lastWeight,
-      reps: lastReps,
-      distance: lastDistance,
-      timeSeconds: lastTimeSeconds,
-      isWarmup: lastWarmup,
-    );
+    final setId = await _workoutRepo.addSet(exercise);
     final row = await _workoutRepo.getSet(setId);
     if (!mounted) return;
     final target = _exerciseByEntry(exercise.entryId);
@@ -916,7 +844,6 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
       loc: loc,
       workoutId: _workoutId,
       exercises: _exercises,
-      cardioExerciseIds: _cardioExerciseIds,
       timerStart: _timerStart,
       timerEnd: _timerEnd,
     );

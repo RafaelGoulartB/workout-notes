@@ -1,11 +1,68 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/l10n/exercise_locale_helper.dart';
+import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/utils/exercise_equipment.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
+
+/// Persist selections in tap order, including a quick add followed by removal.
+/// The caller can refresh the workout once when the sheet closes.
+Future<bool> showWorkoutExercisePicker(
+  BuildContext context,
+  String workoutId,
+  List<ExerciseWithSets> exercises, {
+  VoidCallback? beforeChange,
+}) async {
+  final repo = DatabaseHelper.instance.workoutRepo;
+  final loc = AppLocalizations.of(context)!;
+  var changed = false;
+  var failed = false;
+  var pending = Future<void>.value();
+
+  void save(Future<void> Function() write) {
+    beforeChange?.call();
+    pending = pending.then((_) async {
+      try {
+        await write();
+        changed = true;
+      } catch (error, stack) {
+        debugPrint('Exercise selection failed: $error\n$stack');
+        failed = true;
+      }
+    });
+  }
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => ExercisePickerSheet(
+      currentExerciseIds: {for (final e in exercises) e.exerciseId},
+      onExerciseAdded: (exercise) => save(() async {
+        await repo.addExerciseToWorkout(
+          workoutId,
+          exercise['id'] as String,
+          restTimeSeconds: exercise['default_rest_time'] as int?,
+        );
+      }),
+      onExerciseRemoved: (exercise) => save(
+        () => repo.removeExerciseEntryFromWorkout(
+          workoutId,
+          exercise['id'] as String,
+        ),
+      ),
+    ),
+  );
+  await pending;
+  if (failed && context.mounted) {
+    showAppSnack(context, loc.commonSomethingWentWrong);
+  }
+  return changed;
+}
 
 /// A bottom sheet that lets the user add/remove exercises to a workout or routine.
 /// Keeps open and calls [onExerciseAdded] / [onExerciseRemoved] in real-time.
@@ -30,7 +87,7 @@ class _ExercisePickerSheetState extends State<ExercisePickerSheet>
     with GuardedLoad {
   final _exerciseRepo = DatabaseHelper.instance.exerciseRepo;
   List<Map<String, dynamic>> _categories = [];
-  final Map<String, List<Map<String, dynamic>>> _exercisesByCategory = {};
+  Map<String, List<Map<String, dynamic>>> _exercisesByCategory = {};
   String? _selectedCategoryId;
   String _search = '';
   late Set<String> _selectedIds;
@@ -45,14 +102,10 @@ class _ExercisePickerSheetState extends State<ExercisePickerSheet>
   Future<void> _load() => guardedLoad(() async {
     _categories = await _exerciseRepo.getCategories();
 
-    // Load all exercises grouped by category
-    final allExercises = await _exerciseRepo.getExercises();
-    for (final cat in _categories) {
-      final catId = cat['id'] as String;
-      _exercisesByCategory[catId] = allExercises
-          .where((e) => e['category_id'] == catId)
-          .toList();
-    }
+    final exercises = await _exerciseRepo.getExercises();
+    _exercisesByCategory = exercises.groupListsBy(
+      (e) => e['category_id'] as String,
+    );
 
     if (!mounted) return;
     setState(() => isLoading = false);

@@ -151,46 +151,17 @@ mixin _ActiveWorkoutRoutineActions
   }
 
   Future<void> _pickExercise() async {
-    final currentExerciseIds = _exercises.map((e) => e.exerciseId).toSet();
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      useSafeArea: true,
-      builder: (_) => ExercisePickerSheet(
-        currentExerciseIds: currentExerciseIds,
-        onExerciseAdded: (exercise) async {
-          await addExercise(
-            exercise['id'] as String,
-            ExerciseLocaleHelper.exerciseName(
-              AppLocalizations.of(context)!,
-              exercise,
-            ),
-            ExerciseLocaleHelper.categoryName(
-              AppLocalizations.of(context)!,
-              exercise,
-            ),
-            Color(exercise['category_color'] as int? ?? 0xFF757575),
-            restTimeSeconds: (exercise['default_rest_time'] as int?),
-          );
-        },
-        onExerciseRemoved: (exercise) async {
-          final exerciseId = exercise['id'] as String;
-          _routinePreview = false;
-          await _workoutRepo.removeExerciseEntryFromWorkout(
-            _workoutId!,
-            exerciseId,
-          );
-          if (mounted) {
-            await _loadExercises();
-            if (!mounted) return;
-            setState(() {});
-          }
-        },
-      ),
+    final id = _workoutId;
+    if (id == null) return;
+    final changed = await showWorkoutExercisePicker(
+      context,
+      id,
+      _exercises,
+      beforeChange: () => _routinePreview = false,
     );
+    if (!changed || !mounted) return;
+    await _loadExercises();
+    if (mounted) setState(() {});
   }
 
   Future<void> _deleteWorkout() async {

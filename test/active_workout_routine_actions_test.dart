@@ -47,8 +47,6 @@ class _Host extends StatelessWidget {
 void main() {
   late Database db;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
     await seedStrengthBasics(db);

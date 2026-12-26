@@ -1157,10 +1157,7 @@ void main() {
         await analyticsRepo.getWorkoutOverviewStats();
         if (recentWorkout != null) {
           await workoutRepo.getWorkout(recentWorkout);
-          final entries = await workoutRepo.getWorkoutExercises(recentWorkout);
-          for (final e in entries) {
-            await workoutRepo.getExerciseSets(e['id'] as String);
-          }
+          await workoutRepo.getExercisesWithSets(recentWorkout);
         }
         await sleepRepo.getDashboardStats();
       }
@@ -1187,10 +1184,7 @@ void main() {
       if (recentWorkout != null) {
         queryTimes['detalhe treino + sets'] = await _timed(() async {
           await workoutRepo.getWorkout(recentWorkout);
-          final entries = await workoutRepo.getWorkoutExercises(recentWorkout);
-          for (final e in entries) {
-            await workoutRepo.getExerciseSets(e['id'] as String);
-          }
+          await workoutRepo.getExercisesWithSets(recentWorkout);
         });
       }
       queryTimes['dashboard sono (30d)'] = await _timed(() async {

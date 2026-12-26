@@ -689,6 +689,13 @@ void main() {
     });
   });
   group('deleteSet and restoreSet', () {
+    Future<List<Map<String, Object?>>> storedSets(String entryId) => db.query(
+      'sets',
+      where: 'exercise_entry_id = ?',
+      whereArgs: [entryId],
+      orderBy: 'order_index',
+    );
+
     Future<String> seedThreeSets() async {
       await repo.createWorkout(
         exercises: [
@@ -709,7 +716,7 @@ void main() {
       'restoreSet brings back the exact row in its original position',
       () async {
         final entryId = await seedThreeSets();
-        final before = await repo.getExerciseSets(entryId);
+        final before = await storedSets(entryId);
         final middle = before[1];
 
         final deleted = await repo.deleteSet(middle['id']! as String);
@@ -719,9 +726,49 @@ void main() {
 
         expect(await repo.restoreSet(deleted!), isTrue);
 
-        expect(await repo.getExerciseSets(entryId), before);
+        expect(await storedSets(entryId), before);
       },
     );
+
+    test('new sets follow gaps and inherit only repeatable values', () async {
+      await db.update('exercise_categories', {'energy_system': 'aerobic'});
+      final entryId = await seedThreeSets();
+      final source = (await storedSets(entryId)).last;
+      await db.update(
+        'sets',
+        {
+          'distance': 2.5,
+          'time_seconds': 900,
+          'is_warmup': 1,
+          'is_complete': 1,
+          'comment': 'finished',
+          'rpe': 8,
+        },
+        where: 'id = ?',
+        whereArgs: [source['id']],
+      );
+      final workoutId = (await db.query('workouts')).single['id'] as String;
+      final exercise = (await repo.getExercisesWithSets(workoutId)).single;
+      expect(exercise.isAerobic, isTrue);
+      final deleted = await repo.deleteSet(
+        exercise.sets.removeAt(1)['id'] as String,
+      );
+
+      sqlLog.clear();
+      final id = await repo.addSet(exercise);
+      expect(sqlLog.total, 1);
+      expect(await repo.restoreSet(deleted!), isTrue);
+      final rows = await storedSets(entryId);
+      expect(rows.map((r) => r['order_index']), [0, 1, 2, 3]);
+      expect(rows.last, {
+        ...rows[2],
+        'id': id,
+        'order_index': 3,
+        'is_complete': 0,
+        'rpe': null,
+        'comment': null,
+      });
+    });
 
     test('deleteSet returns null for an unknown set', () async {
       expect(await repo.deleteSet('missing'), isNull);
@@ -731,7 +778,7 @@ void main() {
       'restoreSet is a no-op when its entry is gone or it is back',
       () async {
         final entryId = await seedThreeSets();
-        final first = (await repo.getExerciseSets(entryId)).first;
+        final first = (await storedSets(entryId)).first;
         final deleted = (await repo.deleteSet(first['id']! as String))!;
 
         expect(await repo.restoreSet(deleted), isTrue);

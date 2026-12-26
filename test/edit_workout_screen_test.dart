@@ -5,8 +5,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/edit_workout_screen.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
@@ -15,7 +15,7 @@ void main() {
   tearDownAll(() => Intl.defaultLocale = null);
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthBasics(db);
     await seedWorkout(
       db,
@@ -29,11 +29,9 @@ void main() {
     );
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
-  testWidgets('shows date, feedback and exercise sections and edits a set', (
-    tester,
-  ) async {
+  Future<void> openEditor(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.runAsync(() async {
@@ -48,6 +46,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 400));
       await tester.pump();
     });
+  }
+
+  testWidgets('shows date, feedback and exercise sections and edits a set', (
+    tester,
+  ) async {
+    await openEditor(tester);
 
     expect(find.text('DATA E HORÁRIO'), findsOneWidget);
     expect(find.text('AVALIAÇÃO DO TREINO'), findsOneWidget);
@@ -62,20 +66,9 @@ void main() {
   });
 
   testWidgets('deleting a set offers an undo that restores it', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale('pt'),
-          home: EditWorkoutScreen(workoutId: 'w1'),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await tester.pump();
-    });
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextField), 'Treino leve');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     final before = await tester.runAsync(() => db.query('sets'));
     expect(before, hasLength(2));
 
@@ -101,5 +94,6 @@ void main() {
       () => db.query('sets', orderBy: 'order_index'),
     );
     expect(after, unorderedEquals(before!));
+    expect(find.text('Treino leve'), findsOneWidget);
   });
 }

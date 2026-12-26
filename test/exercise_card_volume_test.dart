@@ -34,6 +34,7 @@ void main() {
       entryId: 'entry-1',
       exerciseId: 'bench_press',
       name: 'Bench Press',
+      localeKey: 'retired-key',
       exerciseType: 'weightReps',
       categoryId: 'chest',
       categoryName: 'Chest',
@@ -45,13 +46,13 @@ void main() {
       buildCard(
         exercise,
         comparison: const ExerciseVolumeComparison(
-          exerciseId: 'bench_press',
           currentVolume: 1200,
           lastVolume: 1100,
         ),
       ),
     );
 
+    expect(find.text('Bench Press'), findsOneWidget);
     expect(find.text('+100 kg (+9%)'), findsOneWidget);
   });
 
@@ -73,7 +74,6 @@ void main() {
       buildCard(
         exercise,
         comparison: const ExerciseVolumeComparison(
-          exerciseId: 'running',
           currentVolume: 1200,
           lastVolume: 1100,
         ),

@@ -6,8 +6,8 @@ import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/services/workout_summary_service.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_db.dart';
 
 final _loc = AppLocalizationsEn();
 
@@ -37,6 +37,7 @@ ExerciseWithSets _exercise(
   name: 'Ex $id',
   exerciseType: 'weightReps',
   categoryId: category,
+  isAerobic: category == 'cardio',
   categoryName: category,
   categoryColor: Colors.red,
   sets: sets,
@@ -105,7 +106,6 @@ void main() {
         exercises: [
           _exercise('bench', [_set(105, 5), _set(60, 10, warmup: true)]),
         ],
-        cardioExerciseIds: const {},
         history: [
           _past('w1', earlier, 'bench', 100, 5),
           _past('w1', earlier, 'bench', 100, 5),
@@ -127,7 +127,6 @@ void main() {
         exercises: [
           _exercise('bench', [_set(100, 5)]),
         ],
-        cardioExerciseIds: const {},
         history: const [],
         now: now,
       );
@@ -144,7 +143,6 @@ void main() {
             _exercise('run', [_set(50, 5)], category: 'cardio'),
             _exercise('bench', [_set(300, 5, done: false)]),
           ],
-          cardioExerciseIds: const {'run'},
           history: [_past('w1', earlier, 'bench', 100, 5)],
           now: now,
         );
@@ -159,7 +157,6 @@ void main() {
         exercises: [
           _exercise('bench', [_set(100, 5)]),
         ],
-        cardioExerciseIds: const {},
         // Already saved rows of this very workout must be ignored.
         history: [_past('today', earlier, 'bench', 100, 5)],
         now: now,
@@ -172,11 +169,11 @@ void main() {
     late Database db;
 
     setUp(() async {
-      db = await installAiTestDb();
+      db = await installTestDb();
       await seedStrengthBasics(db);
     });
 
-    tearDown(uninstallAiTestDb);
+    tearDown(uninstallTestDb);
 
     test('duration, calories and a longest-distance record', () async {
       await seedWorkout(db, 'old', date: '2026-09-01', exercises: const []);
@@ -218,7 +215,6 @@ void main() {
             _set(null, null, distance: 5, time: 1500),
           ], category: 'cardio'),
         ],
-        cardioExerciseIds: const {'treadmill'},
         timerStart: start,
         timerEnd: start.add(const Duration(minutes: 40)),
         now: DateTime(2026, 9, 15, 11),
@@ -239,7 +235,6 @@ void main() {
         exercises: [
           _exercise('bench', [_set(100, 5), _set(100, 5)]),
         ],
-        cardioExerciseIds: const {},
       );
       expect(summary.durationSeconds, 0);
       expect(summary.prs, isEmpty);
