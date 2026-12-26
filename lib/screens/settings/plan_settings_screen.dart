@@ -36,8 +36,7 @@ class _PlanSettingsScreenState extends State<PlanSettingsScreen> {
     final loc = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: SettingsAppBar(title: loc.settingsPlanTitle),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: SettingsList(
         children: [
           AppSectionHeader(
             loc.settingsSectionPlan,

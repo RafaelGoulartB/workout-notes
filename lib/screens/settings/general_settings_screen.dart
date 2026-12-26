@@ -57,8 +57,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
         builder: (context, _) {
           final themeMode = _controller.themeMode;
           final accentIndex = _controller.accentIndex;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          return SettingsList(
             children: [
               // ===== APARÊNCIA =====
               AppSectionHeader(

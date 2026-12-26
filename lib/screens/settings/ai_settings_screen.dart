@@ -15,6 +15,12 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 class AiSettingsScreen extends StatefulWidget {
   const AiSettingsScreen({super.key});
 
+  static void openMemory(BuildContext context) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const AiMemoryScreen()));
+  }
+
   @override
   State<AiSettingsScreen> createState() => _AiSettingsScreenState();
 }
@@ -45,8 +51,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final settings = _notifier.settings;
     return Scaffold(
       appBar: SettingsAppBar(title: l10n.aiSettingsTitle),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: SettingsList(
         children: [
           _buildConnectionStatus(settings),
           AppSectionHeader(
@@ -574,11 +579,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           icon: Icons.psychology_alt_outlined,
           title: l10n.aiSettingsMemory,
           subtitle: l10n.aiSettingsMemorySubtitle,
-          onTap: () {
-            Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const AiMemoryScreen()));
-          },
+          onTap: () => AiSettingsScreen.openMemory(context),
         ),
       ],
     );
