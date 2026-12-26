@@ -42,6 +42,8 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   Map<String, ExerciseVolumeComparison> _exerciseVolumeComparisons = {};
   List<CategoryVolumeComparison> _categoryVolumeComparisons = [];
 
+  Map<String, List<ExercisePerformance>> _history = {};
+
   /// Completed volume of each exercise's previous session (one grouped
   /// query per full load). It does not change while this workout is edited,
   /// so set edits recompute the comparisons from memory.
@@ -265,7 +267,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     if (workoutId == null) return;
     final entries = await _workoutRepo.getWorkoutExercises(workoutId);
     final setsByEntry = await _workoutRepo.getWorkoutSetsByEntry(workoutId);
-    final lastVolumes = await _workoutRepo.getLastCompletedVolumes(workoutId);
+    final history = await _workoutRepo.recentPerformances(workoutId);
     final loadedExercises = <ExerciseWithSets>[];
     final cardioIds = <String>{};
     for (final entry in entries) {
@@ -293,7 +295,10 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     }
     _exercises = loadedExercises;
     _cardioExerciseIds = cardioIds;
-    _lastVolumes = lastVolumes;
+    _history = history;
+    _lastVolumes = {
+      for (final e in history.entries) e.key: e.value.first.volume,
+    };
     _refreshComparisons();
   }
 
@@ -461,6 +466,50 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     });
   }
 
+  Future<void> _reuse(List<SetValueChange> changes, {bool undo = false}) async {
+    if (!mounted || _timerEnd != null || changes.isEmpty) return;
+    final loc = AppLocalizations.of(context)!;
+    _routinePreview = false;
+    try {
+      final applied = await _workoutRepo.applySetValues(changes);
+      if (!mounted) return;
+      if (applied.isEmpty) {
+        showAppSnack(context, loc.activeWorkoutNoChanges);
+        return;
+      }
+      setState(() {
+        for (final change in applied) {
+          final exercise = _exerciseByEntry(change.entryId);
+          if (exercise == null) continue;
+          final i = exercise.sets.indexWhere((s) => s['id'] == change.setId);
+          if (i < 0) continue;
+          final row = exercise.sets[i];
+          if (row['is_complete'] == 1 ||
+              change.before.entries.any((e) => row[e.key] != e.value)) {
+            continue;
+          }
+          exercise.sets[i] = {...row, ...change.after};
+        }
+        _refreshComparisons();
+      });
+      if (!undo) {
+        showAppSnack(
+          context,
+          loc.activeWorkoutCopied(applied.length),
+          action: SnackBarAction(
+            label: loc.commonUndo,
+            onPressed: () => unawaited(
+              _reuse([for (final patch in applied) patch.reversed], undo: true),
+            ),
+          ),
+        );
+      }
+    } catch (error, stack) {
+      debugPrint('Could not apply previous values: $error\n$stack');
+      if (mounted) showAppSnack(context, loc.commonSomethingWentWrong);
+    }
+  }
+
   Future<void> _toggleSet(String setId) async {
     ExerciseWithSets? parentExercise;
     Map<String, dynamic>? theSet;
@@ -482,11 +531,13 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     if (!mounted) return;
     // Completion does not change any volume comparison (it counts every
     // working set), so only the set itself is updated.
-    final toggled = parentExercise;
-    setState(
-      () =>
-          _upsertSet(toggled, {...theSet!, 'is_complete': wasComplete ? 0 : 1}),
-    );
+    final sets = _exerciseByEntry(parentExercise.entryId)?.sets;
+    if (sets == null) return;
+    final index = sets.indexWhere((s) => s['id'] == setId);
+    if (index < 0) return;
+    setState(() {
+      sets[index] = {...sets[index], 'is_complete': wasComplete ? 0 : 1};
+    });
 
     if (!wasComplete) {
       // Check if all sets are now complete (this was the last one)
