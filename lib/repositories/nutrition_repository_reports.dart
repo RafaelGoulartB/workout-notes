@@ -87,6 +87,33 @@ extension NutritionRepositoryReports on NutritionRepository {
     );
   }
 
+  /// Totals for weekly averages. If any logged item lacks a nutrient,
+  /// that day's total for that nutrient is unknown, not a partial sum.
+  Future<Map<String, ({num? calories, num? protein})>> dailyEnergyAndProtein({
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final rows = await (await db).rawQuery(
+      '''
+      SELECT ml.date,
+        CASE WHEN COUNT(i.calories) = COUNT(*) THEN SUM(i.calories) END AS calories,
+        CASE WHEN COUNT(i.protein_g) = COUNT(*) THEN SUM(i.protein_g) END AS protein
+      FROM meal_logs ml
+      JOIN meal_log_items i ON i.meal_log_id = ml.id
+      WHERE ml.date BETWEEN ? AND ?
+      GROUP BY ml.date
+      ''',
+      [dateKey(startDate), dateKey(endDate)],
+    );
+    return {
+      for (final row in rows)
+        row['date'] as String: (
+          calories: row['calories'] as num?,
+          protein: row['protein'] as num?,
+        ),
+    };
+  }
+
   Future<List<Map<String, dynamic>>> getDailyNutritionHistoryForRange({
     required DateTime startDate,
     required DateTime endDate,
