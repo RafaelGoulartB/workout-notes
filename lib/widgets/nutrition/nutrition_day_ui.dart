@@ -403,6 +403,7 @@ class NutritionMealCard extends StatelessWidget {
   final MealLogWithItems meal;
   final VoidCallback? onOpen;
   final VoidCallback? onRepeat;
+  final VoidCallback? onFrequent;
   final VoidCallback onAdd;
   final ValueChanged<MealLogItem> onEditItem;
   final String emptyLabel;
@@ -418,6 +419,7 @@ class NutritionMealCard extends StatelessWidget {
     required this.meal,
     this.onOpen,
     this.onRepeat,
+    this.onFrequent,
     required this.onAdd,
     required this.onEditItem,
     required this.emptyLabel,
@@ -540,6 +542,36 @@ class NutritionMealCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (onFrequent != null)
+              InkWell(
+                key: ValueKey('$keyPrefix-frequent-$type'),
+                onTap: onFrequent,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_motion_outlined,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          loc.nutritionFrequentMeals,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: colors.primary),
+                    ],
+                  ),
+                ),
+              ),
             if (hasItems) ...[
               Divider(
                 height: 1,
@@ -668,9 +700,9 @@ class NutritionFoodRow extends StatelessWidget {
 /// `● P 29  ● C 34  ● G 24` with the macro colors. [compact] drops the
 /// letters' spacing for use inside a food row.
 class NutritionMacroLine extends StatelessWidget {
-  final double proteinG;
-  final double carbsG;
-  final double fatG;
+  final double? proteinG;
+  final double? carbsG;
+  final double? fatG;
   final bool compact;
 
   const NutritionMacroLine({
@@ -689,7 +721,7 @@ class NutritionMacroLine extends StatelessWidget {
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    Widget macro(String label, double grams, Color color) => Row(
+    Widget macro(String label, double? grams, Color color) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
@@ -699,7 +731,9 @@ class NutritionMacroLine extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Text(
-          compact
+          grams == null
+              ? '${label.characters.first} –'
+              : compact
               ? nutritionNumber(grams.roundToDouble())
               : '${label.characters.first} ${nutritionNumber(grams)} g',
           style: style,

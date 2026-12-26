@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/daily_nutrition_summary.dart';
+import 'package:workout_notes/models/nutrition/frequent_meal.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
 import 'package:workout_notes/models/nutrition/meal_log_with_items.dart';
@@ -10,9 +11,11 @@ import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
 import 'package:workout_notes/models/nutrition/saved_meal_item_draft.dart';
+import 'package:workout_notes/repositories/frequent_meals.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/screens/nutrition/food_search_screen.dart';
+import 'package:workout_notes/screens/nutrition/frequent_meals_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_progress_screen.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_replicate_day_dialog.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
@@ -65,6 +68,7 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
   List<MealLogWithItems> _meals = const [];
   DailyNutritionSummary _summary = DailyNutritionSummary.empty;
   EffectiveNutritionGoal _effective = const EffectiveNutritionGoal();
+  Map<String, List<FrequentMeal>> _frequent = const {};
   Map<String, MealLogWithItems> _previous = const {};
   bool _isMutating = false;
   late final TabController _tabController;
@@ -99,9 +103,11 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
         date: _selectedDate,
       ),
       _repository.getPreviousMeals(date),
+      _repository.getFrequentMeals(date),
     ]);
     if (!mounted || !isLoadCurrent(token)) return;
     setState(() {
+      _frequent = results[5] as Map<String, List<FrequentMeal>>;
       _previous = results[4] as Map<String, MealLogWithItems>;
       _mealTypes = results[0] as List<MealTypeDefinition>;
       _meals = results[1] as List<MealLogWithItems>;
@@ -743,6 +749,15 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
           onOpen: meal.items.isEmpty ? add : null,
           onAdd: add,
           onEditItem: _editItem,
+          onFrequent: _frequent.containsKey(meal.log.mealType)
+              ? () => openFrequentMeals(
+                  context,
+                  meals: _frequent[meal.log.mealType]!,
+                  target: meal,
+                  title: title,
+                  reload: _load,
+                )
+              : null,
           menu: _MealMenu(
             onRepeat: () async {
               if (await repeatMeal(
