@@ -51,6 +51,58 @@ class BackupFileInfo {
   }
 }
 
+/// Only aggregate information leaves the service for the confirmation dialog.
+/// Count actual top-level records, never the supplied manifest or child rows.
+typedef BackupPreview = ({
+  DateTime? exportedAt,
+  int workouts,
+  int runs,
+  int routines,
+  int plans,
+  int goals,
+  int meals,
+  int sleepEntries,
+  int measurements,
+  int photos,
+  int alarms,
+  int medications,
+});
+
+BackupPreview _previewOf(Map<String, dynamic> data) {
+  final timestamp = data['exported_at'];
+  int count(String key) {
+    final rows = data[key];
+    return rows is List ? rows.length : 0;
+  }
+
+  return (
+    exportedAt: timestamp is String
+        ? DateTime.tryParse(timestamp)?.toLocal()
+        : null,
+    workouts: count('workouts'),
+    runs: count('run_activities'),
+    routines: count('routines'),
+    plans: count('periodization_plans') + count('run_plans'),
+    goals: count('user_goals'),
+    meals: count('meal_logs'),
+    sleepEntries: count('sleep_entries'),
+    measurements: count('body_measurements'),
+    photos: count('media_files'),
+    alarms: count('traditional_alarms'),
+    medications: count('medications'),
+  );
+}
+
+/// The exact snapshot checked for the preview. No second read of a possibly
+/// changed file, and no writes until the caller explicitly restores it.
+class PreparedBackup {
+  PreparedBackup._(this._data, this._materialize) : preview = _previewOf(_data);
+
+  final BackupPreview preview;
+  final Map<String, dynamic> _data;
+  final Future<Directory?> Function() _materialize;
+}
+
 class ExportService {
   final _workoutRepo = DatabaseHelper.instance.workoutRepo;
   final ExportImportRepository _exportRepo;
@@ -325,7 +377,10 @@ class ExportService {
   // ===================================================================
 
   /// Restores all data from a JSON backup file.
-  Future<int> restoreFromFile(String filePath) async {
+  Future<int> restoreFromFile(String filePath) async =>
+      restorePrepared(await prepareFromFile(filePath));
+
+  Future<PreparedBackup> prepareFromFile(String filePath) async {
     if (!await File(filePath).exists()) {
       throw BackupFormatException(
         BackupErrorCode.fileNotFound,
@@ -335,20 +390,24 @@ class ExportService {
     }
     // The file is streamed and parsed in the background isolate, so neither
     // its bytes nor its text ever exist on the UI isolate.
-    return _restoreDecoded(await compute(_decodeBackupFile, filePath));
+    return _prepareDecoded(await compute(_decodeBackupFile, filePath));
   }
 
   /// Restores all data from a raw JSON string (pasted by the user).
-  Future<int> restoreFromJsonString(String jsonString) async {
-    return _restoreDecoded(await compute(_decodeBackupString, jsonString));
-  }
+  Future<int> restoreFromJsonString(String jsonString) async =>
+      restorePrepared(await prepareFromJsonString(jsonString));
+
+  Future<PreparedBackup> prepareFromJsonString(String jsonString) async =>
+      _prepareDecoded(await compute(_decodeBackupString, jsonString));
 
   /// Restores all data from the bytes returned by a file picker.
-  Future<int> restoreFromBytes(Uint8List bytes) async {
-    return _restoreDecoded(await compute(_decodeBackupBytes, bytes));
-  }
+  Future<int> restoreFromBytes(Uint8List bytes) async =>
+      restorePrepared(await prepareFromBytes(bytes));
 
-  Future<int> _restoreDecoded(Object? data) async {
+  Future<PreparedBackup> prepareFromBytes(Uint8List bytes) async =>
+      _prepareDecoded(await compute(_decodeBackupBytes, bytes));
+
+  PreparedBackup _prepareDecoded(Object? data) {
     if (data is! Map<String, dynamic>) {
       throw const BackupFormatException(
         BackupErrorCode.invalidFormat,
@@ -374,6 +433,11 @@ class ExportService {
     }
     ExportImportRepository.validateBackup(data);
     _validatePortableEnvelope(data);
+    return PreparedBackup._(data, _backupMedia.prepareRestore(data));
+  }
+
+  Future<int> restorePrepared(PreparedBackup backup) async {
+    final data = backup._data;
 
     final previousPreferences = await _readPortablePreferences(
       stripAiModelCache: false,
@@ -384,7 +448,7 @@ class ExportService {
           ? (data['preferences'] as Map)['ai_providers_v1']
           : null,
     );
-    final restoreDirectory = await _backupMedia.materializeForRestore(data);
+    final restoreDirectory = await backup._materialize();
     var preferencesChanged = false;
     try {
       if (data['preferences'] is Map) {

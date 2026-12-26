@@ -21,20 +21,24 @@ class BackupFormatException extends FormatException {
   final List<Object> args;
 }
 
-/// Localized, user-facing text for any error raised while exporting or
-/// restoring a backup. Unknown errors fall back to their own description.
+/// Parser and database errors may include excerpts from private records.
+/// Even a path or non-numeric version field can contain arbitrary user text.
 String describeBackupError(AppLocalizations loc, Object error) {
-  if (error is! BackupFormatException) return error.toString();
+  if (error is! BackupFormatException) {
+    return error is FormatException
+        ? loc.settingsImportInvalid
+        : loc.commonSomethingWentWrong;
+  }
   return switch (error.code) {
-    BackupErrorCode.fileNotFound => loc.backupErrorFileNotFound(
-      '${error.args.first}',
-    ),
+    BackupErrorCode.fileNotFound => loc.backupErrorFileNotFound,
     BackupErrorCode.invalidFormat => loc.backupErrorInvalidFormat,
     BackupErrorCode.missingVersion => loc.backupErrorMissingVersion,
-    BackupErrorCode.incompatibleVersion => loc.backupErrorIncompatibleVersion(
-      '${error.args[0]}',
-      '${error.args[1]}',
-    ),
+    BackupErrorCode.incompatibleVersion when error.args.first is int =>
+      loc.backupErrorIncompatibleVersion(
+        '${error.args[0]}',
+        '${error.args[1]}',
+      ),
+    BackupErrorCode.incompatibleVersion => loc.settingsImportInvalid,
     BackupErrorCode.mediaTooLarge => loc.backupErrorMediaTooLarge,
     BackupErrorCode.mediaReferenceMissing =>
       loc.backupErrorMediaReferenceMissing,

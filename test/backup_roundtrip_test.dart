@@ -139,7 +139,18 @@ void main() {
     ], reason: 'no temporary file is left behind');
 
     await wipe();
-    final count = await service.restoreFromFile(path);
+    final backup = await service.prepareFromFile(path);
+    expect(backup.preview.exportedAt, isNotNull);
+    expect(backup.preview.workouts, 2);
+    expect(backup.preview.measurements, 2);
+    expect(backup.preview.photos, 3);
+    expect(mediaRoot.existsSync(), isFalse);
+    expect(await database.query('workouts'), isEmpty);
+    expect((await SharedPreferences.getInstance()).getInt('accent_color'), 7);
+
+    // The file can change while the user is reading the confirmation.
+    await File(path).writeAsString('{"version":2,"workouts":[]}');
+    final count = await service.restorePrepared(backup);
 
     expect(count, greaterThan(0));
     await expectRestoredMedia();
@@ -181,7 +192,7 @@ void main() {
       (data['preferences'] as Map)['accent_color'] = 999;
 
       await expectLater(
-        service.restoreFromBytes(
+        service.prepareFromBytes(
           Uint8List.fromList(utf8.encode(jsonEncode(data))),
         ),
         throwsA(
