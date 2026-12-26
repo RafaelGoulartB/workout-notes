@@ -80,22 +80,35 @@ void main() {
     await _pumpHome(tester, home: const MainShell());
     Future<void> switchTo(String label) async {
       await tester.runAsync(() async {
-        await tester.tap(find.text(label));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text(label),
+          ),
+        );
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 350));
       });
       await tester.pump(const Duration(seconds: 1));
     }
 
-    for (final label in ['Treino', 'Sono', 'Alimentação', 'Progresso']) {
-      expect(find.text(label), findsOneWidget);
+    for (final label in ['Início', 'Treino', 'Sono', 'Nutrição', 'Progresso']) {
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
     }
+    expect(find.byType(WorkoutHomeScreen, skipOffstage: false), findsNothing);
+    await switchTo('Treino');
     final home = find.byType(WorkoutHomeScreen);
     final original = tester.state(home);
     expect(find.byKey(const Key('workout-home-strength-hub')), findsOneWidget);
     expect(find.byKey(const Key('workout-home-run-hub')), findsOneWidget);
     expect(find.byType(NutritionHomeScreen, skipOffstage: false), findsNothing);
-    await switchTo('Alimentação');
+    await switchTo('Nutrição');
     expect(find.byType(NutritionHomeScreen), findsOneWidget);
     await switchTo('Treino');
     expect(tester.state(home), same(original));

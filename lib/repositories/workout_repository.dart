@@ -125,23 +125,33 @@ class WorkoutRepository extends BaseRepository {
   /// a future plan or another routine's weights. All new sets start unchecked.
   Future<String> createRoutinePreview(String dayId) async {
     final database = await db;
-    return database.transaction((txn) async {
-      final exercises = await _getRoutineExercises(txn, dayId);
-      final presets = await txn.rawQuery(
-        '''
+    return database.transaction((txn) => createRoutinePreviewIn(txn, dayId));
+  }
+
+  Future<String> createRoutinePreviewIn(
+    DatabaseExecutor txn,
+    String dayId, {
+    DateTime? date,
+  }) async {
+    final exercises = await _getRoutineExercises(txn, dayId);
+    if (date != null && exercises.isEmpty) {
+      throw StateError('Empty routine day');
+    }
+    final presets = await txn.rawQuery(
+      '''
         SELECT ps.* FROM predefined_sets ps
         JOIN routine_exercises re ON re.id = ps.routine_exercise_id
         WHERE re.routine_day_id = ? ORDER BY ps.order_index
       ''',
-        [dayId],
-      );
-      final sets = <String, List<Map<String, dynamic>>>{};
-      for (final row in presets) {
-        (sets[row['routine_exercise_id'] as String] ??= []).add(row);
-      }
-      if (exercises.any((ex) => !sets.containsKey(ex['id']))) {
-        final prior = await txn.rawQuery(
-          '''
+      [dayId],
+    );
+    final sets = <String, List<Map<String, dynamic>>>{};
+    for (final row in presets) {
+      (sets[row['routine_exercise_id'] as String] ??= []).add(row);
+    }
+    if (exercises.any((ex) => !sets.containsKey(ex['id']))) {
+      final prior = await txn.rawQuery(
+        '''
           SELECT re.id AS source_id, s.weight, s.reps, s.distance,
                  s.time_seconds, s.is_warmup
           FROM routine_exercises re
@@ -162,25 +172,25 @@ class WorkoutRepository extends BaseRepository {
                 AND other.exercise_id = re.exercise_id AND other.id != re.id)
           ORDER BY s.order_index
         ''',
-          [dateKey(DateTime.now()), dayId],
-        );
-        for (final row in prior) {
-          (sets[row['source_id'] as String] ??= []).add(row);
-        }
-      }
-      return createWorkoutIn(
-        txn,
-        routineDayId: dayId,
-        exercises: [
-          for (final ex in exercises)
-            {
-              'exercise_id': ex['exercise_id'],
-              'rest_time_seconds': ex['rest_time_seconds'],
-              'sets': sets[ex['id']],
-            },
-        ],
+        [dateKey(DateTime.now()), dayId],
       );
-    });
+      for (final row in prior) {
+        (sets[row['source_id'] as String] ??= []).add(row);
+      }
+    }
+    return createWorkoutIn(
+      txn,
+      date: date,
+      routineDayId: dayId,
+      exercises: [
+        for (final ex in exercises)
+          {
+            'exercise_id': ex['exercise_id'],
+            'rest_time_seconds': ex['rest_time_seconds'],
+            'sets': sets[ex['id']],
+          },
+      ],
+    );
   }
 
   /// Adds an exercise entry to an existing workout, pre-filled with the sets
