@@ -316,9 +316,9 @@ class _ReviewMealState extends State<_ReviewMeal> {
                     _name(item),
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  if (selected && portion?.calories != null)
+                  if (selected && portion?.values.calories != null)
                     Text(
-                      '${nutritionNumber(portion!.calories!.roundToDouble())} kcal',
+                      '${nutritionNumber(portion!.values.calories!.roundToDouble())} kcal',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                 ],
@@ -373,23 +373,23 @@ class _Totals extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${AppNumberFormat.decimalOrDash(total((i) => i.calories), 0)} kcal',
+          '${AppNumberFormat.decimalOrDash(total((i) => i.values.calories), 0)} kcal',
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
           ),
         ),
         const SizedBox(height: 4),
         NutritionMacroLine(
-          proteinG: total((i) => i.proteinG),
-          carbsG: total((i) => i.carbsG),
-          fatG: total((i) => i.fatG),
+          proteinG: total((i) => i.values.proteinG),
+          carbsG: total((i) => i.values.carbsG),
+          fatG: total((i) => i.values.fatG),
         ),
         if (items.any((item) => item.values.hasMissingFields))
           Text(
             loc.nutritionSavedMealTotalsPartial,
             style: theme.textTheme.bodySmall,
           ),
-        if (items.any((item) => item.isEstimated))
+        if (items.any((item) => item.snapshot.isEstimated))
           Text(loc.nutritionEstimated, style: theme.textTheme.bodySmall),
       ],
     );

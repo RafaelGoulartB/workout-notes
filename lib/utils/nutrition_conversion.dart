@@ -47,13 +47,6 @@ class NutritionConversion {
     final normalizedUnit = normalizeUnit(unit);
     final normalizedRef = normalizeUnit(referenceUnit);
 
-    if (normalizedUnit == 'g' && normalizedRef == 'g') {
-      return quantity / referenceAmount;
-    }
-    if (normalizedUnit == 'ml' && normalizedRef == 'ml') {
-      return quantity / referenceAmount;
-    }
-
     // Direct match of free units (e.g. "fatia" == "fatia", or a
     // per-serving/per-unit reference unit): no conversion needed.
     // Must run before the serving branch, which only applies when
@@ -73,7 +66,7 @@ class NutritionConversion {
           final grams = quantity * serving.gramsEquivalent!;
           return grams / referenceAmount;
         }
-        final inferred = _inferFromLabel(serving.label, 'g');
+        final inferred = inferEquivalenceFromLabel(serving.label, 'g');
         if (inferred != null) {
           final grams = quantity * inferred;
           return grams / referenceAmount;
@@ -85,7 +78,7 @@ class NutritionConversion {
           final ml = quantity * serving.mlEquivalent!;
           return ml / referenceAmount;
         }
-        final inferred = _inferFromLabel(serving.label, 'ml');
+        final inferred = inferEquivalenceFromLabel(serving.label, 'ml');
         if (inferred != null) {
           final ml = quantity * inferred;
           return ml / referenceAmount;
@@ -108,13 +101,6 @@ class NutritionConversion {
   ///
   /// Returns null when no confident match is found, in which case the
   /// caller surfaces the usual `*_equivalence_missing` error.
-  static double? _inferFromLabel(String label, String refUnit) {
-    return inferEquivalenceFromLabel(label, refUnit);
-  }
-
-  /// Public version of [_inferFromLabel] so the UI can preview the
-  /// inferred value on serving chips (e.g. "250 ml · ~250 ml") before
-  /// the user taps one.
   static double? inferEquivalenceFromLabel(String label, String refUnit) {
     final haystack = label.toLowerCase();
     final needle = refUnit.toLowerCase();

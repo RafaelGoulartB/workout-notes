@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import 'package:workout_notes/models/nutrition/calorie_analytics.dart';
@@ -452,20 +452,9 @@ class NutritionRepository extends BaseRepository {
       final variant = FoodVariant.fromMap(row);
       variantsByFood.putIfAbsent(variant.foodId, () => []).add(variant);
     }
-    final servingRows = await _selectIn(
-      db,
-      'food_servings',
-      'food_variant_id',
-      [for (final row in variantRows) row['id'] as String],
-      orderBy: 'label ASC',
-    );
-    final servingsByVariant = <String, List<FoodServing>>{};
-    for (final row in servingRows) {
-      final serving = FoodServing.fromMap(row);
-      servingsByVariant
-          .putIfAbsent(serving.foodVariantId, () => [])
-          .add(serving);
-    }
+    final servingsByVariant = await _loadServings(db, [
+      for (final row in variantRows) row['id'] as String,
+    ]);
     return {
       for (final food in foods)
         food.id: FoodWithDetails(
@@ -479,6 +468,27 @@ class NutritionRepository extends BaseRepository {
           },
         ),
     };
+  }
+
+  Future<Map<String, List<FoodServing>>> _loadServings(
+    DatabaseExecutor db,
+    List<String> variantIds,
+  ) async {
+    final servingRows = await _selectIn(
+      db,
+      'food_servings',
+      'food_variant_id',
+      variantIds,
+      orderBy: 'label ASC',
+    );
+    final servingsByVariant = <String, List<FoodServing>>{};
+    for (final row in servingRows) {
+      final serving = FoodServing.fromMap(row);
+      servingsByVariant
+          .putIfAbsent(serving.foodVariantId, () => [])
+          .add(serving);
+    }
+    return servingsByVariant;
   }
 
   /// Foods by id with their variants and servings: three queries whatever
@@ -509,10 +519,8 @@ class NutritionRepository extends BaseRepository {
     List<String> ids, {
     String? orderBy,
   }) async {
-    const chunkSize = 500;
     final rows = <Map<String, Object?>>[];
-    for (var i = 0; i < ids.length; i += chunkSize) {
-      final chunk = ids.sublist(i, math.min(i + chunkSize, ids.length));
+    for (final chunk in ids.slices(_batchSize)) {
       rows.addAll(
         await db.query(
           table,
@@ -545,6 +553,7 @@ class NutritionRepository extends BaseRepository {
 }
 
 const _uuid = Uuid();
+const _batchSize = 500;
 
 /// Brand token used for ranking/`WHERE` brand matches: the first
 /// word of the query. Single-word queries use the word itself, so
@@ -573,14 +582,5 @@ DateTime? _parseIsoDate(String? raw) {
 void _validateDate(String date) {
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
     throw const NutritionValidationException('invalid_date_format');
-  }
-}
-
-extension _FirstWhereOrNull<T> on Iterable<T> {
-  T? firstWhereOrNull(bool Function(T) test) {
-    for (final element in this) {
-      if (test(element)) return element;
-    }
-    return null;
   }
 }

@@ -187,10 +187,10 @@ void main() {
       final original = await log(1, oats, amount: 50);
       final resized = FrequentMeal.resize(original, 12.5);
       expect(resized.snapshot.quantity, 12.5);
-      expect(resized.calories, 47.5);
-      expect(resized.sodiumMg, 1.25);
-      expect(resized.vitaminCMg, 0.625);
-      expect(resized.carbsG, isNull);
+      expect(resized.values.calories, 47.5);
+      expect(resized.values.sodiumMg, 1.25);
+      expect(resized.values.vitaminCMg, 0.625);
+      expect(resized.values.carbsG, isNull);
       expect(resized.values.toMap(), resized.snapshot.consumed.toMap());
       expect(original.snapshot.quantity, 50);
       for (final invalid in [double.nan, double.infinity, -1.0, 0.0]) {
@@ -240,7 +240,7 @@ void main() {
       expect(portion.foodNameSnapshot, 'Oats');
       expect(portion.unit, 'serving');
       expect(portion.snapshot.gramsEquivalent, 25);
-      expect(portion.calories, 142.5);
+      expect(portion.values.calories, 142.5);
     },
   );
 

@@ -3,7 +3,6 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/saved_meal.dart';
-import 'package:workout_notes/models/nutrition/saved_meal_item_draft.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/saved_meal_editor_screen.dart';
 import 'package:workout_notes/utils/date_utils.dart';
@@ -66,20 +65,7 @@ class _SavedMealsScreenState extends State<SavedMealsScreen> with GuardedLoad {
           savedMealId: meal.meal.id,
           initialName: meal.meal.name,
           initialPortions: meal.meal.portions,
-          initialItems: [
-            for (final item in meal.items)
-              SavedMealItemDraft(
-                foodId: item.foodId,
-                foodVariantId: item.foodVariantId,
-                foodNameSnapshot: item.foodNameSnapshot,
-                brandSnapshot: item.brandSnapshot,
-                quantity: item.quantity,
-                unit: item.unit,
-                servingLabel: item.servingLabel,
-                servingGramsEquivalent: item.servingGramsEquivalent,
-                servingMlEquivalent: item.servingMlEquivalent,
-              ),
-          ],
+          initialItems: meal.items,
         ),
       ),
     );
