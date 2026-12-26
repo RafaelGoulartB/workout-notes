@@ -927,7 +927,7 @@ class RunRepository extends BaseRepository {
       'run_activities',
       where: where,
       whereArgs: args,
-      orderBy: 'started_at DESC',
+      orderBy: 'started_at DESC, id DESC',
       limit: limit,
       offset: offset,
     );
