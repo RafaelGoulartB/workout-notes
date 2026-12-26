@@ -25,7 +25,7 @@ const _alarmChannel = MethodChannel('workout_notes/traditional_alarms/methods');
 const _pathChannel = MethodChannel('plugins.flutter.io/path_provider');
 
 class _FakeFilePicker extends FilePickerPlatform {
-  final saved = <({String fileName, Uint8List bytes})>[];
+  final saved = <({String fileName, String mimeType, Uint8List bytes})>[];
   Error? error;
 
   @override
@@ -35,6 +35,8 @@ class _FakeFilePicker extends FilePickerPlatform {
     required String mimeType,
     String? dialogTitle,
     String? initialDirectory,
+    List<String>? allowedExtensions,
+    DarwinOptions darwinOptions = const DarwinOptions(),
     Function(FilePickerStatus)? onFileSaving,
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
@@ -42,7 +44,7 @@ class _FakeFilePicker extends FilePickerPlatform {
   }) async {
     final failure = error;
     if (failure != null) throw failure;
-    saved.add((fileName: fileName, bytes: bytes));
+    saved.add((fileName: fileName, mimeType: mimeType, bytes: bytes));
     return Uri.file('/tmp/$fileName');
   }
 }
@@ -322,6 +324,7 @@ void main() {
       await _settle(tester, 1);
     }
     expect(picker.saved.single.fileName, 'sleep_diagnostic.json');
+    expect(picker.saved.single.mimeType, 'application/json');
     expect(
       String.fromCharCodes(picker.saved.single.bytes),
       '{"schema":"sleep-aggregate-replay"}',

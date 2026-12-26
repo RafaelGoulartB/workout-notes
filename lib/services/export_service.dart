@@ -360,8 +360,7 @@ class ExportService {
     final uri = await FilePicker.saveFile(
       dialogTitle: dialogTitle,
       fileName: fileName,
-      type: FileType.custom,
-      allowedExtensions: ['json'],
+      mimeType: 'application/json',
       bytes: bytes,
     );
     if (uri == null) return null;

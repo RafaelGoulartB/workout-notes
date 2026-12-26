@@ -90,8 +90,7 @@ class _SleepSettingsScreenState extends State<SleepSettingsScreen>
       await FilePicker.saveFile(
         dialogTitle: loc.sleepDiagnosticExport,
         fileName: 'sleep_diagnostic.json',
-        type: FileType.custom,
-        allowedExtensions: ['json'],
+        mimeType: 'application/json',
         bytes: bytes,
       );
     } catch (_) {
