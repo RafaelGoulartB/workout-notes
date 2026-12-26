@@ -71,6 +71,9 @@ tool/                                                        Standalone scripts 
 
 Keep business logic out of large widgets when it can live in a controller, repository, service or pure helper, and follow the split the feature already uses (for example the active workout is `active_workout_screen.dart` + `active_workout_controller.dart` + `active_workout_routine_actions.dart`).
 
+### Repeating a finished workout
+The detail screen and planner use `WorkoutRepository.getExercisesWithSets` to fetch all sets in one additional query. Reuse those rows for stats. `repeatWorkout` checks selected set IDs in the same transaction as the new workout. Only completed sets are eligible. Leave notes, effort and completion behind. The full copy action and AI scheduling still preserve annotations.
+
 ### State management
 Deliberately lightweight — no Riverpod/Bloc. Per-screen `setState` for local state; **`ChangeNotifier` singletons** for cross-cutting services. Singletons follow the pattern `ClassName.instance` (static final) or a static field on `WorkoutNotesApp` (e.g. `WorkoutNotesApp.themeNotifier`, `.aiSettings`, `.sections`). Screens consume them via `ListenableBuilder`/`addListener`. Don't introduce a state-management library unless this pattern clearly fails.
 

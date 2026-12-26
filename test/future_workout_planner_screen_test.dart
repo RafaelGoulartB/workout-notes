@@ -138,8 +138,8 @@ void main() {
 
     expect(find.text('March 14'), findsOneWidget);
     expect(find.text('Wednesday, March 14, 2029'), findsOneWidget);
-    expect(find.text('2 Exercises'), findsOneWidget);
-    expect(find.text('3 Sets'), findsOneWidget);
+    expect(find.text('2 exercises'), findsOneWidget);
+    expect(find.text('3 sets'), findsOneWidget);
     expect(find.text('Bench Press'), findsOneWidget);
     expect(find.text('Barbell Row'), findsOneWidget);
     // The warm-up set is marked W and the others numbered by position.
@@ -157,8 +157,8 @@ void main() {
 
     expect(find.text('14 de março'), findsOneWidget);
     expect(find.text('Quarta-feira, 14 de março de 2029'), findsOneWidget);
-    expect(find.text('2 Exercícios'), findsOneWidget);
-    expect(find.text('3 Séries'), findsOneWidget);
+    expect(find.text('2 exercícios'), findsOneWidget);
+    expect(find.text('3 séries'), findsOneWidget);
   });
 
   testWidgets('an empty plan offers adding an exercise or a routine', (
@@ -169,7 +169,7 @@ void main() {
     );
     await open(tester, workoutId: 'empty');
 
-    expect(find.text('0 Exercises'), findsOneWidget);
+    expect(find.text('0 exercises'), findsOneWidget);
     expect(find.text('Start this workout'), findsNothing);
     expect(find.text('Add Exercise'), findsWidgets);
     expect(find.text('Import from Routine'), findsWidgets);
@@ -201,7 +201,7 @@ void main() {
     expect(sets.last['weight'], 80);
     expect(sets.last['reps'], 8);
     expect(sets.last['is_warmup'], 0);
-    expect(find.text('4 Sets'), findsOneWidget);
+    expect(find.text('4 sets'), findsOneWidget);
   });
 
   testWidgets('editing a set saves weight, RPE and the warm-up flag', (
@@ -260,13 +260,13 @@ void main() {
 
     expect(find.text('Set deleted'), findsOneWidget);
     expect(await query(tester, 'sets'), hasLength(before.length - 1));
-    expect(find.text('3 Sets'), findsNothing);
-    expect(find.text('2 Sets'), findsOneWidget);
+    expect(find.text('3 sets'), findsNothing);
+    expect(find.text('2 sets'), findsOneWidget);
 
     await pressSnackBarAction(tester);
     await settle(tester);
     expect(await query(tester, 'sets', orderBy: 'id'), before);
-    expect(find.text('3 Sets'), findsOneWidget);
+    expect(find.text('3 sets'), findsOneWidget);
   });
 
   testWidgets('removing an exercise asks first, then offers feedback', (
@@ -290,7 +290,7 @@ void main() {
     final entries = await query(tester, 'exercise_entries');
     expect(entries.map((e) => e['exercise_id']), ['row']);
     expect(find.text('Bench Press'), findsNothing);
-    expect(find.text('1 Exercises'), findsOneWidget);
+    expect(find.text('1 exercise'), findsOneWidget);
   });
 
   testWidgets('reordering exercises persists the new order', (tester) async {
@@ -404,7 +404,7 @@ void main() {
       );
       expect(find.text('✅ Exercises imported from routine!'), findsOneWidget);
       expect(find.text('Bench Press'), findsOneWidget);
-      expect(find.text('3 Sets'), findsOneWidget);
+      expect(find.text('3 sets'), findsOneWidget);
     });
 
     testWidgets('going back from the day list imports nothing', (tester) async {
@@ -496,7 +496,7 @@ void main() {
     await pressSnackBarAction(tester);
     await settle(tester);
     expect(find.text('March 21'), findsOneWidget);
-    expect(find.text('2 Exercises'), findsOneWidget);
+    expect(find.text('2 exercises'), findsOneWidget);
   });
 
   testWidgets('start workout opens the active workout screen', (tester) async {
