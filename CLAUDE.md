@@ -85,12 +85,8 @@ Home opens on `TodayScreen`. `AgendaService` caches a single Monday-to-Sunday sn
 
 `WeekPlannerScreen` rotates nonempty routine days over the selected dates in chronological order. `AgendaRepository.schedule` rechecks availability inside one transaction and uses the same presets and same-day history fallback as quick start. Moving an untouched workout preserves its ID, entries and sets and checks the original date, timer and completions at write time.
 
-### Routine previews and meal history
+### Routine previews
 Quick-starting a routine day uses `WorkoutRepository.createRoutinePreview`. Explicit sets and rest times take priority. Exercises without presets can reuse completed sets from the same routine day, except when the exercise occurs more than once in that template. New sets start unchecked. The active workout discards only untouched previews on exit. Mark the preview edited before mutating it, including before the timer starts. The suggested duration uses the median of the last five qualifying sessions once at least three are available, otherwise the template estimate.
-
-Both nutrition views use `NutritionRepository.getPreviousMeals` to find the most recent nonempty log per meal type strictly before the selected date. The repeat sheet previews item snapshots and appends only confirmed items to the original target date.
-
-The same cards show **Frequent meals** when `getFrequentMeals` (import `repositories/frequent_meals.dart`) finds combinations on at least two distinct dates in the previous 180 calendar days. Within each meal type, group by the set of at least two linked food variants, rank by days then recency and show up to five. Skip a whole combination if an ingredient lost its link. Saved recipes contribute their logged ingredients. Preview the latest recorded portions, scale all snapshot nutrients in the original units and append the confirmed selection atomically via `copyItemsToMeal` without changing the source or the recipe.
 
 ### Shared helpers
 Use these instead of re-implementing them:
