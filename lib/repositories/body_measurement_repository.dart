@@ -37,6 +37,35 @@ class BodyMeasurementRepository extends BaseRepository {
     });
   }
 
+  /// Edit the original row without replacing its identity, unit or photos.
+  Future<void> updateBodyMeasurement(
+    String id, {
+    required double value,
+    required double? secondaryValue,
+    required DateTime date,
+    required String? comment,
+    required String? timeOfDay,
+    required bool isFasted,
+    required String? side,
+  }) async {
+    final db = await this.db;
+    final count = await db.update(
+      'body_measurements',
+      {
+        'value': value,
+        'secondary_value': secondaryValue,
+        'date': dateKey(date),
+        'comment': comment,
+        'time_of_day': timeOfDay,
+        'is_fasted': isFasted ? 1 : 0,
+        'side': side,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (count != 1) throw StateError('Measurement no longer exists');
+  }
+
   Future<void> addBodyMeasurementsBatch(
     List<Map<String, dynamic>> measurements,
   ) async {

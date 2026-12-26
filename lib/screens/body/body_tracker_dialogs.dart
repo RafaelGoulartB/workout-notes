@@ -11,10 +11,15 @@ import 'package:workout_notes/widgets/body_tracker/body_tracker_selectors.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 // ═══════════════════════════════════════════════════════════════════════
-// ADD MEASUREMENT SHEET
+// SINGLE MEASUREMENT SHEET
 // ═══════════════════════════════════════════════════════════════════════
 
-/// Shows a bottom sheet for adding a single measurement.
+double? _parseValue(String? input) {
+  final value = double.tryParse(input?.trim().replaceAll(',', '.') ?? '');
+  return value != null && value.isFinite && value > 0 ? value : null;
+}
+
+/// Shows a single measurement form, prefilled when editing a history row.
 Future<void> showAddMeasurementSheet(
   BuildContext context, {
   required BodyMeasurementRepository repo,
@@ -22,21 +27,30 @@ Future<void> showAddMeasurementSheet(
   required String typeId,
   required VoidCallback onSaved,
   String? initialSide,
+  Map<String, dynamic>? measurement,
 }) async {
-  final valueCtl = TextEditingController();
-  final secondaryValueCtl = TextEditingController();
-  final commentCtl = TextEditingController();
-  var date = DateTime.now();
-  String? timeOfDay;
-  bool isFasted = false;
-  // A bilateral measurement always has a side: the one the screen is showing,
-  // otherwise left.
-  String? side = currentType.isBilateral
-      ? (initialSide == 'right' ? 'right' : 'left')
-      : null;
+  final editing = measurement != null;
+  final isBloodPressure = typeId == 'bloodPressure';
+  final unit = measurement?['unit'] as String? ?? currentType.unit;
+  var date = editing
+      ? DateTime.parse(measurement['date'] as String)
+      : DateTime.now();
+  var timeOfDay = measurement?['time_of_day'] as String?;
+  var isFasted = measurement?['is_fasted'] == 1;
+  var side = measurement?['side'] as String?;
+  if (!editing && currentType.isBilateral) {
+    side = initialSide == 'right' ? 'right' : 'left';
+  }
+  late double value;
+  var secondaryValue = (measurement?['secondary_value'] as num?)?.toDouble();
+  var comment = measurement?['comment'] as String?;
+  var saving = false;
+  var failed = false;
   final formKey = GlobalKey<FormState>();
 
-  await showModalBottomSheet(
+  final saved = await showModalBottomSheet<bool>(
+    enableDrag: !editing,
+    useSafeArea: true,
     context: context,
     isScrollControlled: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
@@ -46,12 +60,125 @@ Future<void> showAddMeasurementSheet(
     builder: (ctx) {
       final theme = Theme.of(ctx);
       final loc = AppLocalizations.of(ctx)!;
-      final unit = currentType.unit;
-      final isBloodPressure = typeId == 'bloodPressure';
+      final separator = NumberFormat.decimalPattern(
+        loc.localeName,
+      ).symbols.DECIMAL_SEP;
+
+      Widget numberField(
+        String column,
+        String? label,
+        void Function(double) onSaved,
+      ) {
+        // Keep the shortest round-trippable representation. Display precision
+        // on history cards is too low for a note-only edit.
+        final initial = measurement?[column]
+            ?.toString()
+            .replaceFirst(RegExp(r'\.0$'), '')
+            .replaceFirst('.', separator);
+        return TextFormField(
+          initialValue: initial,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          autofocus: !editing && column == 'value',
+          textInputAction: TextInputAction.next,
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            letterSpacing: -1,
+          ),
+          textAlign: TextAlign.center,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: isBloodPressure ? '0' : '0${separator}0',
+            suffixText: ' $unit',
+            suffixStyle: theme.textTheme.titleMedium?.copyWith(
+              color: theme.colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerHighest.withAlpha(80),
+            contentPadding: const EdgeInsets.symmetric(
+              vertical: 20,
+              horizontal: 16,
+            ),
+          ),
+          validator: (input) =>
+              _parseValue(input) == null ? loc.bodyTrackerInvalidValue : null,
+          onSaved: (input) => onSaved(_parseValue(input)!),
+        );
+      }
 
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
-          return Padding(
+          Future<void> save() async {
+            if (saving) return;
+            final form = formKey.currentState!;
+            final invalid = form.validateGranularly();
+            if (invalid.isNotEmpty) {
+              await Scrollable.ensureVisible(
+                invalid.first.context,
+                alignment: 0.2,
+              );
+              return;
+            }
+            form.save();
+            setSheetState(() {
+              saving = true;
+              failed = false;
+            });
+            try {
+              if (editing) {
+                await repo.updateBodyMeasurement(
+                  measurement['id'] as String,
+                  value: value,
+                  secondaryValue: secondaryValue,
+                  date: date,
+                  comment: comment,
+                  timeOfDay: timeOfDay,
+                  isFasted: isFasted,
+                  side: side,
+                );
+              } else {
+                await repo.addBodyMeasurement(
+                  typeId,
+                  value,
+                  unit,
+                  secondaryValue: secondaryValue,
+                  date: date,
+                  comment: comment,
+                  timeOfDay: timeOfDay,
+                  isFasted: isFasted,
+                  side: side,
+                );
+              }
+            } catch (error) {
+              debugPrint('Saving body measurement failed: $error');
+              if (ctx.mounted) {
+                setSheetState(() {
+                  saving = false;
+                  failed = true;
+                });
+              }
+              return;
+            }
+            if (ctx.mounted && ModalRoute.of(ctx)!.isCurrent) {
+              Navigator.pop(ctx, true);
+            }
+          }
+
+          final timeSelector = TimeOfDaySelector(
+            value: timeOfDay,
+            onChanged: (v) => setSheetState(() => timeOfDay = v),
+          );
+          final fasting = FilterChip(
+            avatar: isFasted
+                ? null
+                : const Icon(Icons.nightlight_round, size: 16),
+            label: Text(loc.bodyTrackerFasting),
+            selected: isFasted,
+            onSelected: (v) => setSheetState(() => isFasted = v),
+          );
+
+          final content = Padding(
             padding: EdgeInsets.fromLTRB(
               24,
               20,
@@ -60,24 +187,27 @@ Future<void> showAddMeasurementSheet(
             ),
             child: Form(
               key: formKey,
+              canPop: !saving,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.onSurfaceVariant.withAlpha(
-                            60,
+                    if (!editing) ...[
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.onSurfaceVariant.withAlpha(
+                              60,
+                            ),
+                            borderRadius: BorderRadius.circular(2),
                           ),
-                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
+                    ],
                     Row(
                       children: [
                         Container(
@@ -95,7 +225,13 @@ Future<void> showAddMeasurementSheet(
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            loc.bodyTrackerAddTitle(typeName(typeId, ctx)),
+                            editing
+                                ? loc.bodyTrackerEditTitle(
+                                    typeName(typeId, ctx),
+                                  )
+                                : loc.bodyTrackerAddTitle(
+                                    typeName(typeId, ctx),
+                                  ),
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -104,195 +240,107 @@ Future<void> showAddMeasurementSheet(
                       ],
                     ),
                     const SizedBox(height: 20),
-                    TextFormField(
-                      controller: valueCtl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      autofocus: true,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: -1,
-                      ),
-                      textAlign: TextAlign.center,
-                      decoration: InputDecoration(
-                        labelText: isBloodPressure
-                            ? loc.bodyTrackerSystolic
-                            : null,
-                        hintText: '0.0',
-                        suffixText: ' $unit',
-                        suffixStyle: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerHighest
-                            .withAlpha(80),
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 20,
-                          horizontal: 16,
-                        ),
-                      ),
-                      validator: (v) {
-                        final val = double.tryParse(
-                          v?.replaceAll(',', '.') ?? '',
-                        );
-                        if (val == null || val <= 0) {
-                          return loc.bodyTrackerInvalidValue;
-                        }
-                        return null;
-                      },
+                    numberField(
+                      'value',
+                      isBloodPressure ? loc.bodyTrackerSystolic : null,
+                      (v) => value = v,
                     ),
                     if (isBloodPressure) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: secondaryValueCtl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -1,
-                        ),
-                        textAlign: TextAlign.center,
-                        decoration: InputDecoration(
-                          labelText: loc.bodyTrackerDiastolic,
-                          hintText: '0',
-                          suffixText: ' $unit',
-                          suffixStyle: theme.textTheme.titleMedium?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          filled: true,
-                          fillColor: theme.colorScheme.surfaceContainerHighest
-                              .withAlpha(80),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 20,
-                            horizontal: 16,
-                          ),
-                        ),
-                        validator: (v) {
-                          final val = double.tryParse(
-                            v?.replaceAll(',', '.') ?? '',
-                          );
-                          if (val == null || val <= 0) {
-                            return loc.bodyTrackerInvalidValue;
-                          }
-                          return null;
-                        },
+                      numberField(
+                        'secondary_value',
+                        loc.bodyTrackerDiastolic,
+                        (v) => secondaryValue = v,
                       ),
                     ],
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () async {
-                              final picked = await showDatePicker(
-                                context: ctx,
-                                initialDate: date,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime.now(),
-                              );
-                              if (picked != null) {
-                                setSheetState(() => date = picked);
-                              }
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant
-                                      .withAlpha(100),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.calendar_today,
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    DateFormat.yMMMd(
-                                      Intl.defaultLocale,
-                                    ).format(date),
-                                    style: theme.textTheme.bodyMedium,
-                                  ),
-                                ],
-                              ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: date,
+                          firstDate: date.year < 2020 ? date : DateTime(2020),
+                          lastDate: date.isAfter(DateTime.now())
+                              ? date
+                              : DateTime.now(),
+                        );
+                        if (picked != null && ctx.mounted) {
+                          setSheetState(() => date = picked);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant.withAlpha(
+                              100,
                             ),
                           ),
                         ),
-                      ],
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today,
+                              size: 18,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                DateFormat.yMMMd(loc.localeName).format(date),
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                            ),
+                            Icon(
+                              Icons.expand_more,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TimeOfDaySelector(
-                            value: timeOfDay,
-                            onChanged: (v) =>
-                                setSheetState(() => timeOfDay = v),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilterChip(
-                            avatar: Icon(
-                              Icons.nightlight_round,
-                              size: 16,
-                              color: isFasted
-                                  ? Colors.deepPurple
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            label: Text(loc.bodyTrackerFasting),
-                            selected: isFasted,
-                            onSelected: (v) =>
-                                setSheetState(() => isFasted = v),
-                            selectedColor: Colors.deepPurple.withAlpha(30),
-                            checkmarkColor: Colors.deepPurple,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth <
+                            MediaQuery.textScalerOf(context).scale(290)) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              timeSelector,
+                              const SizedBox(height: 8),
+                              fasting,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: timeSelector),
+                            const SizedBox(width: 12),
+                            fasting,
+                          ],
+                        );
+                      },
                     ),
-
-                    // Side selector for bilateral types
                     if (currentType.isBilateral) ...[
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SideSelector(
-                              value: side,
-                              onChanged: (v) => setSheetState(() => side = v),
-                            ),
-                          ),
-                        ],
+                      SideSelector(
+                        value: side,
+                        onChanged: (v) => setSheetState(() => side = v),
                       ),
                     ],
-
                     const SizedBox(height: 12),
                     TextFormField(
-                      controller: commentCtl,
+                      initialValue: comment,
+                      onSaved: (text) => comment = text == '' ? null : text,
                       maxLines: 2,
                       decoration: InputDecoration(
-                        hintText: loc.bodyTrackerComment,
+                        labelText: loc.bodyTrackerComment,
                         prefixIcon: Icon(
                           Icons.notes,
                           size: 18,
@@ -308,79 +356,55 @@ Future<void> showAddMeasurementSheet(
                       ),
                     ),
                     const SizedBox(height: 20),
+                    if (failed) ...[
+                      Text(
+                        loc.commonSomethingWentWrong,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     SizedBox(
                       width: double.infinity,
-                      height: 52,
                       child: FilledButton.icon(
-                        onPressed: () async {
-                          if (!formKey.currentState!.validate()) {
-                            return;
-                          }
-                          final value = double.tryParse(
-                            valueCtl.text.replaceAll(',', '.'),
-                          );
-                          if (value == null || value <= 0) return;
-                          final secondaryValue = isBloodPressure
-                              ? double.tryParse(
-                                  secondaryValueCtl.text.replaceAll(',', '.'),
-                                )
-                              : null;
-                          if (isBloodPressure &&
-                              (secondaryValue == null || secondaryValue <= 0)) {
-                            return;
-                          }
-                          await repo.addBodyMeasurement(
-                            typeId,
-                            value,
-                            currentType.unit,
-                            secondaryValue: secondaryValue,
-                            date: date,
-                            comment: commentCtl.text.isNotEmpty
-                                ? commentCtl.text
-                                : null,
-                            timeOfDay: timeOfDay,
-                            isFasted: isFasted,
-                            side: side,
-                          );
-                          if (ctx.mounted) {
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(loc.bodyTrackerSaved),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                        onPressed: saving ? null : save,
+                        icon: saving
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                 ),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-                          }
-                          onSaved();
-                        },
-                        icon: const Icon(Icons.check),
-                        label: Text(
-                          loc.bodyTrackerSave,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                              )
+                            : const Icon(Icons.check),
+                        label: Text(loc.bodyTrackerSave),
                         style: FilledButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
+                          minimumSize: const Size(0, 52),
                         ),
                       ),
                     ),
+                    if (editing)
+                      Center(
+                        child: TextButton(
+                          onPressed: saving ? null : () => Navigator.pop(ctx),
+                          child: Text(loc.commonCancel),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
           );
+          return SafeArea(
+            top: false,
+            child: IgnorePointer(ignoring: saving, child: content),
+          );
         },
       );
     },
   );
+  if (saved == true && context.mounted) {
+    showAppSnack(context, AppLocalizations.of(context)!.bodyTrackerSaved);
+    onSaved();
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -910,25 +934,28 @@ Future<void> showMeasurementDetailSheet(
   required String typeId,
   required double? delta,
   required BodyMeasurementRepository repo,
-  required VoidCallback onDeleted,
+  required VoidCallback onChanged,
 }) async {
   final theme = Theme.of(context);
   final loc = AppLocalizations.of(context)!;
 
   final date = measurement['date'] as String? ?? '';
+  final unit = measurement['unit'] as String? ?? type.unit;
   final comment = measurement['comment'] as String?;
   final timeOfDay = measurement['time_of_day'] as String?;
   final isFasted = (measurement['is_fasted'] as int?) == 1;
   final side = measurement['side'] as String?;
 
-  await showModalBottomSheet(
+  final edit = await showModalBottomSheet<bool>(
+    isScrollControlled: true,
+    useSafeArea: true,
     context: context,
     backgroundColor: theme.colorScheme.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (ctx) {
-      return Padding(
+      final details = SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -981,17 +1008,19 @@ Future<void> showMeasurementDetailSheet(
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  type.id == 'bloodPressure'
-                      ? formatMeasurementValue(measurement, type)
-                      : AppNumberFormat.decimal(
-                          (measurement['value'] as num).toDouble(),
-                          1,
-                        ),
-                  style: theme.textTheme.displaySmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: -1,
-                    color: theme.colorScheme.onSurface,
+                Flexible(
+                  child: Text(
+                    type.id == 'bloodPressure'
+                        ? formatMeasurementValue(measurement, type)
+                        : AppNumberFormat.decimal(
+                            (measurement['value'] as num).toDouble(),
+                            1,
+                          ),
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: -1,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
                 if (type.id != 'bloodPressure') ...[
@@ -999,7 +1028,7 @@ Future<void> showMeasurementDetailSheet(
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
-                      type.unit,
+                      unit,
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -1021,7 +1050,7 @@ Future<void> showMeasurementDetailSheet(
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    '${delta > 0 ? '+' : ''}${AppNumberFormat.decimal(delta, 1)} ${type.unit}',
+                    '${delta > 0 ? '+' : ''}${AppNumberFormat.decimal(delta, 1)} $unit',
                     style: TextStyle(
                       fontSize: 13,
                       color: theme.colorScheme.onSurfaceVariant,
@@ -1068,40 +1097,61 @@ Future<void> showMeasurementDetailSheet(
               ),
             ],
             const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final confirm = await showConfirmDialog(
-                      context,
-                      title: loc.bodyTrackerDeleteConfirm,
-                      confirmLabel: loc.commonDelete,
-                      destructive: true,
-                    );
-                    if (confirm == true) {
-                      await repo.deleteBodyMeasurement(
-                        measurement['id'] as String,
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final confirm = await showConfirmDialog(
+                        context,
+                        title: loc.bodyTrackerDeleteConfirm,
+                        confirmLabel: loc.commonDelete,
+                        destructive: true,
                       );
-                      onDeleted();
-                    }
-                  },
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: Text(loc.commonDelete),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red,
-                    side: const BorderSide(color: Colors.red),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      if (confirm == true) {
+                        await repo.deleteBodyMeasurement(
+                          measurement['id'] as String,
+                        );
+                        if (context.mounted) onChanged();
+                      }
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: Text(loc.commonDelete),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.red),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: Text(loc.commonEdit),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       );
+      return SafeArea(top: false, child: details);
     },
   );
+  if (edit == true && context.mounted) {
+    await showAddMeasurementSheet(
+      context,
+      repo: repo,
+      currentType: type,
+      typeId: typeId,
+      measurement: measurement,
+      onSaved: onChanged,
+    );
+  }
 }

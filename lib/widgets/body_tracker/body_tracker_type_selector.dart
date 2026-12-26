@@ -105,7 +105,7 @@ class BodyTypeSelector extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      type.unit,
+                      latest?['unit'] as String? ?? type.unit,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
