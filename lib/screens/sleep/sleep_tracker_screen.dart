@@ -28,7 +28,13 @@ import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 class SleepTrackerScreen extends StatefulWidget {
-  const SleepTrackerScreen({super.key, this.refreshToken = 0});
+  const SleepTrackerScreen({
+    super.key,
+    this.refreshToken = 0,
+    this.initialNight,
+  });
+
+  final SleepEntry? initialNight;
 
   final int refreshToken;
 
@@ -80,7 +86,12 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   @override
   void initState() {
     super.initState();
-    _weekEnd = dayOf(DateTime.now());
+    _weekEnd = widget.initialNight?.date ?? dayOf(DateTime.now());
+    if (widget.initialNight case final night?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showDetails(night);
+      });
+    }
     _monitorService.addListener(_onMonitorChanged);
     _lastRecoveryCount = _monitorService.recoveredCount;
     _lastAnalysisRevision = _monitorService.analysisRevision;

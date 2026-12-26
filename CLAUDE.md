@@ -78,6 +78,10 @@ Navigation uses plain `Navigator` + `MaterialPageRoute`. `lib/screens/main_shell
 
 The shell updates the visible dashboard's `refreshToken` on tab selection and local date changes, including a date change detected on resume. Each dashboard reloads in `didUpdateWidget` without replacing its state. Nutrition and sleep follow the new day only when showing the previous current day or week. Use `AppDashboardDate` for a localized date that fits around toolbar actions.
 
+Home opens on `TodayScreen`. `AgendaService` caches a single Monday-to-Sunday snapshot while browsing and resolves the nutrition goal for each date. Refresh on return from edits, resume, or tab changes. Only today can start a live session from Home. Treat scheduled sessions separately from completed activity and never count an empty meal as a log.
+
+`WeekPlannerScreen` rotates nonempty routine days over the selected dates in chronological order. `AgendaRepository.schedule` rechecks availability inside one transaction and uses the same presets and same-day history fallback as quick start. Moving an untouched workout preserves its ID, entries and sets and checks the original date, timer and completions at write time.
+
 ### Routine previews and meal history
 Quick-starting a routine day uses `WorkoutRepository.createRoutinePreview`. Explicit sets and rest times take priority. Exercises without presets can reuse completed sets from the same routine day, except when the exercise occurs more than once in that template. New sets start unchecked. The active workout discards only untouched previews on exit. Mark the preview edited before mutating it, including before the timer starts. The suggested duration uses the median of the last five qualifying sessions once at least three are available, otherwise the template estimate.
 
