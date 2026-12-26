@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/models/exercise_performance.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/duration_format.dart';
 import 'package:workout_notes/utils/workout_card_helpers.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
+import 'package:workout_notes/widgets/workout/exercise_history.dart';
 
 /// Card widget for an exercise during an active workout.
 /// Displays set rows, rest timer, and controls.
@@ -18,6 +20,9 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 /// header as a visual affordance.
 class ExerciseCard extends StatelessWidget {
   final ExerciseWithSets exercise;
+  final List<ExercisePerformance> history;
+  final int occurrence;
+  final ValueChanged<List<SetValueChange>>? onReuse;
   final bool collapsed;
   final VoidCallback? onToggleCollapsed;
   final VoidCallback onAddSet;
@@ -32,6 +37,9 @@ class ExerciseCard extends StatelessWidget {
   const ExerciseCard({
     super.key,
     required this.exercise,
+    this.history = const [],
+    this.occurrence = 0,
+    this.onReuse,
     this.collapsed = false,
     this.onToggleCollapsed,
     required this.onAddSet,
@@ -64,6 +72,16 @@ class ExerciseCard extends StatelessWidget {
     final count = exercise.sets.length;
     final finished = count > 0 && completed == count;
 
+    final sessions = history
+        .where(
+          (session) =>
+              session.entries
+                  .elementAtOrNull(occurrence)
+                  ?.any((row) => row['is_complete'] == 1) ??
+              false,
+        )
+        .toList();
+    final previous = sessions.firstOrNull?.references(exercise, occurrence);
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       elevation: 0,
@@ -192,8 +210,36 @@ class ExerciseCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 _buildVolumeComparison(context),
               ],
-              const SizedBox(height: 10),
-              _buildHeaderRow(context, theme),
+              if (previous != null) ...[
+                ExerciseHistoryButton(
+                  exercise: exercise,
+                  history: sessions,
+                  occurrence: occurrence,
+                  onReuse: onReuse,
+                ),
+                if (count > 0)
+                  Row(
+                    children: [
+                      const SizedBox(width: 82),
+                      Expanded(
+                        child: Text(
+                          loc.activeWorkoutCurrent,
+                          style: theme.textTheme.labelMedium,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          loc.activeWorkoutPrevious,
+                          style: theme.textTheme.labelMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 50),
+                    ],
+                  ),
+              ] else ...[
+                const SizedBox(height: 10),
+                _buildHeaderRow(context, theme),
+              ],
               const Divider(height: 4),
               ...List.generate(exercise.sets.length, (i) {
                 final set = exercise.sets[i];
@@ -268,6 +314,7 @@ class ExerciseCard extends StatelessWidget {
                                     ),
                                     child: Icon(
                                       Icons.local_fire_department,
+                                      semanticLabel: loc.activeWorkoutWarmup,
                                       size: 14,
                                       color: theme.colorScheme.tertiary,
                                     ),
@@ -281,7 +328,11 @@ class ExerciseCard extends StatelessWidget {
                                   ),
                                 ),
                         ),
-                        ..._buildSetColumns(context, exercise, set, theme),
+                        if (previous != null)
+                          ..._comparisonColumns(context, set, previous[i], i)
+                        else
+                          ..._buildSetColumns(context, exercise, set, theme),
+                        _deleteButton(context, set),
                       ],
                     ),
                   ),
@@ -294,6 +345,91 @@ class ExerciseCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _deleteButton(BuildContext context, Map<String, dynamic> set) =>
+      IconButton(
+        tooltip: AppLocalizations.of(context)!.workoutDeleteSetTooltip,
+        onPressed: () => onDeleteSet(set['id'] as String),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+        icon: Icon(
+          Icons.close,
+          size: 18,
+          color: theme.colorScheme.error.withAlpha(180),
+        ),
+      );
+
+  List<Widget> _comparisonColumns(
+    BuildContext context,
+    Map<String, dynamic> set,
+    SetReference reference,
+    int index,
+  ) {
+    final loc = AppLocalizations.of(context)!;
+    final change = reference.change;
+    final canCopy = change != null && onReuse != null;
+    final rpe = set['rpe'] as num?;
+    final color = canCopy
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    final label = performanceLabel(loc, exercise.exerciseType, reference.row);
+    return [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              performanceLabel(loc, exercise.exerciseType, set),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: AppUi.tabular,
+              ),
+            ),
+            if (rpe != null)
+              Text(
+                '${loc.workoutDetailRpe} ${AppNumberFormat.decimal(rpe, 1)}',
+                style: theme.textTheme.bodySmall,
+              ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: canCopy
+            ? Tooltip(
+                message: loc.activeWorkoutUseSet(index + 1),
+                child: InkWell(
+                  onTap: () => onReuse!([change]),
+                  borderRadius: BorderRadius.circular(8),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: color,
+                              fontFeatures: AppUi.tabular,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.content_copy, size: 14, color: color),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: color,
+                  fontFeatures: AppUi.tabular,
+                ),
+              ),
+      ),
+    ];
   }
 
   bool get _shouldShowVolumeComparison =>
@@ -482,17 +618,6 @@ class ExerciseCard extends StatelessWidget {
             style: theme.textTheme.bodyMedium,
           ),
         ),
-      IconButton(
-        tooltip: AppLocalizations.of(context)!.workoutDeleteSetTooltip,
-        onPressed: () => onDeleteSet(set['id'] as String),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-        icon: Icon(
-          Icons.close,
-          size: 18,
-          color: theme.colorScheme.error.withAlpha(180),
-        ),
-      ),
     ];
   }
 }
