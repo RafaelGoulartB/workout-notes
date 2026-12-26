@@ -12,7 +12,8 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   String? _workoutId;
 
   /// The exercises came from a routine day (opened or picked here) and the
-  /// user has not started yet: closing then discards the untouched draft.
+  /// user has neither started nor edited it. Set this false before the
+  /// first write so navigating back cannot discard an edit in flight.
   bool _routinePreview = false;
 
   /// True when this screen inserted the workout row itself (a new workout,
@@ -41,6 +42,8 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   Map<String, ExerciseVolumeComparison> _exerciseVolumeComparisons = {};
   List<CategoryVolumeComparison> _categoryVolumeComparisons = [];
 
+  Map<String, List<ExercisePerformance>> _history = {};
+
   /// Completed volume of each exercise's previous session (one grouped
   /// query per full load). It does not change while this workout is edited,
   /// so set edits recompute the comparisons from memory.
@@ -58,6 +61,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     if (_workoutId == null) return;
     if (oldIndex == newIndex) return;
 
+    _routinePreview = false;
     final reordered = List<ExerciseWithSets>.from(_exercises);
     final moved = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, moved);
@@ -248,34 +252,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
 
   Future<void> _createFromRoutine() async {
     if (widget.routineDayId == null) return;
-    final routineExercises = await _routineRepo.getRoutineExercises(
-      widget.routineDayId!,
-    );
-    final exercises = <Map<String, dynamic>>[];
-
-    for (final re in routineExercises) {
-      final sets = await _routineRepo.getPredefinedSets(re['id'] as String);
-      exercises.add({
-        'exercise_id': re['exercise_id'],
-        'notes': null,
-        'sets': sets
-            .map(
-              (s) => {
-                'weight': s['weight'],
-                'reps': s['reps'],
-                'distance': s['distance'],
-                'time_seconds': s['time_seconds'],
-                'is_warmup': s['is_warmup'],
-              },
-            )
-            .toList(),
-      });
-    }
-    final id = await _workoutRepo.createWorkout(
-      routineId: widget.routineId,
-      routineDayId: widget.routineDayId,
-      exercises: exercises,
-    );
+    final id = await _workoutRepo.createRoutinePreview(widget.routineDayId!);
     _workoutId = id;
     _createdHere = true;
     _routinePreview = true;
@@ -290,7 +267,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     if (workoutId == null) return;
     final entries = await _workoutRepo.getWorkoutExercises(workoutId);
     final setsByEntry = await _workoutRepo.getWorkoutSetsByEntry(workoutId);
-    final lastVolumes = await _workoutRepo.getLastCompletedVolumes(workoutId);
+    final history = await _workoutRepo.recentPerformances(workoutId);
     final loadedExercises = <ExerciseWithSets>[];
     final cardioIds = <String>{};
     for (final entry in entries) {
@@ -318,7 +295,10 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     }
     _exercises = loadedExercises;
     _cardioExerciseIds = cardioIds;
-    _lastVolumes = lastVolumes;
+    _history = history;
+    _lastVolumes = {
+      for (final e in history.entries) e.key: e.value.first.volume,
+    };
     _refreshComparisons();
   }
 
@@ -442,6 +422,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     final workoutId = _workoutId;
     if (workoutId == null) return;
     // Inserts the entry and fills its sets from the exercise's last workout.
+    _routinePreview = false;
     await _workoutRepo.addExerciseToWorkout(
       workoutId,
       exerciseId,
@@ -466,6 +447,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
       lastWarmup = (last['is_warmup'] as int?) == 1;
     }
 
+    _routinePreview = false;
     final setId = await _workoutRepo.addSet(
       exerciseEntryId: exercise.entryId,
       weight: lastWeight,
@@ -484,6 +466,50 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     });
   }
 
+  Future<void> _reuse(List<SetValueChange> changes, {bool undo = false}) async {
+    if (!mounted || _timerEnd != null || changes.isEmpty) return;
+    final loc = AppLocalizations.of(context)!;
+    _routinePreview = false;
+    try {
+      final applied = await _workoutRepo.applySetValues(changes);
+      if (!mounted) return;
+      if (applied.isEmpty) {
+        showAppSnack(context, loc.activeWorkoutNoChanges);
+        return;
+      }
+      setState(() {
+        for (final change in applied) {
+          final exercise = _exerciseByEntry(change.entryId);
+          if (exercise == null) continue;
+          final i = exercise.sets.indexWhere((s) => s['id'] == change.setId);
+          if (i < 0) continue;
+          final row = exercise.sets[i];
+          if (row['is_complete'] == 1 ||
+              change.before.entries.any((e) => row[e.key] != e.value)) {
+            continue;
+          }
+          exercise.sets[i] = {...row, ...change.after};
+        }
+        _refreshComparisons();
+      });
+      if (!undo) {
+        showAppSnack(
+          context,
+          loc.activeWorkoutCopied(applied.length),
+          action: SnackBarAction(
+            label: loc.commonUndo,
+            onPressed: () => unawaited(
+              _reuse([for (final patch in applied) patch.reversed], undo: true),
+            ),
+          ),
+        );
+      }
+    } catch (error, stack) {
+      debugPrint('Could not apply previous values: $error\n$stack');
+      if (mounted) showAppSnack(context, loc.commonSomethingWentWrong);
+    }
+  }
+
   Future<void> _toggleSet(String setId) async {
     ExerciseWithSets? parentExercise;
     Map<String, dynamic>? theSet;
@@ -500,15 +526,18 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     if (parentExercise == null || theSet == null) return;
 
     final wasComplete = (theSet['is_complete'] as int?) == 1;
+    _routinePreview = false;
     await _workoutRepo.toggleSetComplete(setId);
     if (!mounted) return;
     // Completion does not change any volume comparison (it counts every
     // working set), so only the set itself is updated.
-    final toggled = parentExercise;
-    setState(
-      () =>
-          _upsertSet(toggled, {...theSet!, 'is_complete': wasComplete ? 0 : 1}),
-    );
+    final sets = _exerciseByEntry(parentExercise.entryId)?.sets;
+    if (sets == null) return;
+    final index = sets.indexWhere((s) => s['id'] == setId);
+    if (index < 0) return;
+    setState(() {
+      sets[index] = {...sets[index], 'is_complete': wasComplete ? 0 : 1};
+    });
 
     if (!wasComplete) {
       // Check if all sets are now complete (this was the last one)
@@ -776,6 +805,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     );
 
     if (result == true && _workoutId != null) {
+      _routinePreview = false;
       await _workoutRepo.updateSet(
         setId,
         weight: weight,
@@ -810,6 +840,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
     );
 
     if (confirm == true && _workoutId != null) {
+      _routinePreview = false;
       await _workoutRepo.deleteExerciseEntry(exercise.entryId);
       if (mounted) {
         setState(() {
@@ -836,6 +867,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
   }
 
   Future<void> _deleteSet(String setId) async {
+    _routinePreview = false;
     final deleted = await _workoutRepo.deleteSet(setId);
     if (!mounted) return;
     setState(() {

@@ -33,6 +33,7 @@ class WorkoutWeekHero extends StatelessWidget {
   final int streakWeeks;
   final List<WorkoutDayMark> days;
   final DateTime today;
+  final ValueChanged<DateTime> onOpenDay;
   final VoidCallback onOpenStrength;
   final VoidCallback onOpenRun;
 
@@ -46,6 +47,7 @@ class WorkoutWeekHero extends StatelessWidget {
     required this.streakWeeks,
     required this.days,
     required this.today,
+    required this.onOpenDay,
     required this.onOpenStrength,
     required this.onOpenRun,
   });
@@ -104,6 +106,7 @@ class WorkoutWeekHero extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           _WeekDots(
+            onOpenDay: onOpenDay,
             days: days,
             today: today,
             strengthColor: strengthColor,
@@ -282,7 +285,10 @@ class _WeekDots extends StatelessWidget {
   final Color strengthColor;
   final Color runColor;
 
+  final ValueChanged<DateTime> onOpenDay;
+
   const _WeekDots({
+    required this.onOpenDay,
     required this.days,
     required this.today,
     required this.strengthColor,
@@ -307,35 +313,66 @@ class _WeekDots extends StatelessWidget {
                     .replaceAll('.', '')
                     .substring(0, 1)
                     .toUpperCase();
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isToday
-                        ? colors.primary.withAlpha(28)
-                        : Colors.transparent,
+                final loc = AppLocalizations.of(context)!;
+                final description = [
+                  DateFormat.yMMMMEEEEd(locale).format(day.date),
+                  if (isToday) loc.commonToday,
+                  if (day.strengthDone || day.strengthPlanned)
+                    '${loc.workoutHomeHubStrengthTitle}, ${day.strengthDone ? loc.workoutHomeLegendDone : loc.workoutHomeLegendPlanned}',
+                  if (day.runDone || day.runPlanned)
+                    '${loc.workoutHomeHubRunTitle}, ${day.runDone ? loc.workoutHomeLegendDone : loc.workoutHomeLegendPlanned}',
+                ].join(', ');
+                void open() => onOpenDay(day.date);
+                return Semantics(
+                  label: description,
+                  button: true,
+                  excludeSemantics: true,
+                  onTap: open,
+                  child: InkWell(
+                    key: ValueKey('workout-day-${day.date.weekday}'),
+                    onTap: open,
                     borderRadius: BorderRadius.circular(AppUi.tileRadius),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        label,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: isToday
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          color: isToday
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                        ),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isToday
+                            ? colors.primary.withAlpha(28)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(AppUi.tileRadius),
                       ),
-                      const SizedBox(height: 6),
-                      _DayMarks(
-                        day: day,
-                        strengthColor: strengthColor,
-                        runColor: runColor,
+                      child: Column(
+                        children: [
+                          Text(
+                            label,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: isToday
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: isToday
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            '${day.date.day}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isToday
+                                  ? colors.primary
+                                  : colors.onSurface,
+                              fontFeatures: AppUi.tabular,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          _DayMarks(
+                            day: day,
+                            strengthColor: strengthColor,
+                            runColor: runColor,
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 );
               },
@@ -610,7 +647,7 @@ class _TodayRow extends StatelessWidget {
                 children: [
                   Text(
                     item.title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
@@ -618,7 +655,7 @@ class _TodayRow extends StatelessWidget {
                   ),
                   Text(
                     item.subtitle,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
@@ -673,27 +710,37 @@ class WorkoutAreaTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final compact =
+        MediaQuery.sizeOf(context).width / 2 <
+        104 + MediaQuery.textScalerOf(context).scale(14) * 6.2;
+    final badge = AppIconBadge(icon, color: color, size: 40, iconSize: 20);
+    final label = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+    );
     return AppSectionCard(
       key: tileKey,
       onTap: onTap,
       color: Color.alphaBlend(color.withAlpha(14), colors.surfaceContainerLow),
       padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          AppIconBadge(icon, color: color, size: 40, iconSize: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+      child: compact
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                badge,
+                const SizedBox(height: 6),
+                FittedBox(fit: BoxFit.scaleDown, child: label),
+              ],
+            )
+          : Row(
+              children: [
+                badge,
+                const SizedBox(width: 12),
+                Expanded(child: label),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }
