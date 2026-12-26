@@ -85,7 +85,9 @@ Home opens on `TodayScreen`. `AgendaService` caches a single Monday-to-Sunday sn
 
 `WeekPlannerScreen` rotates nonempty routine days over the selected dates in chronological order. `AgendaRepository.schedule` rechecks availability inside one transaction and uses the same presets and same-day history fallback as quick start. Moving an untouched workout preserves its ID, entries and sets and checks the original date, timer and completions at write time.
 
-### Routine previews
+### Routine imports and previews
+Use `showRoutineDayPicker` for the calendar, planning and active workouts. Importing a day prefers each exercise's latest other workout, falling back to the entry's presets. Use `createWorkoutFromRoutineDay` when also creating the workout so both writes succeed or roll back together. The same exercise can appear more than once in a day.
+
 Quick-starting a routine day uses `WorkoutRepository.createRoutinePreview`. Explicit sets and rest times take priority. Exercises without presets can reuse completed sets from the same routine day, except when the exercise occurs more than once in that template. New sets start unchecked. The active workout discards only untouched previews on exit. Mark the preview edited before mutating it, including before the timer starts. The suggested duration uses the median of the last five qualifying sessions once at least three are available, otherwise the template estimate.
 
 ### Shared helpers

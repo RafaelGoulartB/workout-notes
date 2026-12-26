@@ -173,31 +173,6 @@ void main() {
   );
 
   group('importing a routine day', () {
-    testWidgets('without routines says so', (tester) async {
-      await tester.runAsync(() async {
-        await seedLive();
-        await db.delete('routines');
-      });
-      await open(tester);
-
-      await openMenu(tester, 'Import from Routine');
-      expect(find.text('No routine found. Create one first!'), findsOneWidget);
-    });
-
-    testWidgets('a routine without days says so', (tester) async {
-      await tester.runAsync(() async {
-        await seedLive();
-        await db.delete('routines');
-        await seedRoutine(db, id: 'bare', name: 'Bare', days: const []);
-      });
-      await open(tester);
-
-      await openMenu(tester, 'Import from Routine');
-      await tester.tap(find.text('Bare'));
-      await settle(tester);
-      expect(find.text('This routine has no days.'), findsOneWidget);
-    });
-
     testWidgets('appends the chosen day to the open workout', (tester) async {
       await tester.runAsync(() async {
         await seedLive();
@@ -214,6 +189,7 @@ void main() {
 
       await openMenu(tester, 'Import from Routine');
       expect(find.text('Select Routine'), findsOneWidget);
+      expect(find.text('Plan target'), findsNothing);
       await tester.tap(find.text('Push Pull Legs'));
       await settle(tester);
       expect(find.text('Select the day to import'), findsOneWidget);
@@ -317,26 +293,6 @@ void main() {
           .where((t) => t == 'Full body' || t == 'Push Pull Legs')
           .toList();
       expect(names, ['Full body', 'Push Pull Legs']);
-    });
-
-    testWidgets('lists routines in order when no plan is active', (
-      tester,
-    ) async {
-      await tester.runAsync(() async {
-        await seedLive();
-        await seedRoutine(
-          db,
-          id: 'full',
-          name: 'Full body',
-          days: [(id: 'full-a', name: 'Full A')],
-        );
-      });
-      await open(tester);
-
-      await openMenu(tester, 'Import from Routine');
-      expect(find.text('Plan target'), findsNothing);
-      expect(find.text('Full body'), findsOneWidget);
-      expect(find.text('Push Pull Legs'), findsOneWidget);
     });
   });
 

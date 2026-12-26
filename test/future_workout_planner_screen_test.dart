@@ -7,8 +7,7 @@ import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/screens/workout/future_workout_planner_screen.dart';
 import 'package:workout_notes/services/rest_timer_service.dart';
 
-import 'support/strength_home_fixtures.dart'
-    show seedRoutine, seedRoutineExercise;
+import 'support/strength_home_fixtures.dart' show seedRoutineExercise;
 import 'support/strength_workout_seed.dart';
 import 'support/test_db.dart';
 
@@ -335,37 +334,17 @@ void main() {
   });
 
   group('importing a routine day', () {
-    testWidgets('without routines says so', (tester) async {
-      await tester.runAsync(
-        () => seedWorkout(db, 'empty', date: _date, finished: false),
-      );
-      await tester.runAsync(() => db.delete('routines'));
-      await open(tester, workoutId: 'empty');
-
-      await openMenu(tester, 'Import from Routine');
-      expect(find.text('No routine found. Create one first!'), findsOneWidget);
-    });
-
-    testWidgets('a routine without days says so', (tester) async {
-      await tester.runAsync(() async {
-        await seedWorkout(db, 'empty', date: _date, finished: false);
-        await db.delete('routines');
-        await seedRoutine(db, id: 'bare', name: 'Bare', days: const []);
-      });
-      await open(tester, workoutId: 'empty');
-
-      await openMenu(tester, 'Import from Routine');
-      await tester.tap(find.text('Bare'));
-      await settle(tester);
-      expect(find.text('This routine has no days.'), findsOneWidget);
-      expect(await query(tester, 'exercise_entries'), isEmpty);
-    });
-
     testWidgets('picks the routine, then the day, and copies its exercises', (
       tester,
     ) async {
       await tester.runAsync(() async {
         await seedWorkout(db, 'empty', date: _date, finished: false);
+        await db.update(
+          'routine_days',
+          {'name': null},
+          where: 'id = ?',
+          whereArgs: ['push'],
+        );
         await seedRoutineExercise(
           db,
           id: 'push-bench',
@@ -381,9 +360,9 @@ void main() {
       expect(find.text('Push Pull Legs'), findsOneWidget);
       await tester.tap(find.text('Push Pull Legs'));
       await settle(tester);
-      expect(find.text('Push A'), findsOneWidget);
+      expect(find.text('Day 1'), findsOneWidget);
       expect(find.text('Pull A'), findsOneWidget);
-      await tester.tap(find.text('Push A'));
+      await tester.tap(find.text('Day 1'));
       await settle(tester);
 
       final entries = await query(
@@ -405,23 +384,6 @@ void main() {
       expect(find.text('✅ Exercises imported from routine!'), findsOneWidget);
       expect(find.text('Bench Press'), findsOneWidget);
       expect(find.text('3 sets'), findsOneWidget);
-    });
-
-    testWidgets('going back from the day list imports nothing', (tester) async {
-      await tester.runAsync(
-        () => seedWorkout(db, 'empty', date: _date, finished: false),
-      );
-      await open(tester, workoutId: 'empty');
-
-      await tester.tap(find.text('Import from Routine').first);
-      await settle(tester);
-      await tester.tap(find.text('Push Pull Legs'));
-      await settle(tester);
-      await tester.tap(find.text('Back'));
-      await settle(tester);
-
-      expect(find.text('✅ Exercises imported from routine!'), findsNothing);
-      expect(await query(tester, 'exercise_entries'), isEmpty);
     });
   });
 

@@ -9,7 +9,6 @@ import 'package:workout_notes/l10n/exercise_locale_helper.dart';
 import 'package:workout_notes/models/exercise_performance.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
-import 'package:workout_notes/repositories/periodization_repository.dart';
 import 'package:workout_notes/repositories/workout_performance_repository.dart';
 import 'package:workout_notes/screens/workout/rest_timer_screen.dart';
 import 'package:workout_notes/services/notification_service.dart';
@@ -24,6 +23,7 @@ import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 import 'package:workout_notes/widgets/workout/exercise_card.dart';
 import 'package:workout_notes/widgets/workout/finish_workout_sheet.dart';
+import 'package:workout_notes/widgets/workout/routine_day_picker.dart';
 import 'package:workout_notes/widgets/workout/set_deleted_snack_bar.dart';
 import 'package:workout_notes/widgets/workout/set_editor_fields.dart';
 
