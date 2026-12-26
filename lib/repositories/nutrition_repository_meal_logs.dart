@@ -282,61 +282,32 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     await db.insert('meal_log_items', item.toMap());
   }
 
-  /// Returns the items of the most recent meal of [mealType] logged
-  /// before [beforeDate] (exclusive). Used by the "repeat this meal"
-  /// flow. Returns an empty list when no previous instance exists.
-  Future<List<MealLogItem>> getLatestMealItems(
-    String mealType, {
-    String? beforeDate,
-  }) async {
-    final db = await this.db;
-    final where = <String>['meal_type = ?'];
-    final args = <Object?>[mealType];
-    if (beforeDate != null) {
-      where.add('date < ?');
-      args.add(beforeDate);
-    }
-    final logs = await db.query(
-      'meal_logs',
-      where: where.join(' AND '),
-      whereArgs: args,
-      orderBy: 'date DESC',
-      limit: 1,
+  /// Empty logs remain after deleting the last food. Skip them so they
+  /// never hide an older meal that can actually be repeated.
+  Future<Map<String, MealLogWithItems>> getPreviousMeals(
+    String beforeDate,
+  ) async {
+    _validateDate(beforeDate);
+    final database = await db;
+    final rows = await database.rawQuery(
+      '''
+      SELECT m.* FROM meal_logs m
+      JOIN (
+        SELECT meal_type, MAX(date) AS latest
+        FROM meal_logs
+        WHERE date < ? AND EXISTS (
+          SELECT 1 FROM meal_log_items i WHERE i.meal_log_id = meal_logs.id
+        )
+        GROUP BY meal_type
+      ) p ON m.meal_type = p.meal_type AND m.date = p.latest
+    ''',
+      [beforeDate],
     );
-    if (logs.isEmpty) return const [];
-    final items = await db.query(
-      'meal_log_items',
-      where: 'meal_log_id = ?',
-      whereArgs: [logs.first['id']],
-      orderBy: 'created_at ASC',
+    final meals = await _withItems(
+      database,
+      rows.map(MealLog.fromMap).toList(),
     );
-    return items.map(MealLogItem.fromMap).toList();
-  }
-
-  /// Returns the display name of the most recent meal of [mealType]
-  /// logged before [beforeDate] (exclusive), or null when there is no
-  /// previous instance or it has no custom name. Used by "repeat this
-  /// meal" so the copied section keeps the same name.
-  Future<String?> getLatestMealName(
-    String mealType, {
-    String? beforeDate,
-  }) async {
-    final db = await this.db;
-    final where = <String>['meal_type = ?'];
-    final args = <Object?>[mealType];
-    if (beforeDate != null) {
-      where.add('date < ?');
-      args.add(beforeDate);
-    }
-    final logs = await db.query(
-      'meal_logs',
-      where: where.join(' AND '),
-      whereArgs: args,
-      orderBy: 'date DESC',
-      limit: 1,
-    );
-    if (logs.isEmpty) return null;
-    return logs.first['name'] as String?;
+    return {for (final meal in meals) meal.log.mealType: meal};
   }
 
   /// Clones [items] into the meal (date, mealType), preserving each
@@ -489,6 +460,13 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
       where: 'date = ?',
       whereArgs: [date],
     )).map(MealLog.fromMap).toList();
+    return _withItems(db, logs);
+  }
+
+  Future<List<MealLogWithItems>> _withItems(
+    DatabaseExecutor db,
+    List<MealLog> logs,
+  ) async {
     if (logs.isEmpty) return const [];
     final itemRows = await _selectIn(db, 'meal_log_items', 'meal_log_id', [
       for (final log in logs) log.id,
