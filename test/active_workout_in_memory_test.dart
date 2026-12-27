@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/services/rest_timer_service.dart';
 
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 /// The done/undone circle of a set row.
@@ -42,12 +42,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(420, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: ActiveWorkoutScreen(workoutId: 'live'),
-      ),
+      const TestApp.en(ActiveWorkoutScreen(workoutId: 'live')),
     );
     await tester.pumpAndSettle();
   }

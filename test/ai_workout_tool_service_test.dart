@@ -8,8 +8,8 @@ import 'package:workout_notes/services/ai_tool_spec.dart';
 import 'package:workout_notes/services/ai_workout_tool_service.dart';
 import 'package:workout_notes/utils/ai_revision.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
@@ -17,12 +17,12 @@ void main() {
   final today = DateTime(2026, 8, 20, 12);
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     service = AiWorkoutToolService(now: () => today);
     await seedStrengthBasics(db);
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   Future<void> workout(
     String id,

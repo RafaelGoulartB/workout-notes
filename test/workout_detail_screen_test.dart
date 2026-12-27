@@ -13,6 +13,7 @@ import 'package:workout_notes/screens/workout/workout_detail_screen.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -65,14 +66,7 @@ void main() {
   Future<void> pump(WidgetTester tester, String id) async {
     await tester.binding.setSurfaceSize(const Size(360, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('pt'),
-        home: WorkoutDetailScreen(workoutId: id),
-      ),
-    );
+    await tester.pumpWidget(TestApp.pt(WorkoutDetailScreen(workoutId: id)));
     await tester.pumpAndSettle();
   }
 

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_day_detail_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/screens/planning/weekly_review_screen.dart';
@@ -11,6 +10,7 @@ import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/sql_capture.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 final monday = DateTime(2025, 12, 8);
@@ -224,12 +224,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.runAsync(() => AppLocale.apply(lang));
     await tester.pumpWidget(
-      MaterialApp(
-        locale: AppLocale.flutterLocale(lang),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: home,
-      ),
+      TestApp(home, locale: AppLocale.flutterLocale(lang)),
     );
     await settleReview(tester);
   }

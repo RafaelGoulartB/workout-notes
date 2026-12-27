@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_voice_settings.dart';
 import 'package:workout_notes/screens/run/run_voice_settings_screen.dart';
 import 'package:workout_notes/services/run_voice_settings_store.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 Future<void> _open(WidgetTester tester, {String locale = 'en'}) async {
@@ -14,12 +14,7 @@ Future<void> _open(WidgetTester tester, {String locale = 'en'}) async {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      locale: Locale(locale),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: const RunVoiceSettingsScreen(),
-    ),
+    TestApp(const RunVoiceSettingsScreen(), locale: Locale(locale)),
   );
   await tester.pumpAndSettle();
 }

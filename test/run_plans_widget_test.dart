@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/models/run_voice_settings.dart';
@@ -16,17 +14,11 @@ import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/widgets/run/run_plan_ui.dart';
 
 import 'support/run_plan_fixtures.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: child,
-);
-
 Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
-  await tester.pumpWidget(_app(screen));
+  await tester.pumpWidget(TestApp.pt(screen));
   await tester.pumpAndSettle();
 }
 

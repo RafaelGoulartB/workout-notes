@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/calendar_screen.dart';
 import 'package:workout_notes/screens/workout/future_workout_planner_screen.dart';
 import 'package:workout_notes/screens/workout/workout_detail_screen.dart';
@@ -11,6 +10,7 @@ import 'package:workout_notes/utils/date_utils.dart';
 import 'support/strength_home_fixtures.dart'
     show seedRoutine, seedRoutineExercise;
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -48,12 +48,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 0.7;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale(locale),
-        home: CalendarScreen(initialDate: initialDate),
-      ),
+      TestApp(CalendarScreen(initialDate: initialDate), locale: Locale(locale)),
     );
     await tester.pumpAndSettle();
   }

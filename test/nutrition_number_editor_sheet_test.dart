@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/widgets/nutrition/settings/nutrition_settings_sheets.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   Future<(double?,)?> openSheet(
@@ -10,11 +11,8 @@ void main() {
   ) async {
     late Future<(double?,)?> result;
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
+      TestApp.en(
+        Builder(
           builder: (context) => Scaffold(
             body: TextButton(
               onPressed: () => result = showModalBottomSheet<(double?,)>(

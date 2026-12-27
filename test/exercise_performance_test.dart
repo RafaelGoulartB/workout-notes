@@ -12,6 +12,7 @@ import 'package:workout_notes/widgets/workout/exercise_history.dart';
 import 'support/exercise_performance_seed.dart';
 import 'support/sql_capture.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -204,12 +205,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        const MaterialApp(
-          locale: Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: ActiveWorkoutScreen(workoutId: 'live'),
-        ),
+        const TestApp.en(ActiveWorkoutScreen(workoutId: 'live')),
       );
       await settle(tester);
       expect(find.text('Sep 17, 2026'), findsWidgets);
@@ -266,12 +262,7 @@ void main() {
       }, where: "id='2026-09-17-e0-s2'");
     });
     await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: ActiveWorkoutScreen(workoutId: 'live'),
-      ),
+      const TestApp.pt(ActiveWorkoutScreen(workoutId: 'live')),
     );
     await settle(tester);
     expect(find.text('1,25 km · 6:30'), findsOneWidget);

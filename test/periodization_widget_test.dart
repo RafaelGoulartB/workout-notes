@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/periodization_schedule.dart';
 import 'package:workout_notes/models/periodization_target.dart';
 import 'package:workout_notes/periodization/phase_kind.dart';
@@ -9,14 +7,9 @@ import 'package:workout_notes/repositories/periodization_repository.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_phase_editor_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_plan_editor_screen.dart';
-import 'support/test_db.dart';
 
-Widget _app(Widget home) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: home,
-);
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 void main() {
   setUp(() async {
@@ -93,7 +86,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(_app(screen));
+    await tester.pumpWidget(TestApp.pt(screen));
     await tester.pumpAndSettle();
   }
 

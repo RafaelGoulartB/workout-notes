@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/body_measurement_repository.dart';
 import 'package:workout_notes/repositories/settings_repository.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_goal_suggest_sheet.dart';
+
+import 'support/test_app.dart';
 
 class _BodyRepository extends BodyMeasurementRepository {
   @override
@@ -33,11 +34,8 @@ Widget _app({
   required SettingsRepository settingsRepository,
   required NutritionGoalApplyCallback onApply,
 }) {
-  return MaterialApp(
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('pt'),
-    home: Scaffold(
+  return TestApp.pt(
+    Scaffold(
       body: Builder(
         builder: (context) => Center(
           child: FilledButton(

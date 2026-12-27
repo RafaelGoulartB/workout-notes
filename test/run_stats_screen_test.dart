@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
@@ -10,20 +9,14 @@ import 'package:workout_notes/screens/run/run_achievements_screen.dart';
 import 'package:workout_notes/screens/run/run_insights_screen.dart';
 import 'package:workout_notes/screens/run/run_stats_screen.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
-
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: child,
-);
 
 /// Pumps a screen that loads from SQLite and lets the load finish (the DB
 /// resolves on the real event loop, not the widget-test clock).
 Future<void> _pump(WidgetTester tester, Widget screen) async {
   await tester.runAsync(() async {
-    await tester.pumpWidget(_app(screen));
+    await tester.pumpWidget(TestApp.pt(screen));
     await Future<void>.delayed(const Duration(milliseconds: 400));
     await tester.pump();
   });

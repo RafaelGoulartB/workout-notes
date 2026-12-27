@@ -11,14 +11,11 @@ import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/periodization/planning_widgets.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget home, {String locale = 'en'}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: home),
-);
+Widget _app(Widget home, {String locale = 'en'}) =>
+    TestApp(Scaffold(body: home), locale: Locale(locale));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

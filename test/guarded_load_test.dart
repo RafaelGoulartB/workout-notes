@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
+
+import 'support/test_app.dart';
 
 /// Screen with a controllable loader, built the way the real screens are.
 class _Harness extends StatefulWidget {
@@ -47,12 +48,7 @@ class _HarnessState extends State<_Harness> with GuardedLoad {
   }
 }
 
-Widget _app(Widget home) => MaterialApp(
-  locale: const Locale('en'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: home),
-);
+Widget _app(Widget home) => TestApp.en(Scaffold(body: home));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

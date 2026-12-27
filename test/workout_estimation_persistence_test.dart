@@ -3,14 +3,14 @@ import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/repositories/body_measurement_repository.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
   });
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   test('persists estimated calories when a workout is finished', () async {
     final now = DateTime.now();

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/settings_repository.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/screens/run/run_gear_screen.dart';
@@ -14,14 +13,10 @@ import 'package:workout_notes/screens/workout/calendar_screen.dart';
 import 'package:workout_notes/services/sleep_monitor_service.dart';
 import 'package:workout_notes/widgets/goals/goals_section.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget home) => MaterialApp(
-  locale: const Locale('en'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: home),
-);
+Widget _app(Widget home) => TestApp.en(Scaffold(body: home));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

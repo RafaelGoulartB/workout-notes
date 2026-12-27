@@ -12,12 +12,10 @@ import 'package:workout_notes/screens/settings/settings_screen.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
 import 'package:workout_notes/state/sections_notifier.dart';
 
-Widget _app(Widget child, {String locale = 'pt'}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: Locale(locale),
-  home: child,
-);
+import 'support/test_app.dart';
+
+Widget _app(Widget child, {String locale = 'pt'}) =>
+    TestApp(child, locale: Locale(locale));
 
 void main() {
   testWidgets('settings hub separates app and section settings', (

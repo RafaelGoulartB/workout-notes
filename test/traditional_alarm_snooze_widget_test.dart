@@ -2,9 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/traditional_alarm_repository.dart';
 import 'package:workout_notes/screens/alarms/traditional_alarms_screen.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -100,14 +101,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.binding.setSurfaceSize(const Size(500, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: TraditionalAlarmsScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(TraditionalAlarmsScreen()));
     await _pumpUntil(tester, find.text('Open mission now'));
 
     expect(find.text('Snooze 1 of 3'), findsOneWidget);

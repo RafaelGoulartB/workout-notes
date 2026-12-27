@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/strength/strength_history_screen.dart';
 import 'package:workout_notes/services/strength_routine_day_inference.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
   late T result;
@@ -31,7 +31,7 @@ void main() {
   tearDownAll(() => Intl.defaultLocale = null);
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthBasics(db);
     // These fixtures assert titles as seeded; skip the one-off inference.
     await db.insert('app_settings', {
@@ -40,20 +40,13 @@ void main() {
     });
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   Future<void> pump(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.runAsync(() async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale('pt'),
-          home: StrengthHistoryScreen(),
-        ),
-      );
+      await tester.pumpWidget(const TestApp.pt(StrengthHistoryScreen()));
       await Future<void>.delayed(const Duration(milliseconds: 300));
       await tester.pump();
     });

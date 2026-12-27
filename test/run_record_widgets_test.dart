@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_data_field.dart';
 import 'package:workout_notes/models/run_interval_snapshot.dart';
@@ -25,7 +24,7 @@ import 'package:workout_notes/widgets/run/record/run_record_sheet.dart';
 import 'package:workout_notes/widgets/run/record/run_record_step_card.dart';
 
 import 'support/run_plan_fixtures.dart';
-
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 RunTrackingState _recording({bool autoPaused = false}) => RunTrackingState(
@@ -50,11 +49,9 @@ RunTrackingState _recording({bool autoPaused = false}) => RunTrackingState(
   autoPaused: autoPaused,
 );
 
-Widget _app(Widget child, {String locale = 'pt'}) => MaterialApp(
+Widget _app(Widget child, {String locale = 'pt'}) => TestApp(
+  Scaffold(body: SingleChildScrollView(child: child)),
   locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
 void main() {
@@ -440,11 +437,8 @@ void main() {
       List<RunDataField>? fields,
     }) {
       void log(String name) => calls?.add(name);
-      return MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      return TestApp.pt(
+        Scaffold(
           body: RunRecordSheet(
             scrollController: ScrollController(),
             onContentHeight: (_) {},
@@ -598,14 +592,7 @@ void main() {
       final service = RunTrackingService.instance;
       try {
         await service.startDebugSimulation();
-        await tester.pumpWidget(
-          const MaterialApp(
-            locale: Locale('pt'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: RunRecordScreen(),
-          ),
-        );
+        await tester.pumpWidget(const TestApp.pt(RunRecordScreen()));
         await tester.pump(const Duration(seconds: 4));
 
         expect(
@@ -661,12 +648,7 @@ void main() {
     }) async {
       phone(tester);
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunRecordScreen(initialActivityType: type),
-        ),
+        TestApp.pt(RunRecordScreen(initialActivityType: type)),
       );
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
@@ -771,12 +753,7 @@ void main() {
       );
       phone(tester);
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunRecordScreen(planWorkout: workout),
-        ),
+        TestApp.pt(RunRecordScreen(planWorkout: workout)),
       );
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),

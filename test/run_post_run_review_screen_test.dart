@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_review_draft.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/screens/run/run_post_run_review_screen.dart';
 import 'package:workout_notes/widgets/run/run_review_widgets.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -66,14 +66,7 @@ void main() {
     );
 
     await tester.runAsync(() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunPostRunReviewScreen(draft: draft),
-        ),
-      );
+      await tester.pumpWidget(TestApp.pt(RunPostRunReviewScreen(draft: draft)));
       // The plan comes from SQLite on a real clock. Settling Flutter's
       // fake clock while the review is still loading can spin forever.
       final plan = find.byType(RunReviewPlanCard);

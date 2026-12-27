@@ -3,18 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/run_gear_repository.dart';
 import 'package:workout_notes/screens/run/run_gear_screen.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app({String locale = 'en'}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: const RunGearScreen(),
-);
+Widget _app({String locale = 'en'}) =>
+    TestApp(const RunGearScreen(), locale: Locale(locale));
 
 Future<void> _insertRun(
   Database db, {

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/run_track_point.dart';
 import 'package:workout_notes/screens/run/run_replay_screen.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   test('playback time follows the moving time and selected speed', () {
@@ -41,11 +42,8 @@ void main() {
     final (:activity, :points) = _fixture();
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: RunReplayScreen(
+      TestApp.pt(
+        RunReplayScreen(
           activity: activity,
           points: points,
           showMapTiles: false,

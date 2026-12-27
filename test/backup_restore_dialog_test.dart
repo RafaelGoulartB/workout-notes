@@ -7,6 +7,8 @@ import 'package:workout_notes/services/backup_actions.dart';
 import 'package:workout_notes/services/export_service.dart';
 import 'package:workout_notes/widgets/settings/backup_flows.dart';
 
+import 'support/test_app.dart';
+
 class _Actions extends BackupActions {
   final preparation = Completer<PreparedBackup>();
   final restored = <PreparedBackup>[];
@@ -49,11 +51,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: Locale(language),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      TestApp(
+        Scaffold(
           body: Builder(
             builder: (context) => TextButton(
               onPressed: BackupFlows(context, actions: actions).importBackup,
@@ -61,6 +60,7 @@ void main() {
             ),
           ),
         ),
+        locale: Locale(language),
       ),
     );
     await tester.pumpAndSettle();

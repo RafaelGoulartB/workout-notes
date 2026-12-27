@@ -11,6 +11,7 @@ import 'package:workout_notes/repositories/medication_repository.dart';
 import 'package:workout_notes/screens/alarms/medication_reminders_tab.dart';
 import 'package:workout_notes/services/medication_reminder_service.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 const _medicationChannel = MethodChannel('workout_notes/medication/methods');
@@ -22,12 +23,8 @@ const _notificationChannel = MethodChannel(
 /// 2026-09-29 is a Tuesday.
 final _now = DateTime(2026, 9, 29, 9, 10);
 
-Widget _app(Widget child, {String locale = 'en'}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: child),
-);
+Widget _app(Widget child, {String locale = 'en'}) =>
+    TestApp(Scaffold(body: child), locale: Locale(locale));
 
 /// Opens [MedicationEditorScreen] from a button and records what it popped.
 class _EditorLauncher extends StatefulWidget {

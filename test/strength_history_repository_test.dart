@@ -3,15 +3,15 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/repositories/strength_history_repository.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
   late StrengthHistoryRepository repo;
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     repo = StrengthHistoryRepository(
       exerciseMatcher: (row, query) =>
           (row['name'] as String).toLowerCase().contains(query.toLowerCase()),
@@ -83,7 +83,7 @@ void main() {
     await seedWorkout(db, 'empty', date: '2026-09-23');
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   test('lists only finished gym workouts, newest first', () async {
     final list = await repo.search(const StrengthHistoryFilter());

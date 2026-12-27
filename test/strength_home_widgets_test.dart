@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
 import 'package:workout_notes/screens/strength/strength_home_screen.dart';
 import 'package:workout_notes/services/strength_routine_day_inference.dart';
@@ -14,15 +13,12 @@ import 'package:workout_notes/widgets/strength/home/strength_home_today_card.dar
 import 'package:workout_notes/widgets/strength/home/strength_home_trends_card.dart';
 import 'package:workout_notes/widgets/strength/home/strength_home_week_card.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_home_fixtures.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Scaffold(body: SingleChildScrollView(child: child)),
-);
+Widget _app(Widget child) =>
+    TestApp.pt(Scaffold(body: SingleChildScrollView(child: child)));
 
 void _phone(WidgetTester tester) {
   tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -55,14 +51,7 @@ const _pushDay = StrengthRoutineDayInfo(
 
 Future<void> _pumpHub(WidgetTester tester) async {
   await tester.runAsync(() async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale('pt'),
-        home: StrengthHomeScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.pt(StrengthHomeScreen()));
     await Future<void>.delayed(const Duration(milliseconds: 500));
     await tester.pump();
   });
@@ -318,7 +307,7 @@ void main() {
     late Database db;
 
     setUp(() async {
-      db = await installAiTestDb();
+      db = await installTestDb();
       await seedStrengthCatalog(db);
       // These fixtures assert titles as seeded; skip the one-off inference.
       await db.insert('app_settings', {
@@ -327,7 +316,7 @@ void main() {
       });
     });
 
-    tearDown(uninstallAiTestDb);
+    tearDown(uninstallTestDb);
 
     testWidgets('empty state offers routines and a first workout', (
       tester,

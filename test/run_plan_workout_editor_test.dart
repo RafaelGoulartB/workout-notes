@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_voice_settings.dart';
 import 'package:workout_notes/models/run_workout_step.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
@@ -9,14 +7,8 @@ import 'package:workout_notes/screens/run/run_plan_workout_editor_screen.dart';
 import 'package:workout_notes/widgets/run/run_plan_ui.dart';
 
 import 'support/run_plan_fixtures.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
-
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: child,
-);
 
 void main() {
   late RunPlanRepository repo;
@@ -45,7 +37,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      _app(RunPlanWorkoutEditorScreen(workoutId: workoutId)),
+      TestApp.pt(RunPlanWorkoutEditorScreen(workoutId: workoutId)),
     );
     await tester.pumpAndSettle();
     return workoutId;

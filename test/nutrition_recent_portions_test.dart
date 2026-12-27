@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/food_variant.dart';
@@ -13,6 +12,7 @@ import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/utils/app_locale.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 final _food = Food(
@@ -172,12 +172,8 @@ void main() {
     expect((await recent(variant: variant)).single.quantity, 125);
   });
 
-  Widget app(Widget child, {String language = 'en'}) => MaterialApp(
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: Locale(language),
-    home: Scaffold(body: child),
-  );
+  Widget app(Widget child, {String language = 'en'}) =>
+      TestApp(Scaffold(body: child), locale: Locale(language));
 
   String field(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;

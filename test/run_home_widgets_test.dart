@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
@@ -13,12 +12,10 @@ import 'package:workout_notes/widgets/run/home/run_home_week_card.dart';
 import 'package:workout_notes/widgets/run/run_pending_review_banner.dart';
 import 'package:workout_notes/widgets/run/run_week_strip.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Scaffold(body: SingleChildScrollView(child: child)),
-);
+import 'support/test_app.dart';
+
+Widget _app(Widget child) =>
+    TestApp.pt(Scaffold(body: SingleChildScrollView(child: child)));
 
 // Wednesday.
 final _today = DateTime(2026, 8, 19);
@@ -311,11 +308,8 @@ void main() {
       RunWeeklyGoalEdit? result;
       var completed = false;
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('pt'),
-          home: Builder(
+        TestApp.pt(
+          Builder(
             builder: (context) => TextButton(
               onPressed: () async {
                 result = await showRunWeeklyGoalDialog(context, currentKm: 15);

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_lap.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/screens/run/run_detail_screen.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 const _metersPerDegree = 111195.0;
@@ -56,12 +56,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.runAsync(() async {
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunDetailScreen(activityId: id, showMapTiles: false),
-        ),
+        TestApp.pt(RunDetailScreen(activityId: id, showMapTiles: false)),
       );
       for (var i = 0; i < 5; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 80));

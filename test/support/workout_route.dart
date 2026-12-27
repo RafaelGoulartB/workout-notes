@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
+
+import 'test_app.dart';
 
 /// Pushes the workout above a real route. Each pop records its result,
 /// including null, so tests can distinguish cancellation from staying open.
@@ -18,11 +19,8 @@ Future<List<Object?>> openWorkoutRoute(
 
   final results = <Object?>[];
   await tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: Locale(locale),
-      home: Builder(
+    TestApp(
+      Builder(
         builder: (context) => Scaffold(
           body: Center(
             child: TextButton(
@@ -38,6 +36,7 @@ Future<List<Object?>> openWorkoutRoute(
           ),
         ),
       ),
+      locale: Locale(locale),
     ),
   );
   await tester.tap(find.text('open-workout'));

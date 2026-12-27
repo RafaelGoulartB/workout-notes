@@ -3,18 +3,18 @@ import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/models/goal.dart';
 import 'package:workout_notes/repositories/goal_repository.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
   late GoalRepository goals;
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     goals = GoalRepository();
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   test('aerobic distance and time goals include tracked activities', () async {
     final now = DateTime.now();

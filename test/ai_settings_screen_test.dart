@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/main.dart';
 import 'package:workout_notes/models/ai_settings.dart';
 import 'package:workout_notes/models/ai_tool_domain.dart';
 import 'package:workout_notes/screens/settings/ai_settings_screen.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
+
+import 'support/test_app.dart';
 
 Future<AiSettingsNotifier> _notifier({
   Map<String, Object> prefs = const {},
@@ -30,12 +31,7 @@ Future<void> _open(WidgetTester tester, {String locale = 'pt'}) async {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      locale: Locale(locale),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: const AiSettingsScreen(),
-    ),
+    TestApp(const AiSettingsScreen(), locale: Locale(locale)),
   );
   await tester.pumpAndSettle();
 }

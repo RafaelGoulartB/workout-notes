@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/main.dart';
 import 'package:workout_notes/screens/main_shell.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_home_screen.dart';
@@ -10,20 +9,14 @@ import 'package:workout_notes/state/sections_notifier.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/strength_home_fixtures.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 Future<void> _pumpHome(
   WidgetTester tester, {
   Widget home = const WorkoutHomeScreen(),
 }) async {
-  await tester.pumpWidget(
-    MaterialApp(
-      locale: const Locale('pt'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: home,
-    ),
-  );
+  await tester.pumpWidget(TestApp.pt(home));
   // The active-workout indicator pulses indefinitely.
   await tester.pump();
   await tester.pump(const Duration(seconds: 1));

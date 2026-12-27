@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:workout_notes/l10n/app_localizations.dart';
@@ -9,6 +8,7 @@ import 'package:workout_notes/services/sleep_wake_engine.dart';
 import 'package:workout_notes/widgets/sleep/sleep_night_chart.dart';
 import 'package:workout_notes/widgets/sleep/sleep_stage_card.dart';
 import 'support/sleep_bedside_fixture.dart';
+import 'support/test_app.dart';
 
 void main() {
   testWidgets(
@@ -169,17 +169,8 @@ void main() {
   });
 }
 
-Widget _app(Widget child) => MaterialApp(
-  locale: const Locale('pt'),
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: SingleChildScrollView(child: child)),
-);
+Widget _app(Widget child) =>
+    TestApp.pt(Scaffold(body: SingleChildScrollView(child: child)));
 
 SleepMonitorSession _session(
   DateTime start, {

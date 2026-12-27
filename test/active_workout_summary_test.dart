@@ -14,6 +14,7 @@ import 'package:workout_notes/widgets/workout/finish_workout_sheet.dart';
 import 'support/strength_home_fixtures.dart'
     show seedRoutine, seedRoutineExercise;
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 Widget _app(Widget home) => MaterialApp(
@@ -179,11 +180,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('en'),
-          home: Builder(
+        TestApp.en(
+          Builder(
             builder: (context) => Scaffold(
               body: Center(
                 child: TextButton(

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_monitor_session.dart';
 import 'package:workout_notes/widgets/sleep/sleep_wake_up_card.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   final deadline = DateTime.utc(2026, 9, 30, 10);
@@ -49,11 +50,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: Locale(locale),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      TestApp(
+        Scaffold(
           body: SingleChildScrollView(
             child: SleepWakeUpCard(
               session: session,
@@ -61,6 +59,7 @@ void main() {
             ),
           ),
         ),
+        locale: Locale(locale),
       ),
     );
   }

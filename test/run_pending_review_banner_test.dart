@@ -1,18 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/services/run_tracking_service.dart';
 import 'package:workout_notes/widgets/run/run_pending_review_banner.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Scaffold(body: child),
-);
+Widget _app(Widget child) => TestApp.pt(Scaffold(body: child));
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.runAsync(() async {

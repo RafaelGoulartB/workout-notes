@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_template.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
@@ -9,14 +7,13 @@ import 'package:workout_notes/screens/run/run_plan_customize_screen.dart';
 import 'package:workout_notes/services/run_plan_history.dart';
 import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/widgets/run/run_plan_volume_sparkline.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 Widget _app({RunPlanTemplate? template, RunPlanHistoryInsights? history}) =>
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('pt'),
-      home: RunPlanCustomizeScreen(
+    TestApp.pt(
+      RunPlanCustomizeScreen(
         template: template ?? RunPlanTemplates.tenK,
         history: history ?? const RunPlanHistoryInsights(),
       ),
@@ -421,11 +418,8 @@ void main() {
 Widget _host({
   required void Function(RunPlan?) onResult,
   RunPlanTemplate? template,
-}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Builder(
+}) => TestApp.pt(
+  Builder(
     builder: (context) => Scaffold(
       body: Center(
         child: FilledButton(

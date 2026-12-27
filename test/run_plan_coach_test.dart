@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/models/scheduled_run.dart';
@@ -15,6 +13,8 @@ import 'package:workout_notes/services/run_plan_coach.dart';
 import 'package:workout_notes/services/run_plan_composer.dart';
 import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/services/runner_strength_routine.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 /// A runner following a "Faster 5K" plan, as the app stores it: created by
@@ -252,12 +252,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       await tester.runAsync(() async {
         await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('pt'),
-            home: RunPlanDetailScreen(planId: planId),
-          ),
+          TestApp.pt(RunPlanDetailScreen(planId: planId)),
         );
         await Future<void>.delayed(const Duration(milliseconds: 400));
         await tester.pump();

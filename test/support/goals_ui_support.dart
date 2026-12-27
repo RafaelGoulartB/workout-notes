@@ -2,18 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/goal.dart';
+
+import 'test_app.dart';
 
 /// Wraps [home] in a localized [MaterialApp] (English unless [locale] says
 /// otherwise).
 Widget goalsApp(Widget home, {Locale locale = const Locale('en')}) {
-  return MaterialApp(
-    locale: locale,
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: home,
-  );
+  return TestApp(home, locale: locale);
 }
 
 /// Loads the date symbols the screens format with (`pt_BR` is hard-coded in

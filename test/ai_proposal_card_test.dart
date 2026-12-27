@@ -3,9 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_proposal.dart';
 import 'package:workout_notes/widgets/ai/ai_proposal_card.dart';
+
+import 'support/test_app.dart';
 
 AiProposal _proposal({
   String kind = 'routine',
@@ -118,11 +119,9 @@ Map<String, dynamic> _routineUpdatePreview() => {
   'warnings': const [],
 };
 
-Widget _app(Widget child, {String locale = 'en'}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
+Widget _app(Widget child, {String locale = 'en'}) => TestApp(
+  Scaffold(body: SingleChildScrollView(child: child)),
   locale: Locale(locale),
-  home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
 Future<void> _pump(

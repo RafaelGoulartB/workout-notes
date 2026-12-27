@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/periodization_checkin.dart';
 import 'package:workout_notes/models/periodization_phase.dart';
 import 'package:workout_notes/models/periodization_plan.dart';
@@ -16,14 +15,11 @@ import 'package:workout_notes/screens/planning/periodization_phase_screen.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/strength_routines_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget home, {String locale = 'en'}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: Locale(locale),
-  home: home,
-);
+Widget _app(Widget home, {String locale = 'en'}) =>
+    TestApp(home, locale: Locale(locale));
 
 /// The rating button announced as [label] (for example `Energy 5/5`).
 Finder _semantics(String label) => find.byWidgetPredicate(

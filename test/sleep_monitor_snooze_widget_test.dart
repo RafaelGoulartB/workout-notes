@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_monitor_state.dart';
 import 'package:workout_notes/screens/sleep/sleep_monitor_screen.dart';
 import 'package:workout_notes/services/sleep_monitor_service.dart';
+
 import 'support/sleep_bedside_fixture.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -118,14 +119,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: SleepMonitorScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
     await _pumpUntil(tester, find.text('Complete mission now'));
 
     expect(find.byKey(const Key('sleep-monitor-alarm')), findsOneWidget);
@@ -155,14 +149,7 @@ void main() {
     };
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: SleepMonitorScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
     await _pumpUntil(tester, find.text('Turn off alarm'));
 
     expect(find.text('Complete mission now'), findsNothing);
@@ -200,14 +187,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: SleepMonitorScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
     await _pumpUntil(tester, find.text('Start monitoring'));
     await _settleAsync(tester);
 
@@ -231,14 +211,7 @@ void main() {
     };
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: SleepMonitorScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
     await _pumpUntil(tester, find.text('Turn off alarm'));
 
     // Dismissed while the screen is open, but the session was never saved.
@@ -266,14 +239,7 @@ void main() {
     };
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: SleepMonitorScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
     await _pumpUntil(tester, find.text('Open mission'));
 
     expect(find.text('Alarm ringing'), findsOneWidget);

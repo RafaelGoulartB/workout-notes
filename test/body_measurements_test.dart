@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/body_measurement_types.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
 import 'package:workout_notes/utils/date_utils.dart';
@@ -11,6 +10,7 @@ import 'package:workout_notes/widgets/body_tracker/chart_cards.dart';
 import 'package:workout_notes/widgets/progress/body_section_charts.dart';
 
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -133,11 +133,8 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale('en'),
-        home: Scaffold(
+      const TestApp.en(
+        Scaffold(
           body: SingleChildScrollView(
             child: BodySectionCharts(
               bodySummary: [],
@@ -189,10 +186,8 @@ void main() {
         {'date': '2026-05-01', 'side': 'left', 'value': 31},
       ];
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
+        TestApp(
+          Scaffold(
             body: BodyChartCard(
               type: kBodyMeasureTypes.singleWhere((t) => t.id == 'arm'),
               measurements: readings,

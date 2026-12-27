@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/frequent_meal.dart';
@@ -16,6 +15,7 @@ import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 import 'support/sql_capture.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -257,12 +257,7 @@ void main() {
         }
         await log(0, fruit);
         await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('en'),
-            home: NutritionDayDetailScreen(initialDate: target),
-          ),
+          TestApp.en(NutritionDayDetailScreen(initialDate: target)),
         );
       });
       Future<void> waitFor(Finder finder) async {

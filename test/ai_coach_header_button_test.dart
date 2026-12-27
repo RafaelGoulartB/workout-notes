@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/widgets/ai/ai_coach_header_button.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   testWidgets('AI Coach header entry is compact and accessible', (
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(appBar: AppBar(actions: const [AiCoachHeaderButton()])),
+      TestApp.pt(
+        Scaffold(appBar: AppBar(actions: const [AiCoachHeaderButton()])),
       ),
     );
 

@@ -3,19 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/strength/strength_insights_screen.dart';
 import 'package:workout_notes/screens/strength/strength_records_screen.dart';
 import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
 
-import 'support/ai_test_db.dart';
-
-Widget _app(Widget home) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: home,
-);
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
   for (var i = 0; i < rounds; i++) {
@@ -127,18 +120,18 @@ void main() {
   });
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await _seed(db);
   });
 
-  tearDown(() async => uninstallAiTestDb());
+  tearDown(uninstallTestDb);
 
   testWidgets('analysis shows the four tabs and their cards', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_app(const StrengthInsightsScreen()));
+    await tester.pumpWidget(const TestApp.pt(StrengthInsightsScreen()));
     await _settle(tester);
 
     expect(find.text('Análise'), findsOneWidget);
@@ -198,7 +191,7 @@ void main() {
 
   testWidgets('analysis shows an empty state without workouts', (tester) async {
     await tester.runAsync(() => db.delete('workouts'));
-    await tester.pumpWidget(_app(const StrengthInsightsScreen()));
+    await tester.pumpWidget(const TestApp.pt(StrengthInsightsScreen()));
     await _settle(tester);
     expect(find.text('Ainda sem dados suficientes'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -211,7 +204,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_app(const StrengthRecordsScreen()));
+    await tester.pumpWidget(const TestApp.pt(StrengthRecordsScreen()));
     await _settle(tester);
 
     expect(find.text('Recordes'), findsOneWidget);
@@ -230,7 +223,7 @@ void main() {
 
   testWidgets('records screen has an empty state', (tester) async {
     await tester.runAsync(() => db.delete('workouts'));
-    await tester.pumpWidget(_app(const StrengthRecordsScreen()));
+    await tester.pumpWidget(const TestApp.pt(StrengthRecordsScreen()));
     await _settle(tester);
     expect(find.text('Ainda sem recordes'), findsOneWidget);
   });
@@ -243,8 +236,8 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      _app(
-        const ExerciseDetailTabsScreen(
+      const TestApp.pt(
+        ExerciseDetailTabsScreen(
           exerciseId: 'bench',
           exerciseName: 'Supino teste',
         ),

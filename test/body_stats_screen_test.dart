@@ -1,18 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/body/body_stats_controller.dart';
 import 'package:workout_notes/screens/body/body_stats_screen.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
-
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('en'),
-  home: child,
-);
 
 /// Pumps until [finder] shows up, letting real async SQLite work complete.
 Future<void> _pumpUntil(WidgetTester tester, Finder finder) async {
@@ -58,7 +51,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(_app(const BodyStatsScreen()));
+    await tester.pumpWidget(const TestApp.en(BodyStatsScreen()));
     await _pumpUntil(tester, find.text('Not enough data yet'));
 
     expect(find.text('Progress stats'), findsOneWidget);
@@ -72,7 +65,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.runAsync(() => insertWeights(8));
 
-    await tester.pumpWidget(_app(const BodyStatsScreen()));
+    await tester.pumpWidget(const TestApp.en(BodyStatsScreen()));
     await _pumpUntil(tester, find.text('Weekly average'));
 
     expect(find.text('Weekly average'), findsOneWidget);

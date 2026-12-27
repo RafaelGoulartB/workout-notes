@@ -24,14 +24,8 @@ import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 import 'package:workout_notes/widgets/ai/ai_coach_header_button.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
-
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('en'),
-  home: child,
-);
 
 class _StubGateway implements NutritionGateway {
   final FutureOr<NutritionGatewayResult<List<FoodWithDetails>>> result;
@@ -65,7 +59,7 @@ void main() {
   tearDown(uninstallTestDb);
 
   Future<AppLocalizations> open(WidgetTester tester, Widget screen) async {
-    await tester.pumpWidget(_app(screen));
+    await tester.pumpWidget(TestApp.en(screen));
     await tester.pumpAndSettle();
     return AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
   }
@@ -212,7 +206,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(NutritionReplicateDayDialog(sourceDate: DateTime(2026, 8, 14))),
+      TestApp.en(
+        NutritionReplicateDayDialog(sourceDate: DateTime(2026, 8, 14)),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -549,7 +545,9 @@ void main() {
   testWidgets(
     'manual food keeps calories and macros prominent and details collapsed',
     (tester) async {
-      await tester.pumpWidget(_app(ManualFoodScreen(repository: repository)));
+      await tester.pumpWidget(
+        TestApp.en(ManualFoodScreen(repository: repository)),
+      );
       final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
 
       expect(find.text(loc.nutritionManualSectionMacros), findsOneWidget);
@@ -577,7 +575,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(
+      TestApp.en(
         ManualFoodScreen(
           repository: repository,
           initial: const AiFoodLabelDraft(
@@ -614,7 +612,7 @@ void main() {
     'food search lets the user change the log destination in the header',
     (tester) async {
       await tester.pumpWidget(
-        _app(
+        TestApp.en(
           FoodSearchScreen(
             gateway: _StubGateway(
               NutritionGatewayResult.ok(const <FoodWithDetails>[]),
@@ -644,7 +642,7 @@ void main() {
     final gateway = _StubGateway(pending.future);
     await tester.runAsync(() async {
       await tester.pumpWidget(
-        _app(FoodSearchScreen(gateway: gateway, repository: repository)),
+        TestApp.en(FoodSearchScreen(gateway: gateway, repository: repository)),
       );
       await Future<void>.delayed(Duration.zero);
     });
@@ -699,7 +697,7 @@ void main() {
       gramsEquivalent: 80,
     );
     await tester.pumpWidget(
-      _app(
+      TestApp.en(
         Scaffold(
           body: FoodQuantitySheet(
             food: food,
@@ -775,7 +773,7 @@ void main() {
       createdAt: now,
     );
     await tester.pumpWidget(
-      _app(
+      TestApp.en(
         Scaffold(
           body: FoodQuantitySheet(
             food: food,
@@ -824,7 +822,7 @@ void main() {
         gramsEquivalent: 250,
       );
       await tester.pumpWidget(
-        _app(
+        TestApp.en(
           Scaffold(
             body: FoodQuantitySheet(
               food: food,

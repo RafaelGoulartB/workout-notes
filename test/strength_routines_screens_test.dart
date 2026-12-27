@@ -4,21 +4,16 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/routine_day_editor_screen.dart';
 import 'package:workout_notes/screens/workout/routines_screen.dart';
-
 import 'package:workout_notes/widgets/strength/routines/routine_exercise_card.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_routines_seed.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
-Widget _app(Widget home, {String language = 'pt'}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: Locale(language),
-  home: home,
-);
+Widget _app(Widget home, {String language = 'pt'}) =>
+    TestApp(home, locale: Locale(language));
 
 /// Lets real (sqflite ffi) I/O complete between frames.
 Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
@@ -39,11 +34,11 @@ void main() {
   });
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthRoutines(db);
   });
 
-  tearDown(() async => uninstallAiTestDb());
+  tearDown(uninstallTestDb);
 
   testWidgets('routines list pins the routine in use with its days', (
     tester,

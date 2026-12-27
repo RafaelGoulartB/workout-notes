@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/widgets/workout/exercise_card.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   Widget buildCard(
     ExerciseWithSets exercise, {
     ExerciseVolumeComparison? comparison,
   }) {
-    return MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
+    return TestApp(
+      Scaffold(
         body: ExerciseCard(
           exercise: exercise,
           onAddSet: () {},

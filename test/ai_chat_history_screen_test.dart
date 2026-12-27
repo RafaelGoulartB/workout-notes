@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/ai/ai_chat_history_screen.dart';
 import 'package:workout_notes/state/ai_chat_service.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 void main() {
-  setUp(installAiTestDb);
-  tearDown(uninstallAiTestDb);
+  setUp(installTestDb);
+  tearDown(uninstallTestDb);
 
   testWidgets('search reaches a conversation outside the loaded pages', (
     tester,
@@ -32,19 +31,7 @@ void main() {
     });
     expect(AiChatService.instance.state.threads, hasLength(100));
 
-    await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale('en'),
-        home: AiChatHistoryScreen(),
-      ),
-    );
+    await tester.pumpWidget(const TestApp.en(AiChatHistoryScreen()));
     await tester.pump();
 
     // The counter reports every stored conversation, not the loaded page.
@@ -103,17 +90,7 @@ void main() {
 
     Future<void> open(String locale) async {
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale(locale),
-          home: const AiChatHistoryScreen(),
-        ),
+        TestApp(const AiChatHistoryScreen(), locale: Locale(locale)),
       );
       await tester.pump();
     }
