@@ -119,14 +119,17 @@ flutter run
 
 The app uses `setState` and `ChangeNotifier`, SQLite repositories, and Kotlin services for Android background features. Feature code lives in `lib/screens`, `lib/services`, and `lib/repositories`; shared plan logic lives in `lib/periodization`.
 
+Use the [Flutter version pinned for CI](.github/actions/setup/action.yml). From the repository root, choose the checks that cover your change.
+
 ```bash
-flutter gen-l10n
-flutter analyze
-flutter test
-flutter build apk --release
+./tool/check          # Format check, analysis, Flutter tests and offline AI evaluation
+./tool/check android  # Android unit tests and lint
+./tool/check all      # Both suites, as run before a release
 ```
 
-For native unit tests, run `./gradlew test` from `android/`. See [AGENTS.md](AGENTS.md) for project conventions. Issues and pull requests are welcome.
+Each command resolves dependencies against the committed lockfile. The Dart checks regenerate localizations and run the AI evaluation without contacting a provider. For a quick rerun, use `flutter test --no-pub test/food_search_controller_test.dart` with the test file you are editing.
+
+See [AGENTS.md](AGENTS.md) for project conventions. Issues and pull requests are welcome.
 
 The Android release workflow validates app changes on `main` before building an APK. README and screenshot-only changes do not trigger it; manual runs are available in Actions.
 
