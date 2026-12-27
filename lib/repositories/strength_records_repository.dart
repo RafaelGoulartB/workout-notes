@@ -1,4 +1,5 @@
 import 'package:workout_notes/repositories/base_repository.dart';
+import 'package:workout_notes/repositories/workout_sql.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
 /// Estimated one-rep max (Epley). Sets above [maxReps] reps are too far from
@@ -61,6 +62,17 @@ class StrengthWorkoutInfo {
     required this.feeling,
     this.hasTime = true,
   });
+
+  factory StrengthWorkoutInfo.fromRow(Map<String, Object?> row) {
+    final start = DateTime.tryParse(row['start_time'] as String? ?? '');
+    return StrengthWorkoutInfo(
+      id: row['id'] as String,
+      date: start ?? DateTime.parse(row['date'] as String),
+      durationSeconds: (row['duration_seconds'] as num?)?.toInt(),
+      feeling: (row['feeling_rating'] as num?)?.toInt(),
+      hasTime: start != null,
+    );
+  }
 }
 
 /// Best marks of one exercise.
@@ -187,11 +199,9 @@ class StrengthRecordsRepository extends BaseRepository {
       JOIN workouts w ON w.id = ee.workout_id
       JOIN exercises e ON e.id = ee.exercise_id
       LEFT JOIN exercise_categories c ON c.id = e.category_id
-      WHERE s.is_complete = 1
-        AND IFNULL(s.is_warmup, 0) = 0
+      WHERE ${WorkoutSql.countedSet}
         AND ${includeUnweighted ? '(s.reps > 0 OR s.time_seconds > 0)' : 's.weight > 0 AND s.reps > 0'}
-        AND w.end_time IS NOT NULL
-        AND IFNULL(c.energy_system, 'anaerobic') = 'anaerobic'
+        AND ${WorkoutSql.anaerobic}
         ${from == null ? '' : 'AND w.date >= ?'}
         ${to == null ? '' : 'AND w.date <= ?'}
         ${exerciseId == null ? '' : 'AND e.id = ?'}
@@ -239,30 +249,12 @@ class StrengthRecordsRepository extends BaseRepository {
       WHERE w.end_time IS NOT NULL
         ${from == null ? '' : 'AND w.date >= ?'}
         ${to == null ? '' : 'AND w.date <= ?'}
-        AND EXISTS (
-          SELECT 1 FROM exercise_entries ee
-          JOIN exercises e ON e.id = ee.exercise_id
-          LEFT JOIN exercise_categories c ON c.id = e.category_id
-          JOIN sets s ON s.exercise_entry_id = ee.id
-          WHERE ee.workout_id = w.id
-            AND s.is_complete = 1 AND IFNULL(s.is_warmup, 0) = 0
-            AND IFNULL(c.energy_system, 'anaerobic') = 'anaerobic')
+        AND ${WorkoutSql.hasStrengthSet}
       ORDER BY w.date ASC, w.start_time ASC
       ''',
       [if (from != null) dateKey(from), if (to != null) dateKey(to)],
     );
-    return [
-      for (final r in rows)
-        StrengthWorkoutInfo(
-          id: r['id'] as String,
-          date:
-              DateTime.tryParse(r['start_time'] as String? ?? '') ??
-              DateTime.parse(r['date'] as String),
-          durationSeconds: (r['duration_seconds'] as num?)?.toInt(),
-          feeling: (r['feeling_rating'] as num?)?.toInt(),
-          hasTime: DateTime.tryParse(r['start_time'] as String? ?? '') != null,
-        ),
-    ];
+    return [for (final r in rows) StrengthWorkoutInfo.fromRow(r)];
   }
 
   /// Best marks per exercise, sorted by best e1RM (then max weight).

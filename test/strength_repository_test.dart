@@ -2,15 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/repositories/strength_repository.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/sql_capture.dart';
 import 'support/strength_home_fixtures.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
-  late StrengthRepository repo;
+  late SqlLog sql;
+  final repo = StrengthRepository();
 
   setUp(() async {
-    db = await installAiTestDb();
+    (db, sql) = await installCountingTestDb();
     await seedStrengthCatalog(db);
     await seedRoutine(
       db,
@@ -18,10 +20,9 @@ void main() {
       name: 'PPL',
       days: [(id: 'push', name: 'Push A'), (id: 'legs-day', name: 'Legs A')],
     );
-    repo = StrengthRepository();
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   group('loadFinishedWorkouts', () {
     test('counts only finished workouts and completed working sets', () async {
@@ -51,7 +52,15 @@ void main() {
       );
       await seedWorkout(db, id: 'empty', date: '2026-09-12');
 
-      final workouts = await repo.loadFinishedWorkouts();
+      await seedWorkout(
+        db,
+        id: 'cardio',
+        date: '2026-09-13',
+        sets: [seedSet('treadmill', 0, 1)],
+      );
+      // Skip non-qualifying days before limiting. Keep every category.
+      final workouts = await repo.loadFinishedWorkouts(limit: 1);
+      expect(sql.reads, 1);
 
       expect(workouts.map((w) => w.id), ['done']);
       final w = workouts.single;
@@ -86,22 +95,23 @@ void main() {
         expect(ranged.map((w) => w.id), ['w-2026-09-08']);
         expect(ranged.single.routineLabel, isNull);
 
+        await seedWorkout(
+          db,
+          id: 'morning',
+          date: '2026-09-15',
+          sets: [seedSet('bench', 80, 5)],
+        );
+        await db.update('workouts', {
+          'start_time': '2026-09-15T07:00:00',
+          'end_time': '2026-09-15T08:00:00',
+          'duration_seconds': null,
+        }, where: "id = 'morning'");
         final limited = await repo.loadFinishedWorkouts(limit: 2);
-        expect(limited.map((w) => w.id), ['w-2026-09-15', 'w-2026-09-08']);
+        expect(limited.map((w) => w.id), ['w-2026-09-15', 'morning']);
+        expect(limited.last.durationSeconds, 3600);
+        expect(await repo.loadFinishedWorkouts(limit: 0), isEmpty);
       },
     );
-
-    test('falls back to the workout duration from its timestamps', () async {
-      await seedWorkout(
-        db,
-        id: 'no-duration',
-        date: '2026-09-01',
-        sets: [seedSet('squat', 100, 5)],
-      );
-      await db.update('workouts', {'duration_seconds': null});
-      final w = (await repo.loadFinishedWorkouts()).single;
-      expect(w.durationSeconds, 3600);
-    });
   });
 
   test('loadMuscleLoad groups working sets by muscle', () async {
@@ -148,7 +158,7 @@ void main() {
       db,
       id: 'a',
       date: '2026-09-14',
-      durationSeconds: 1800,
+      durationSeconds: 0,
       sets: [seedSet('bench', 100, 5)],
     );
     await seedWorkout(
@@ -167,7 +177,7 @@ void main() {
     final stamps = await repo.loadWorkoutStamps(from: DateTime(2026, 9, 1));
     expect(stamps, hasLength(1));
     expect(stamps.single.date, DateTime(2026, 9, 14));
-    expect(stamps.single.durationSeconds, 1800);
+    expect(stamps.single.durationSeconds, 3600);
   });
 
   test(

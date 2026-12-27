@@ -1,6 +1,8 @@
+import 'package:collection/collection.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
+import 'package:workout_notes/repositories/workout_sql.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/workout_estimator.dart';
 
@@ -21,8 +23,7 @@ class StrengthLastRoutineUse {
 /// (`end_time` set) and completed, non-warm-up sets of anaerobic exercises
 /// are counted, so planned or abandoned sessions never inflate the numbers.
 class StrengthRepository extends BaseRepository {
-  static const String _anaerobic =
-      "IFNULL(c.energy_system, 'anaerobic') = 'anaerobic'";
+  static const _mostRecent = 'w.date DESC, w.start_time DESC, w.id DESC';
 
   /// Finished workouts with at least one completed working set, newest
   /// first. [from]/[to] bound the workout date (inclusive).
@@ -32,141 +33,102 @@ class StrengthRepository extends BaseRepository {
     int? limit,
   }) async {
     final database = await db;
-    final dateFilter =
-        '${from == null ? '' : 'AND w.date >= ?'} '
-        '${to == null ? '' : 'AND w.date <= ?'}';
-    final dateArgs = [
-      if (from != null) dateKey(from),
-      if (to != null) dateKey(to),
-    ];
 
+    // Apply the limit to qualifying workouts before grouping their sets.
+    // Keep an open lower bound for the date index. SQLite's CROSS JOIN
+    // keeps the filtered workouts first instead of scanning all sets.
+    final recent = limit == null
+        ? ''
+        : 'AND ${WorkoutSql.hasStrengthSet} ORDER BY $_mostRecent LIMIT ?';
     final rows = await database.rawQuery(
       '''
-      SELECT w.id AS id, w.date AS date, w.start_time AS start_time,
-        w.end_time AS end_time, w.duration_seconds AS duration_seconds,
-        w.feeling_rating AS feeling_rating, w.routine_id AS routine_id,
-        w.routine_day_id AS routine_day_id,
+      SELECT w.id, w.date, w.start_time, w.end_time, w.duration_seconds,
+        w.feeling_rating, w.routine_id, w.routine_day_id,
         rd.name AS routine_day_name, r.name AS routine_name,
-        a.volume AS volume, a.sets AS sets, a.exercises AS exercises
-      FROM workouts w
-      JOIN (
-        SELECT ee.workout_id AS workout_id,
-          COUNT(s.id) AS sets,
-          COUNT(DISTINCT ee.id) AS exercises,
-          SUM(COALESCE(s.weight, 0) * COALESCE(s.reps, 0)) AS volume
-        FROM sets s
-        JOIN exercise_entries ee ON ee.id = s.exercise_entry_id
-        JOIN workouts w ON w.id = ee.workout_id
-        JOIN exercises e ON e.id = ee.exercise_id
-        LEFT JOIN exercise_categories c ON c.id = e.category_id
-        WHERE s.is_complete = 1 AND IFNULL(s.is_warmup, 0) = 0
-          AND w.end_time IS NOT NULL AND $_anaerobic $dateFilter
-        GROUP BY ee.workout_id
-      ) a ON a.workout_id = w.id
-      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
-      LEFT JOIN routines r ON r.id = COALESCE(w.routine_id, rd.routine_id)
-      WHERE w.end_time IS NOT NULL $dateFilter
-      ORDER BY w.date DESC, w.start_time DESC
-      ${limit == null ? '' : 'LIMIT ?'}
-      ''',
-      [...dateArgs, ...dateArgs, ?limit],
-    );
-    if (rows.isEmpty) return const [];
-
-    final categoryRows = await database.rawQuery('''
-      SELECT ee.workout_id AS workout_id, e.category_id AS category_id,
-        COUNT(s.id) AS sets
-      FROM sets s
-      JOIN exercise_entries ee ON ee.id = s.exercise_entry_id
-      JOIN workouts w ON w.id = ee.workout_id
+        e.category_id, COUNT(*) AS sets, COUNT(DISTINCT ee.id) AS exercises,
+        COALESCE(SUM(s.weight * s.reps), 0) AS volume
+      FROM (
+        SELECT * FROM workouts w
+        WHERE ${WorkoutSql.finished}
+          AND w.date >= ?
+          ${to == null ? '' : 'AND w.date <= ?'}
+          $recent
+      ) w
+      CROSS JOIN exercise_entries ee ON ee.workout_id = w.id
+      CROSS JOIN sets s ON s.exercise_entry_id = ee.id
       JOIN exercises e ON e.id = ee.exercise_id
       LEFT JOIN exercise_categories c ON c.id = e.category_id
-      WHERE s.is_complete = 1 AND IFNULL(s.is_warmup, 0) = 0
-        AND w.end_time IS NOT NULL AND $_anaerobic $dateFilter
-      GROUP BY ee.workout_id, e.category_id
-      ORDER BY ee.workout_id ASC, sets DESC, e.category_id ASC
-      ''', dateArgs);
-    final categoriesByWorkout = <String, List<String>>{};
-    for (final row in categoryRows) {
-      final id = row['category_id'] as String?;
-      if (id == null || id.isEmpty) continue;
-      (categoriesByWorkout[row['workout_id'] as String] ??= []).add(id);
-    }
-
-    return [
-      for (final row in rows)
-        _summaryFromRow(row, categoriesByWorkout[row['id'] as String] ?? []),
-    ];
+      LEFT JOIN routine_days rd ON rd.id = w.routine_day_id
+      LEFT JOIN routines r ON r.id = COALESCE(w.routine_id, rd.routine_id)
+      WHERE ${WorkoutSql.workSet} AND ${WorkoutSql.anaerobic}
+      GROUP BY w.id, e.category_id
+      ORDER BY $_mostRecent, sets DESC, e.category_id ASC
+      ''',
+      [from == null ? '' : dateKey(from), if (to != null) dateKey(to), ?limit],
+    );
+    return rows.groupListsBy((row) => row['id']).values.map(_summary).toList();
   }
 
-  StrengthWorkoutSummary _summaryFromRow(
-    Map<String, Object?> row,
-    List<String> categoryIds,
+  static StrengthWorkoutSummary _summary(
+    List<Map<String, Object?>> categories,
   ) {
-    final date = DateTime.parse(row['date'] as String);
+    final row = categories.first;
     final start = DateTime.tryParse(row['start_time'] as String? ?? '');
     final end = DateTime.tryParse(row['end_time'] as String? ?? '');
-    var duration = (row['duration_seconds'] as num?)?.toInt() ?? 0;
-    if (duration <= 0 && start != null && end != null) {
-      duration = end.difference(start).inSeconds.clamp(0, 86400);
-    }
     return StrengthWorkoutSummary(
       id: row['id'] as String,
-      date: dayOf(date),
+      date: dayOf(DateTime.parse(row['date'] as String)),
       startTime: start,
       endTime: end,
-      durationSeconds: duration,
+      durationSeconds: _duration(row, start: start, end: end),
       feelingRating: (row['feeling_rating'] as num?)?.toInt() ?? 0,
       routineId: row['routine_id'] as String?,
       routineDayId: row['routine_day_id'] as String?,
       routineDayName: row['routine_day_name'] as String?,
       routineName: row['routine_name'] as String?,
-      volumeKg: (row['volume'] as num?)?.toDouble() ?? 0,
-      workingSets: (row['sets'] as num?)?.toInt() ?? 0,
-      exerciseCount: (row['exercises'] as num?)?.toInt() ?? 0,
-      categoryIds: categoryIds,
+      volumeKg: categories.map((r) => (r['volume'] as num).toDouble()).sum,
+      workingSets: categories.map((r) => r['sets'] as int).sum,
+      exerciseCount: categories.map((r) => r['exercises'] as int).sum,
+      categoryIds: [
+        for (final category in categories)
+          if (category['category_id'] case final String id when id.isNotEmpty)
+            id,
+      ],
     );
   }
 
-  /// Day and length of every finished workout with a completed working set
-  /// since [from] (or ever), oldest first. No joins on the result: this is
-  /// what weekly overviews and streaks read.
+  static int _duration(
+    Map<String, Object?> row, {
+    DateTime? start,
+    DateTime? end,
+  }) {
+    final seconds = (row['duration_seconds'] as num?)?.toInt() ?? 0;
+    if (seconds > 0) return seconds;
+    start ??= DateTime.tryParse(row['start_time'] as String? ?? '');
+    end ??= DateTime.tryParse(row['end_time'] as String? ?? '');
+    if (start == null || end == null) return 0;
+    return end.difference(start).inSeconds.clamp(0, 86400);
+  }
+
+  /// Minimal history for weekly overviews and streaks, oldest first.
   Future<List<StrengthWorkoutStamp>> loadWorkoutStamps({DateTime? from}) async {
-    final database = await db;
-    final rows = await database.rawQuery(
+    final rows = await (await db).rawQuery(
       '''
-      SELECT w.date AS date, w.start_time AS start_time,
-        w.end_time AS end_time, w.duration_seconds AS duration_seconds
+      SELECT w.date, w.start_time, w.end_time, w.duration_seconds
       FROM workouts w
-      WHERE w.end_time IS NOT NULL
+      WHERE ${WorkoutSql.finished}
         ${from == null ? '' : 'AND w.date >= ?'}
-        AND EXISTS (
-          SELECT 1 FROM sets s
-          JOIN exercise_entries ee ON ee.id = s.exercise_entry_id
-          JOIN exercises e ON e.id = ee.exercise_id
-          LEFT JOIN exercise_categories c ON c.id = e.category_id
-          WHERE ee.workout_id = w.id AND s.is_complete = 1
-            AND IFNULL(s.is_warmup, 0) = 0 AND $_anaerobic
-        )
+        AND ${WorkoutSql.hasStrengthSet}
       ORDER BY w.date ASC
       ''',
       [if (from != null) dateKey(from)],
     );
     return [
       for (final row in rows)
-        () {
-          final date = DateTime.parse(row['date'] as String);
-          final start = DateTime.tryParse(row['start_time'] as String? ?? '');
-          final end = DateTime.tryParse(row['end_time'] as String? ?? '');
-          var duration = (row['duration_seconds'] as num?)?.toInt() ?? 0;
-          if (duration <= 0 && start != null && end != null) {
-            duration = end.difference(start).inSeconds.clamp(0, 86400);
-          }
-          return StrengthWorkoutStamp(
-            date: dayOf(date),
-            durationSeconds: duration,
-          );
-        }(),
+        StrengthWorkoutStamp(
+          date: dayOf(DateTime.parse(row['date'] as String)),
+          durationSeconds: _duration(row),
+        ),
     ];
   }
 
@@ -188,8 +150,7 @@ class StrengthRepository extends BaseRepository {
       JOIN workouts w ON w.id = ee.workout_id
       JOIN exercises e ON e.id = ee.exercise_id
       LEFT JOIN exercise_categories c ON c.id = e.category_id
-      WHERE s.is_complete = 1 AND IFNULL(s.is_warmup, 0) = 0
-        AND w.end_time IS NOT NULL AND $_anaerobic
+      WHERE ${WorkoutSql.countedSet} AND ${WorkoutSql.anaerobic}
         ${from == null ? '' : 'AND w.date >= ?'}
         ${to == null ? '' : 'AND w.date <= ?'}
       GROUP BY e.category_id
@@ -357,15 +318,8 @@ class StrengthRepository extends BaseRepository {
       SELECT w.duration_seconds
       FROM workouts w
       WHERE w.routine_day_id = ? AND w.end_time IS NOT NULL
-        AND w.duration_seconds > 0 AND EXISTS (
-          SELECT 1 FROM exercise_entries ee
-          JOIN sets s ON s.exercise_entry_id = ee.id
-          JOIN exercises e ON e.id = ee.exercise_id
-          LEFT JOIN exercise_categories c ON c.id = e.category_id
-          WHERE ee.workout_id = w.id AND s.is_complete = 1
-            AND IFNULL(s.is_warmup, 0) = 0 AND $_anaerobic
-        )
-      ORDER BY w.date DESC, w.start_time DESC, w.id DESC LIMIT 5
+        AND w.duration_seconds > 0 AND ${WorkoutSql.hasStrengthSet}
+      ORDER BY $_mostRecent LIMIT 5
     ''',
       [dayId],
     );
