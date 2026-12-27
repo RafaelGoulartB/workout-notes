@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/l10n/exercise_locale_helper.dart';
 import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
-import 'package:workout_notes/utils/strength_insights_calculator.dart';
 
 /// Everything the strength analysis needs, loaded once: every completed
 /// working set and finished workout, plus the muscle groups that were trained.
@@ -82,13 +80,6 @@ Future<void> openStrengthExercise(
       ),
     ),
   );
-}
-
-/// Whole-week bucket labels: `dd/MM` for weeks, the month for month buckets.
-extension StrengthBucketLabels on StrengthVolumeBucket {
-  String label(String locale) => monthly
-      ? DateFormat.MMM(locale).format(start)
-      : DateFormat.Md(Intl.defaultLocale).format(start);
 }
 
 /// Localized name of an `exercise_categories` row (resolved through its

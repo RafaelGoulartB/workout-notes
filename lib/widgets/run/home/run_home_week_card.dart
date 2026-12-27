@@ -3,6 +3,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/services/run_today_service.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/run_progress_analytics.dart';
+import 'package:workout_notes/widgets/progress/weekly_goal.dart';
 import 'package:workout_notes/widgets/run/run_week_strip.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
@@ -41,7 +42,6 @@ class RunWeekCard extends StatelessWidget {
       averageMeters: analytics.avgWeeklyDistanceMeters,
     );
     final ratio = goal == null ? null : done / goal.meters;
-    final reached = ratio != null && ratio >= 1;
     final editable =
         onEditGoal != null && goal?.source != RunWeekGoalSource.plan;
 
@@ -80,8 +80,7 @@ class RunWeekCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (goal != null && ratio != null)
-                _GoalRing(ratio: ratio, reached: reached),
+              if (goal != null && ratio != null) WeeklyGoalRing(ratio: ratio),
             ],
           ),
           const SizedBox(height: 16),
@@ -92,12 +91,7 @@ class RunWeekCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           if (goal != null)
-            _GoalLine(
-              goal: goal,
-              done: done,
-              reached: reached,
-              onEdit: editable ? onEditGoal : null,
-            )
+            _goalLine(loc, goal, done, editable ? onEditGoal : null)
           else if (onEditGoal != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -120,113 +114,31 @@ class RunWeekCard extends StatelessWidget {
       ),
     );
   }
-}
 
-class _GoalRing extends StatelessWidget {
-  final double ratio;
-  final bool reached;
-
-  const _GoalRing({required this.ratio, required this.reached});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final percent = (ratio * 100).round();
-
-    return SizedBox(
-      width: 72,
-      height: 72,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 72,
-            height: 72,
-            child: CircularProgressIndicator(
-              value: ratio.clamp(0.0, 1.0),
-              strokeWidth: 7,
-              strokeCap: StrokeCap.round,
-              backgroundColor: colors.surfaceContainerHighest,
-              color: reached ? colors.tertiary : colors.primary,
-            ),
-          ),
-          if (reached)
-            Icon(Icons.check_rounded, color: colors.tertiary, size: 28)
-          else
-            Text(
-              '$percent%',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                fontFeatures: AppUi.tabular,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GoalLine extends StatelessWidget {
-  final RunWeekGoal goal;
-  final double done;
-  final bool reached;
-  final VoidCallback? onEdit;
-
-  const _GoalLine({
-    required this.goal,
-    required this.done,
-    required this.reached,
-    required this.onEdit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+  Widget _goalLine(
+    AppLocalizations loc,
+    RunWeekGoal goal,
+    double done,
+    VoidCallback? onEdit,
+  ) {
     final source = switch (goal.source) {
       RunWeekGoalSource.plan => loc.runHomeWeekGoalPlan,
       RunWeekGoalSource.user => loc.runHomeWeekGoalUser,
       RunWeekGoalSource.average => loc.runHomeWeekGoalAverage,
     };
     final remaining = goal.meters - done;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                loc.runHomeWeekGoalOf(
-                  RunFormatters.distanceWithUnit(done),
-                  RunFormatters.distanceWithUnit(goal.meters),
-                ),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: AppUi.tabular,
-                ),
-              ),
-              Text(
-                reached
-                    ? '$source · ${loc.runHomeWeekGoalReached}'
-                    : '$source · ${loc.runHomeWeekGoalRemaining(RunFormatters.distanceWithUnit(remaining))}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: reached ? colors.tertiary : colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (onEdit != null)
-          IconButton(
-            tooltip: loc.runHomeWeekGoalEdit,
-            visualDensity: VisualDensity.compact,
-            onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-          ),
-      ],
+    final reached = done >= goal.meters;
+    return WeeklyGoalLine(
+      progress: loc.runHomeWeekGoalOf(
+        RunFormatters.distanceWithUnit(done),
+        RunFormatters.distanceWithUnit(goal.meters),
+      ),
+      detail: reached
+          ? '$source · ${loc.runHomeWeekGoalReached}'
+          : '$source · ${loc.runHomeWeekGoalRemaining(RunFormatters.distanceWithUnit(remaining))}',
+      reached: reached,
+      editLabel: loc.runHomeWeekGoalEdit,
+      onEdit: onEdit,
     );
   }
 }
@@ -244,85 +156,29 @@ Future<RunWeeklyGoalEdit?> showRunWeeklyGoalDialog(
   BuildContext context, {
   double? currentKm,
 }) {
-  return showDialog<RunWeeklyGoalEdit>(
-    context: context,
-    builder: (_) => _WeeklyGoalDialog(currentKm: currentKm),
-  );
-}
-
-class _WeeklyGoalDialog extends StatefulWidget {
-  final double? currentKm;
-
-  const _WeeklyGoalDialog({this.currentKm});
-
-  @override
-  State<_WeeklyGoalDialog> createState() => _WeeklyGoalDialogState();
-}
-
-class _WeeklyGoalDialogState extends State<_WeeklyGoalDialog> {
-  late final TextEditingController _controller;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    final km = widget.currentKm;
-    _controller = TextEditingController(
-      text: km == null
-          ? ''
-          : RunFormatters.decimal(km, km == km.roundToDouble() ? 0 : 1),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final km = double.tryParse(_controller.text.trim().replaceAll(',', '.'));
-    if (km == null || km <= 0 || km > 1000) {
-      setState(
-        () => _error = AppLocalizations.of(context)!.runHomeWeekGoalInvalid,
-      );
-      return;
-    }
-    Navigator.pop(context, RunWeeklyGoalEdit(km));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context)!;
-    final material = MaterialLocalizations.of(context);
-    return AlertDialog(
-      title: Text(loc.runHomeWeekGoalEdit),
-      content: TextField(
-        key: const Key('run-weekly-goal-field'),
-        controller: _controller,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(
-          labelText: loc.runHomeWeekGoalField,
-          hintText: loc.runHomeWeekGoalHint,
-          errorText: _error,
-          suffixText: 'km',
-        ),
-        onSubmitted: (_) => _save(),
-      ),
-      actions: [
-        if (widget.currentKm != null)
-          TextButton(
-            onPressed: () =>
-                Navigator.pop(context, const RunWeeklyGoalEdit(null)),
-            child: Text(loc.runHomeWeekGoalClear),
+  final loc = AppLocalizations.of(context)!;
+  return showWeeklyGoalDialog(
+    context,
+    fieldKey: const Key('run-weekly-goal-field'),
+    title: loc.runHomeWeekGoalEdit,
+    initialValue: currentKm == null
+        ? null
+        : RunFormatters.decimal(
+            currentKm,
+            currentKm == currentKm.roundToDouble() ? 0 : 1,
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(material.cancelButtonLabel),
-        ),
-        FilledButton(onPressed: _save, child: Text(material.saveButtonLabel)),
-      ],
-    );
-  }
+    keyboard: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(
+      labelText: loc.runHomeWeekGoalField,
+      hintText: loc.runHomeWeekGoalHint,
+      suffixText: 'km',
+    ),
+    invalidMessage: loc.runHomeWeekGoalInvalid,
+    clearLabel: loc.runHomeWeekGoalClear,
+    clearResult: const RunWeeklyGoalEdit(null),
+    tryParse: (text) {
+      final km = double.tryParse(text.replaceAll(',', '.'));
+      return km != null && km > 0 && km <= 1000 ? RunWeeklyGoalEdit(km) : null;
+    },
+  );
 }
