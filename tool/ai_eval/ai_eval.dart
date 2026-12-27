@@ -46,8 +46,8 @@ void main() {
   final dry = env['AI_EVAL_DRY'] == '1' || baseUrl == null;
 
   test('AI Coach evaluation', () async {
-    initSqfliteFfiForTests();
-    final db = await installTestDb(seed: true, seedMealTypes: true);
+    final db = await installTestDb(seed: true);
+    addTearDown(uninstallTestDb);
     final fixture = await seedHeavyUser(db, now: DateTime.now());
     if (dry) {
       await _measureStatic(fixture);
@@ -66,7 +66,6 @@ void main() {
       path,
     ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
     stdout.writeln('\nReport written to $path');
-    await uninstallTestDb();
   }, timeout: const Timeout(Duration(hours: 2)));
 }
 

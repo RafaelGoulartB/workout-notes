@@ -14,8 +14,6 @@ import 'support/test_db.dart';
 Widget _localized(Widget child) => TestApp(child);
 
 void main() {
-  setUpAll(initSqfliteFfiForTests);
-
   test('active elapsed time keeps advancing after the last native event', () {
     final now = DateTime.now();
     final state = SleepMonitorState(

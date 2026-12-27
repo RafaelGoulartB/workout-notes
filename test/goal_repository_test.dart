@@ -12,8 +12,6 @@ void main() {
   late SqlLog sqlLog;
   late GoalRepository goals;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     (db, sqlLog) = await installCountingTestDb();
     goals = GoalRepository();

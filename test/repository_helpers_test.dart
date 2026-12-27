@@ -11,8 +11,6 @@ import 'package:workout_notes/utils/sql_helpers.dart';
 import 'support/test_db.dart';
 
 void main() {
-  setUpAll(initSqfliteFfiForTests);
-
   group('date_utils', () {
     test('dayOf drops the time of day', () {
       expect(dayOf(DateTime(2026, 8, 1, 23, 59, 59)), DateTime(2026, 8, 1));

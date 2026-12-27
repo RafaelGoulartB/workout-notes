@@ -130,8 +130,6 @@ void main() {
     });
   }
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await installTestDb();

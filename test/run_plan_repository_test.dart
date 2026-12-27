@@ -18,8 +18,6 @@ void main() {
   late Database database;
   late RunPlanRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb();
     repository = RunPlanRepository();

@@ -54,10 +54,7 @@ void main() {
     var exactAllowed = true;
     var notificationsEnabled = true;
 
-    setUpAll(() async {
-      initSqfliteFfiForTests();
-      AndroidFlutterLocalNotificationsPlugin.registerWith();
-    });
+    setUpAll(AndroidFlutterLocalNotificationsPlugin.registerWith);
 
     setUp(() async {
       calls.clear();

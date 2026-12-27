@@ -25,8 +25,6 @@ void main() {
   late ExportService service;
   late Directory temp;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('restore_ai_tokens_');
     database = await openTestDb();

@@ -6,8 +6,6 @@ import 'support/test_db.dart';
 void main() {
   late TraditionalAlarmRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     await installTestDb();
     repository = TraditionalAlarmRepository();

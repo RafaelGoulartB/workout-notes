@@ -21,7 +21,6 @@ void main() {
   late Database database;
 
   setUpAll(() {
-    initSqfliteFfiForTests();
     Intl.defaultLocale = 'pt_BR';
   });
 

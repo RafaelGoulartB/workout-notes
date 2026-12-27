@@ -17,8 +17,6 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const channel = MethodChannel('workout_notes/traditional_alarms/methods');
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     await installTestDb();
 

@@ -10,8 +10,6 @@ void main() {
   late Database db;
   late ExerciseRepository repo;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
     repo = ExerciseRepository();

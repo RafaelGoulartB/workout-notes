@@ -15,8 +15,6 @@ void main() {
   late SqlLog sqlLog;
   late PeriodizationRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     (database, sqlLog) = await installCountingTestDb();
     repository = PeriodizationRepository();

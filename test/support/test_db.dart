@@ -3,18 +3,29 @@ import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/database/database_seed.dart';
 
-/// Initializes the sqflite FFI factory once for the current test isolate.
-///
-/// [openTestDb] already calls this. Only tests opening a database directly
-/// need to initialize the factory themselves.
-void initSqfliteFfiForTests() {
-  if (_ffiInitialized) return;
+// Lazily initialize once per isolate. SQLite stays on Flutter's test clock
+// so pumping a frame can drain queries without wall-clock sleeps.
+final _factory = () {
   sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfiNoIsolate;
-  _ffiInitialized = true;
-}
+  return databaseFactoryFfiNoIsolate;
+}();
 
-bool _ffiInitialized = false;
+/// Current and migration fixtures share the same isolated connection setup.
+Future<Database> openTestSchema({
+  int? version,
+  required Future<void> Function(Database, int) onCreate,
+}) {
+  final options = DatabaseHelper.openOptions;
+  return _factory.openDatabase(
+    inMemoryDatabasePath,
+    options: OpenDatabaseOptions(
+      version: version ?? options.version,
+      singleInstance: false,
+      onConfigure: options.onConfigure,
+      onCreate: onCreate,
+    ),
+  );
+}
 
 /// Opens an in-memory database with the REAL current schema
 /// ([DatabaseSchema.createSchema], foreign keys on) and no seed rows.
@@ -23,30 +34,15 @@ bool _ffiInitialized = false;
 /// built-in exercises, meal types) exactly like a fresh install, or just
 /// [seedMealTypes] for the four default diary meals. The caller owns the
 /// handle and must close it (or use [installTestDb]).
-Future<Database> openTestDb({
-  bool seed = false,
-  bool seedMealTypes = false,
-}) async {
-  initSqfliteFfiForTests();
-  // Keep in-memory SQL in Flutter's test isolate. Each query still hits
-  // SQLite, but pumping frames can now drain it without wall-clock sleeps.
-  return databaseFactory.openDatabase(
-    inMemoryDatabasePath,
-    options: OpenDatabaseOptions(
-      version: 1,
-      singleInstance: false,
-      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-      onCreate: (db, _) async {
-        if (seed) {
-          await DatabaseSchema.onCreate(db, 1);
-          return;
-        }
-        await DatabaseSchema.createSchema(db);
-        if (seedMealTypes) await DatabaseSeed.seedMealTypes(db);
-      },
-    ),
-  );
-}
+Future<Database> openTestDb({bool seed = false, bool seedMealTypes = false}) =>
+    openTestSchema(
+      onCreate: seed
+          ? DatabaseSchema.onCreate
+          : (db, _) async {
+              await DatabaseSchema.createSchema(db);
+              if (seedMealTypes) await DatabaseSeed.seedMealTypes(db);
+            },
+    );
 
 Database? _installed;
 

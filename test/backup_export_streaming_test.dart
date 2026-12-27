@@ -20,8 +20,6 @@ void main() {
   late Database database;
   late Directory temp;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     temp = await Directory.systemTemp.createTemp('backup_streaming_');

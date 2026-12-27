@@ -14,8 +14,6 @@ void main() {
   late List<MethodCall> calls;
   late List<Map<String, Object?>> nativeStates;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

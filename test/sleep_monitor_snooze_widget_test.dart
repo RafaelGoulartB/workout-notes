@@ -21,8 +21,6 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const eventMethods = MethodChannel('workout_notes/sleep_monitor/events');
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb();
     nativeState = {
