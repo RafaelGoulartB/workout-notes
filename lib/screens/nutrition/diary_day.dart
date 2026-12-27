@@ -11,9 +11,10 @@ import 'package:workout_notes/repositories/nutrition_repository.dart';
 class DiaryDay {
   final DailyNutritionSummary summary;
   final List<DiarySection> sections;
+  final Map<String, MealLogWithItems> previous;
 
-  const DiaryDay._(this.summary, this.sections);
-  static const empty = DiaryDay._(DailyNutritionSummary.empty, []);
+  const DiaryDay._(this.summary, this.sections, this.previous);
+  static const empty = DiaryDay._(DailyNutritionSummary.empty, [], {});
 
   int get itemCount =>
       sections.fold(0, (sum, section) => sum + section.meal.items.length);
@@ -55,7 +56,7 @@ class DiaryDay {
           type,
         ),
       for (final meal in byType.values) section(meal),
-    ]);
+    ], previous);
   }
 }
 

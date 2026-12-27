@@ -140,19 +140,16 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
   /// user picks which meal types to carry over via a checkbox dialog.
   Future<void> _copyPreviousDay() async {
     final loc = AppLocalizations.of(context)!;
-    final yesterday = dateKey(dayOf(addDays(_selectedDate, -1)));
-    final source = (await repository.getDayMeals(
-      yesterday,
-    )).where((m) => m.items.isNotEmpty).toList();
-    if (source.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(loc.nutritionCopyNothingToCopy)));
+    final date = dateKey(_selectedDate);
+    final yesterday = dateKey(addDays(_selectedDate, -1));
+    // Every nonempty meal from yesterday is also the latest for its type.
+    // Include historical types even when they are no longer configured.
+    final source = _diary.previous.values.where((m) => m.log.date == yesterday);
+    final selected = source.toSet();
+    if (selected.isEmpty) {
+      showAppSnack(context, loc.nutritionCopyNothingToCopy);
       return;
     }
-    final selected = <String>{for (final m in source) m.log.mealType};
-    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -167,12 +164,12 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
                   contentPadding: EdgeInsets.zero,
                   title: Text(m.log.displayName(loc)),
                   subtitle: Text(loc.nutritionItemCount(m.items.length)),
-                  value: selected.contains(m.log.mealType),
+                  value: selected.contains(m),
                   onChanged: (checked) => setDialogState(() {
                     if (checked ?? false) {
-                      selected.add(m.log.mealType);
+                      selected.add(m);
                     } else {
-                      selected.remove(m.log.mealType);
+                      selected.remove(m);
                     }
                   }),
                 ),
@@ -184,29 +181,23 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
               child: Text(loc.nutritionCancel),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, true),
               child: Text(loc.nutritionCopyConfirm),
             ),
           ],
         ),
       ),
     );
-    if (confirmed != true) return;
-    var count = 0;
-    for (final m in source) {
-      if (!selected.contains(m.log.mealType)) continue;
-      count += await repository.copyItemsToMeal(
-        date: dateKey(_selectedDate),
-        mealType: m.log.mealType,
-        name: m.log.name,
-        items: m.items,
+    if (confirmed != true || !mounted) return;
+    await changeDiary(() async {
+      final count = await repository.copyMealsToDate(
+        date: date,
+        meals: source.where(selected.contains),
       );
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(loc.nutritionCopiedItems(count))));
-    await reloadDiary();
+      return loc.nutritionCopiedItems(count);
+    });
   }
 
   /// Replicates every meal with items from the selected day into multiple
@@ -237,13 +228,9 @@ class _NutritionDayDetailScreenState extends State<NutritionDayDetailScreen>
   Future<void> _saveMealFromDay(MealLogWithItems meal) async {
     final loc = AppLocalizations.of(context)!;
     if (meal.items.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(loc.nutritionSaveMealEmpty)));
+      showAppSnack(context, loc.nutritionSaveMealEmpty);
       return;
     }
-    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SavedMealEditorScreen(
