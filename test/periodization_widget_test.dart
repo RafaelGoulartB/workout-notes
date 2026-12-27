@@ -19,8 +19,6 @@ Widget _app(Widget home) => MaterialApp(
 );
 
 void main() {
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     await installTestDb();
   });
@@ -79,18 +77,6 @@ void main() {
     return plan.id;
   }
 
-  /// Lets real (sqflite ffi) I/O complete between frames. Screens chain
-  /// several awaits, so one round is not enough; pumpAndSettle cannot be
-  /// used while a progress indicator spins.
-  Future<void> settle(WidgetTester tester, {int rounds = 10}) async {
-    for (var i = 0; i < rounds; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
-
   /// Scrolls [finder] to the middle of the screen, clear of the bottom bar.
   Future<void> reveal(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(
@@ -108,7 +94,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(_app(screen));
-    await settle(tester);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('empty state offers ready-made plans and creates one', (
@@ -121,7 +107,7 @@ void main() {
     expect(find.text('Recomposição'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('blueprint-strength')));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('Novo plano'), findsOneWidget);
     expect(find.text('Acumulação'), findsWidgets);
@@ -129,16 +115,12 @@ void main() {
     expect(find.text('4 FASES'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('planEditorSave')));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final plan = await tester.runAsync(
-      () => PeriodizationRepository().getActivePlan(),
-    );
+    final plan = await PeriodizationRepository().getActivePlan();
     expect(plan, isNotNull);
-    final phases = await tester.runAsync(
-      () => PeriodizationRepository().getPhases(plan!.id),
-    );
-    expect(phases!.map((p) => p.totalWeeks), [6, 4, 1, 2]);
+    final phases = await PeriodizationRepository().getPhases(plan!.id);
+    expect(phases.map((p) => p.totalWeeks), [6, 4, 1, 2]);
     expect(phases.first.startDate.weekday, DateTime.monday);
     for (var i = 1; i < phases.length; i++) {
       expect(
@@ -147,17 +129,15 @@ void main() {
       );
     }
     // The home reloads after the editor pops; let it finish.
-    await settle(tester, rounds: 20);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('active plan shows today, this week and the phases', (
     tester,
   ) async {
-    await tester.runAsync(
-      () => seedActivePlan(
-        seed: target(strengthDays: [today().weekday], rest: 2000),
-      ),
+    await seedActivePlan(
+      seed: target(strengthDays: [today().weekday], rest: 2000),
     );
     await pumpScreen(tester, const PeriodizationHomeScreen());
 
@@ -176,11 +156,11 @@ void main() {
   testWidgets('phase editor saves the template week and rest-day target', (
     tester,
   ) async {
-    final planId = (await tester.runAsync(seedActivePlan))!;
+    final planId = await seedActivePlan();
     final repository = PeriodizationRepository();
-    final plan = (await tester.runAsync(() => repository.getPlan(planId)))!;
-    final phases = await tester.runAsync(() => repository.getPhases(planId));
-    final phase = phases!.first;
+    final plan = (await repository.getPlan(planId))!;
+    final phases = await repository.getPhases(planId);
+    final phase = phases.first;
 
     await pumpScreen(
       tester,
@@ -209,11 +189,9 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.byKey(const Key('phaseEditorSave')));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final saved = await tester.runAsync(
-      () => repository.getEffectiveTarget(phase.id),
-    );
+    final saved = await repository.getEffectiveTarget(phase.id);
     expect(saved!.strengthDays, [1, 3, 5]);
     expect(saved.workoutsPerWeek, 3);
     expect(saved.restCalories, 1900);
@@ -224,11 +202,11 @@ void main() {
   testWidgets('week sheet labels a week and changes its calories', (
     tester,
   ) async {
-    final planId = (await tester.runAsync(seedActivePlan))!;
+    final planId = await seedActivePlan();
     final repository = PeriodizationRepository();
-    final plan = (await tester.runAsync(() => repository.getPlan(planId)))!;
-    final phases = await tester.runAsync(() => repository.getPhases(planId));
-    final phase = phases!.first;
+    final plan = (await repository.getPlan(planId))!;
+    final phases = await repository.getPhases(planId);
+    final phase = phases.first;
 
     await pumpScreen(
       tester,
@@ -238,19 +216,17 @@ void main() {
     final week = find.byKey(const Key('phaseWeek2'));
     await reveal(tester, week);
     await tester.tap(week);
-    await settle(tester, rounds: 4);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Refeed'));
     await tester.enterText(find.byKey(const Key('weekSheetCalories')), '2800');
     await tester.tap(find.byKey(const Key('weekSheetApply')));
-    await settle(tester, rounds: 4);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('phaseEditorSave')));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final weekly = await tester.runAsync(
-      () => repository.getWeeklyTargets(phase),
-    );
-    expect(weekly!.map((t) => t?.calories), [2400, 2400, 2800, 2400]);
+    final weekly = await repository.getWeeklyTargets(phase);
+    expect(weekly.map((t) => t?.calories), [2400, 2400, 2800, 2400]);
     expect(weekly[2]?.weekLabel, 'Refeed');
     expect(tester.takeException(), isNull);
   });
@@ -258,9 +234,9 @@ void main() {
   testWidgets('plan editor lengthens a phase and re-chains the next ones', (
     tester,
   ) async {
-    final planId = (await tester.runAsync(seedActivePlan))!;
+    final planId = await seedActivePlan();
     final repository = PeriodizationRepository();
-    final plan = (await tester.runAsync(() => repository.getPlan(planId)))!;
+    final plan = (await repository.getPlan(planId))!;
 
     await pumpScreen(tester, PeriodizationPlanEditorScreen(plan: plan));
     expect(find.text('Editar plano'), findsOneWidget);
@@ -276,9 +252,9 @@ void main() {
     expect(find.text('5 sem'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('planEditorSave')));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final phases = (await tester.runAsync(() => repository.getPhases(planId)))!;
+    final phases = await repository.getPhases(planId);
     expect(phases.first.totalWeeks, 5);
     expect(
       phases.last.startDate,

@@ -16,32 +16,6 @@ Widget _app({String locale = 'en'}) => MaterialApp(
   home: const RunGearScreen(),
 );
 
-/// Lets real async work (sqflite FFI runs on isolates) finish between pumps.
-Future<void> _settle(WidgetTester tester, [int rounds = 8]) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 15)),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
-
-Future<void> _pumpUntil(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 60; i++) {
-    await _settle(tester, 1);
-    if (finder.evaluate().isNotEmpty) return;
-  }
-  fail('Timed out waiting for $finder');
-}
-
-Future<void> _pumpUntilGone(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 60; i++) {
-    await _settle(tester, 1);
-    if (finder.evaluate().isEmpty) return;
-  }
-  fail('Timed out waiting for $finder to disappear');
-}
-
 Future<void> _insertRun(
   Database db, {
   required String id,
@@ -65,8 +39,6 @@ void main() {
   late Database db;
   RunGearRepository repo() => DatabaseHelper.instance.runGearRepo;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
   });
@@ -78,7 +50,8 @@ void main() {
 
   testWidgets('empty state offers to add the first shoes', (tester) async {
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('No shoes yet'));
+    await tester.pumpAndSettle();
+    expect(find.text('No shoes yet'), findsOneWidget);
 
     expect(find.text('Shoes'), findsOneWidget);
     expect(find.textContaining('track their mileage'), findsOneWidget);
@@ -91,7 +64,8 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('No shoes yet'));
+    await tester.pumpAndSettle();
+    expect(find.text('No shoes yet'), findsOneWidget);
 
     await tester.tap(find.text('Add shoes'));
     await tester.pumpAndSettle();
@@ -103,7 +77,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pump();
     expect(find.text('Enter a name'), findsOneWidget);
-    expect(await tester.runAsync(() => db.query('run_gear')), isEmpty);
+    expect(await db.query('run_gear'), isEmpty);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Name'),
@@ -123,8 +97,9 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pump();
 
-    await _pumpUntil(tester, find.text('Pegasus 41'));
-    final saved = (await tester.runAsync(() => db.query('run_gear')))!.single;
+    await tester.pumpAndSettle();
+    expect(find.text('Pegasus 41'), findsOneWidget);
+    final saved = (await db.query('run_gear')).single;
     expect(saved['name'], 'Pegasus 41');
     expect(saved['brand'], 'Nike');
     expect(saved['initial_distance_meters'], 120500);
@@ -143,66 +118,65 @@ void main() {
   testWidgets('cards show mileage, wear warnings and the retired section', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      final fresh = await repo().saveGear(
-        name: 'Fresh pair',
-        brand: 'Asics',
-        initialDistanceMeters: 100000,
-        isDefault: true,
-      );
-      // Only completed running/treadmill runs add to the mileage.
-      await _insertRun(
-        db,
-        id: 'r1',
-        gearId: fresh.id,
-        meters: 5000,
-        startedAt: '2026-09-20T07:00:00',
-      );
-      await _insertRun(
-        db,
-        id: 'r2',
-        gearId: fresh.id,
-        meters: 10000,
-        startedAt: '2026-09-25T07:00:00',
-        type: 'treadmill',
-      );
-      await _insertRun(
-        db,
-        id: 'r3',
-        gearId: fresh.id,
-        meters: 40000,
-        startedAt: '2026-09-26T07:00:00',
-        type: 'stationary_bike',
-      );
-      await _insertRun(
-        db,
-        id: 'r4',
-        gearId: fresh.id,
-        meters: 40000,
-        startedAt: '2026-09-27T07:00:00',
-        status: 'recording',
-      );
-      await repo().saveGear(
-        name: 'Worn pair',
-        initialDistanceMeters: 600000,
-        retireDistanceMeters: 700000,
-      );
-      await repo().saveGear(
-        name: 'Dead pair',
-        initialDistanceMeters: 750000,
-        retireDistanceMeters: 700000,
-      );
-      final old = await repo().saveGear(
-        name: 'Old pair',
-        initialDistanceMeters: 650000,
-      );
-      await repo().setRetired(old.id, true);
-    });
+    final fresh = await repo().saveGear(
+      name: 'Fresh pair',
+      brand: 'Asics',
+      initialDistanceMeters: 100000,
+      isDefault: true,
+    );
+    // Only completed running/treadmill runs add to the mileage.
+    await _insertRun(
+      db,
+      id: 'r1',
+      gearId: fresh.id,
+      meters: 5000,
+      startedAt: '2026-09-20T07:00:00',
+    );
+    await _insertRun(
+      db,
+      id: 'r2',
+      gearId: fresh.id,
+      meters: 10000,
+      startedAt: '2026-09-25T07:00:00',
+      type: 'treadmill',
+    );
+    await _insertRun(
+      db,
+      id: 'r3',
+      gearId: fresh.id,
+      meters: 40000,
+      startedAt: '2026-09-26T07:00:00',
+      type: 'stationary_bike',
+    );
+    await _insertRun(
+      db,
+      id: 'r4',
+      gearId: fresh.id,
+      meters: 40000,
+      startedAt: '2026-09-27T07:00:00',
+      status: 'recording',
+    );
+    await repo().saveGear(
+      name: 'Worn pair',
+      initialDistanceMeters: 600000,
+      retireDistanceMeters: 700000,
+    );
+    await repo().saveGear(
+      name: 'Dead pair',
+      initialDistanceMeters: 750000,
+      retireDistanceMeters: 700000,
+    );
+    final old = await repo().saveGear(
+      name: 'Old pair',
+      initialDistanceMeters: 650000,
+    );
+    await repo().setRetired(old.id, true);
 
     await tester.binding.setSurfaceSize(const Size(500, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('Fresh pair'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fresh pair'), findsOneWidget);
 
     final lastRun = DateFormat.yMMMd('en').format(DateTime(2026, 9, 25, 7));
     expect(find.text('Asics · 2 runs · $lastRun'), findsOneWidget);
@@ -232,12 +206,10 @@ void main() {
   testWidgets('retire and put back in use from the actions sheet', (
     tester,
   ) async {
-    late String id;
-    await tester.runAsync(() async {
-      id = (await repo().saveGear(name: 'Daily', isDefault: true)).id;
-    });
+    final id = (await repo().saveGear(name: 'Daily', isDefault: true)).id;
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('Daily'));
+    await tester.pumpAndSettle();
+    expect(find.text('Daily'), findsOneWidget);
 
     await tester.tap(find.text('Daily'));
     await tester.pumpAndSettle();
@@ -247,10 +219,13 @@ void main() {
     await tester.tap(find.text('Retire'));
     await tester.pumpAndSettle();
 
-    await _pumpUntil(tester, find.text('RETIRED'));
-    var row = (await tester.runAsync(
-      () => db.query('run_gear', where: 'id = ?', whereArgs: [id]),
-    ))!.single;
+    await tester.pumpAndSettle();
+    expect(find.text('RETIRED'), findsOneWidget);
+    var row = (await db.query(
+      'run_gear',
+      where: 'id = ?',
+      whereArgs: [id],
+    )).single;
     expect(row['retired_at'], isNotNull);
     // Retiring also clears the default flag.
     expect(row['is_default'], 0);
@@ -261,26 +236,23 @@ void main() {
     expect(find.text('Put back in use'), findsOneWidget);
     await tester.tap(find.text('Put back in use'));
     await tester.pumpAndSettle();
-    await _pumpUntilGone(tester, find.text('RETIRED'));
+    await tester.pumpAndSettle();
+    expect(find.text('RETIRED'), findsNothing);
 
-    row = (await tester.runAsync(
-      () => db.query('run_gear', where: 'id = ?', whereArgs: [id]),
-    ))!.single;
+    row = (await db.query('run_gear', where: 'id = ?', whereArgs: [id])).single;
     expect(row['retired_at'], isNull);
   });
 
   testWidgets('editing prefills the sheet and keeps the id', (tester) async {
-    late String id;
-    await tester.runAsync(() async {
-      id = (await repo().saveGear(
-        name: 'Old name',
-        brand: 'Hoka',
-        initialDistanceMeters: 50000,
-        retireDistanceMeters: 500000,
-      )).id;
-    });
+    final id = (await repo().saveGear(
+      name: 'Old name',
+      brand: 'Hoka',
+      initialDistanceMeters: 50000,
+      retireDistanceMeters: 500000,
+    )).id;
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('Old name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Old name'), findsOneWidget);
 
     await tester.tap(find.text('Old name'));
     await tester.pumpAndSettle();
@@ -297,31 +269,30 @@ void main() {
       'New name',
     );
     await tester.tap(find.text('Save'));
-    await tester.pump();
-    await _pumpUntil(tester, find.text('Hoka · No runs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hoka · No runs'), findsOneWidget);
 
+    expect(find.byType(TextFormField), findsNothing);
     expect(find.text('New name'), findsOneWidget);
-    final rows = (await tester.runAsync(() => db.query('run_gear')))!;
+    final rows = (await db.query('run_gear'));
     expect(rows.single['id'], id);
     expect(rows.single['name'], 'New name');
     expect(rows.single['retire_distance_meters'], 500000);
   });
 
   testWidgets('delete asks first and detaches the runs', (tester) async {
-    late String id;
-    await tester.runAsync(() async {
-      id = (await repo().saveGear(name: 'Doomed')).id;
-      await repo().saveGear(name: 'Keeper');
-      await _insertRun(
-        db,
-        id: 'run-1',
-        gearId: id,
-        meters: 8000,
-        startedAt: '2026-09-10T07:00:00',
-      );
-    });
+    final id = (await repo().saveGear(name: 'Doomed')).id;
+    await repo().saveGear(name: 'Keeper');
+    await _insertRun(
+      db,
+      id: 'run-1',
+      gearId: id,
+      meters: 8000,
+      startedAt: '2026-09-10T07:00:00',
+    );
     await tester.pumpWidget(_app());
-    await _pumpUntil(tester, find.text('Doomed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Doomed'), findsOneWidget);
 
     await tester.tap(find.text('Doomed'));
     await tester.pumpAndSettle();
@@ -333,45 +304,44 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.text('Doomed'), findsOneWidget);
-    expect(await tester.runAsync(() => db.query('run_gear')), hasLength(2));
+    expect(await db.query('run_gear'), hasLength(2));
 
     await tester.tap(find.text('Doomed'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pump();
-    await _pumpUntilGone(tester, find.text('Doomed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Doomed'), findsNothing);
 
     expect(find.text('Keeper'), findsOneWidget);
-    final run = (await tester.runAsync(() => db.query('run_activities')))!;
+    final run = (await db.query('run_activities'));
     expect(run.single['gear_id'], isNull);
-    expect(await tester.runAsync(() => db.query('run_gear')), hasLength(1));
+    expect(await db.query('run_gear'), hasLength(1));
   });
 
   testWidgets('renders in Portuguese with comma decimals', (tester) async {
     Intl.defaultLocale = 'pt_BR';
-    await tester.runAsync(() async {
-      final gear = await repo().saveGear(
-        name: 'Pegasus',
-        brand: 'Nike',
-        initialDistanceMeters: 50000,
-        isDefault: true,
-      );
-      await _insertRun(
-        db,
-        id: 'r1',
-        gearId: gear.id,
-        meters: 3270,
-        startedAt: '2026-09-20T07:00:00',
-      );
-      final old = await repo().saveGear(name: 'Velho');
-      await repo().setRetired(old.id, true);
-    });
+    final gear = await repo().saveGear(
+      name: 'Pegasus',
+      brand: 'Nike',
+      initialDistanceMeters: 50000,
+      isDefault: true,
+    );
+    await _insertRun(
+      db,
+      id: 'r1',
+      gearId: gear.id,
+      meters: 3270,
+      startedAt: '2026-09-20T07:00:00',
+    );
+    final old = await repo().saveGear(name: 'Velho');
+    await repo().setRetired(old.id, true);
     await tester.binding.setSurfaceSize(const Size(500, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_app(locale: 'pt'));
-    await _pumpUntil(tester, find.text('Pegasus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pegasus'), findsOneWidget);
 
     expect(find.text('Tênis'), findsOneWidget);
     expect(find.text('Adicionar tênis'), findsOneWidget);

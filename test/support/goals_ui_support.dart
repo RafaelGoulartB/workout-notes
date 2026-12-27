@@ -23,27 +23,6 @@ Future<void> initDateSymbolsForTests() async {
   await initializeDateFormatting('pt_BR');
 }
 
-/// Lets real async SQLite work finish, then pumps the frames it scheduled.
-Future<void> settleDb(WidgetTester tester, {int rounds = 6}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
-/// Pumps until [finder] matches (or gives up after a few seconds).
-Future<void> pumpUntilFound(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 100; i++) {
-    if (finder.evaluate().isNotEmpty) return;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
-
 /// Builds a [Goal] with sensible defaults for UI tests.
 Goal sampleGoal({
   String id = 'g1',
