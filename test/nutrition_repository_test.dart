@@ -141,50 +141,46 @@ void main() {
       },
     );
 
-    test('upserting the same gateway food is idempotent', () async {
-      final now = DateTime.now();
-      final first = await repository.upsertFoodWithDetails(
-        food: Food(
+    test(
+      'refreshing a product keeps its local id, favorite and usage',
+      () async {
+        final used = DateTime(2026, 3, 11, 18);
+        final product = Food(
           id: 'remote-1',
-          source: 'gateway',
+          source: FoodSource.openFoodFacts,
           externalId: 'gw-1',
           name: 'Greek Yogurt',
-          searchName: Food.normalizeForSearch('Greek Yogurt'),
-          fetchedAt: now,
-        ),
-        variants: const [
-          FoodVariant(
-            id: 'v_remote',
-            foodId: 'remote-1',
-            referenceAmount: 100,
-            referenceUnit: 'g',
-            values: NutritionValues(calories: 60, proteinG: 10),
-          ),
-        ],
-      );
-      final second = await repository.upsertFoodWithDetails(
-        food: Food(
-          id: 'remote-1',
-          source: 'gateway',
-          externalId: 'gw-1',
-          name: 'Greek Yogurt',
-          searchName: Food.normalizeForSearch('Greek Yogurt'),
-          fetchedAt: now,
-        ),
-        variants: const [
-          FoodVariant(
-            id: 'v_remote',
-            foodId: 'remote-1',
-            referenceAmount: 100,
-            referenceUnit: 'g',
-            values: NutritionValues(calories: 70, proteinG: 11),
-          ),
-        ],
-      );
-      expect(second.id, first.id);
-      final details = await repository.getFoodWithDetails(second.id);
-      expect(details!.variants.first.values.calories, 70);
-    });
+          searchName: 'greek yogurt',
+          fetchedAt: DateTime.now(),
+        );
+        const variant = FoodVariant(
+          id: 'v_remote',
+          foodId: 'remote-1',
+          referenceAmount: 100,
+          referenceUnit: 'g',
+          values: NutritionValues(calories: 60, proteinG: 10),
+        );
+        await repository.upsertFoodWithDetails(
+          food: product.copyWith(lastUsedAt: used, isFavorite: true),
+          variants: [variant],
+        );
+        final refreshed = await repository.upsertFoodWithDetails(
+          food: product.copyWith(id: 'remote-2'),
+          variants: [
+            variant.copyWith(
+              foodId: 'remote-2',
+              values: const NutritionValues(calories: 70, proteinG: 11),
+            ),
+          ],
+        );
+        expect(refreshed.id, product.id);
+        final details = (await repository.getFoodWithDetails(product.id))!;
+        expect(details.variants.single.values.calories, 70);
+        expect(details.variants.single.foodId, product.id);
+        expect(details.food.lastUsedAt, used);
+        expect(details.food.isFavorite, isTrue);
+      },
+    );
 
     test('ensures a meal log lazily and adds an item with snapshot', () async {
       final food = await repository.createManualFood(

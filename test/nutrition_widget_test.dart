@@ -6,7 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/ai_food_label_draft.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
-import 'package:workout_notes/models/nutrition/food_search_result.dart';
+import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/models/nutrition/meal_log_item.dart';
@@ -34,12 +34,12 @@ Widget _app(Widget child) => MaterialApp(
 );
 
 class _StubGateway implements NutritionGateway {
-  final NutritionGatewayResult<List<FoodSearchResult>> result;
+  final FutureOr<NutritionGatewayResult<List<FoodWithDetails>>> result;
   int searchCalls = 0;
   _StubGateway(this.result);
 
   @override
-  Future<NutritionGatewayResult<List<FoodSearchResult>>> search(
+  Future<NutritionGatewayResult<List<FoodWithDetails>>> search(
     String query, {
     int limit = 20,
   }) async {
@@ -48,43 +48,9 @@ class _StubGateway implements NutritionGateway {
   }
 
   @override
-  Future<NutritionGatewayResult<FoodSearchResult>> getFood(
-    String source,
-    String externalId,
-  ) async {
-    return NutritionGatewayResult.error(
-      const NutritionGatewayError('not_supported', 'not used in tests'),
-    );
-  }
-
-  @override
-  String? get baseUrl => 'https://stub.test';
-}
-
-class _ControlledGateway implements NutritionGateway {
-  final Completer<NutritionGatewayResult<List<FoodSearchResult>>> pending =
-      Completer<NutritionGatewayResult<List<FoodSearchResult>>>();
-  int searchCalls = 0;
-
-  @override
-  Future<NutritionGatewayResult<List<FoodSearchResult>>> search(
-    String query, {
-    int limit = 20,
-  }) {
-    searchCalls++;
-    return pending.future;
-  }
-
-  @override
-  Future<NutritionGatewayResult<FoodSearchResult>> getFood(
-    String source,
-    String externalId,
-  ) async => NutritionGatewayResult.error(
-    const NutritionGatewayError('not_supported', 'not used in tests'),
-  );
-
-  @override
-  String? get baseUrl => 'https://stub.test';
+  Future<NutritionGatewayResult<FoodWithDetails>> lookupBarcode(
+    String barcode,
+  ) => throw UnimplementedError();
 }
 
 void main() {
@@ -651,7 +617,7 @@ void main() {
         _app(
           FoodSearchScreen(
             gateway: _StubGateway(
-              NutritionGatewayResult.ok(const <FoodSearchResult>[]),
+              NutritionGatewayResult.ok(const <FoodWithDetails>[]),
             ),
             repository: repository,
             mealType: 'lunch',
@@ -674,7 +640,8 @@ void main() {
   testWidgets('A response is ignored when the typed query has changed', (
     tester,
   ) async {
-    final gateway = _ControlledGateway();
+    final pending = Completer<NutritionGatewayResult<List<FoodWithDetails>>>();
+    final gateway = _StubGateway(pending.future);
     await tester.runAsync(() async {
       await tester.pumpWidget(
         _app(FoodSearchScreen(gateway: gateway, repository: repository)),
@@ -695,7 +662,7 @@ void main() {
     // remote race without starting another SQLite query.
     await tester.enterText(find.byType(TextField), 'b');
     await tester.pump();
-    gateway.pending.complete(
+    pending.complete(
       NutritionGatewayResult.error(
         const NutritionGatewayError('network', 'stale failure'),
       ),

@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/models/nutrition/food_lookup.dart';
-import 'package:workout_notes/models/nutrition/food_search_result.dart';
 import 'package:workout_notes/models/nutrition/meal_log.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
@@ -46,20 +45,27 @@ class BarcodeLookup {
 /// food appears only in the first section that would list it.
 class EmptyQuerySections {
   const EmptyQuerySections({
-    required this.favorites,
-    required this.mealSuggestions,
-    required this.recents,
-    required this.allFoods,
-    required this.showSavedMeals,
-    required this.hasSuggestions,
+    this.favorites = const [],
+    this.mealSuggestions = const [],
+    this.recents = const [],
+    this.allFoods = const [],
+    this.savedMeals,
   });
 
-  final List<FoodSearchResult> favorites;
-  final List<FoodSearchResult> mealSuggestions;
-  final List<FoodSearchResult> recents;
-  final List<FoodSearchResult> allFoods;
-  final bool showSavedMeals;
-  final bool hasSuggestions;
+  final List<FoodWithDetails> favorites;
+  final List<FoodWithDetails> mealSuggestions;
+  final List<FoodWithDetails> recents;
+  final List<FoodWithDetails> allFoods;
+
+  /// Null when the saved-meals tab is hidden.
+  final List<SavedMealWithItems>? savedMeals;
+
+  bool get hasSuggestions =>
+      favorites.isNotEmpty ||
+      mealSuggestions.isNotEmpty ||
+      recents.isNotEmpty ||
+      allFoods.isNotEmpty ||
+      (savedMeals?.isNotEmpty ?? false);
 }
 
 /// State and data flow of the food search screen: local (debounced) and remote
@@ -92,76 +98,104 @@ class FoodSearchController extends ChangeNotifier {
   Timer? _localSearchDebounce;
   DateTime _lastRemoteSearchAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _remoteRequestGeneration = 0;
+  int _localRequestGeneration = 0;
   String _query = '';
   bool _disposed = false;
 
-  List<FoodSearchResult> _localResults = const [];
-  List<FoodSearchResult> _remoteResults = const [];
-  List<FoodSearchResult> _favorites = const [];
-  List<FoodSearchResult> _recents = const [];
-  List<FoodSearchResult> _allFoods = const [];
-  List<FoodSearchResult> _mealSuggestions = const [];
+  List<FoodWithDetails> _localResults = const [];
+  List<FoodWithDetails> _remoteResults = const [];
+  List<FoodWithDetails> _favorites = const [];
+  List<FoodWithDetails> _recents = const [];
+  List<FoodWithDetails>? _allFoods;
+  List<FoodWithDetails> _mealSuggestions = const [];
   List<MealTypeDefinition> _mealTypes = const [];
-  List<SavedMealWithItems> _savedMeals = const [];
+  List<SavedMealWithItems>? _savedMeals;
+  final _filterLoads = <FoodSearchFilter, Future<void>>{};
   FoodSearchFilter _activeFilter = FoodSearchFilter.all;
   String? _selectedMealType;
   String? _selectedMealName;
   bool _suggestionsLoading = true;
+  bool _loadingMeal = false;
   bool _isSearchingRemote = false;
   bool _isLoggingMeal = false;
   NutritionGatewayError? _remoteError;
   bool _showQueryTooShort = false;
 
-  List<FoodSearchResult> get localResults => _localResults;
-  List<FoodSearchResult> get remoteResults => _remoteResults;
-  List<FoodSearchResult> get allFoods => _allFoods;
+  List<FoodWithDetails> get localResults => _localResults;
+  List<FoodWithDetails> get remoteResults {
+    if (_remoteResults.isEmpty) return const [];
+    // A local search can finish after the remote response is cached.
+    final keys = {for (final row in _localResults) row.food.dedupKey};
+    return _remoteResults.where((row) => keys.add(row.food.dedupKey)).toList();
+  }
+
   List<MealTypeDefinition> get mealTypes => _mealTypes;
-  List<SavedMealWithItems> get savedMeals => _savedMeals;
   FoodSearchFilter get activeFilter => _activeFilter;
   String? get selectedMealType => _selectedMealType;
-  bool get suggestionsLoading => _suggestionsLoading;
+  bool get suggestionsLoading => switch (_activeFilter) {
+    FoodSearchFilter.all => _suggestionsLoading || _loadingMeal,
+    FoodSearchFilter.favorites => _suggestionsLoading,
+    _ => _filterLoads.containsKey(_activeFilter),
+  };
   bool get isSearchingRemote => _isSearchingRemote;
   bool get isLoggingMeal => _isLoggingMeal;
   NutritionGatewayError? get remoteError => _remoteError;
   bool get showQueryTooShort => _showQueryTooShort;
 
   /// The trimmed text currently typed in the search field.
-  String get query => _query.trim();
+  String get query => _query;
 
-  void setFilter(FoodSearchFilter filter) {
+  /// The full library and saved recipes are only needed on their own tabs.
+  /// Cache even empty lists and share in-flight reads across quick tab changes.
+  Future<void> setFilter(FoodSearchFilter filter) async {
     _activeFilter = filter;
+    final needsData = switch (filter) {
+      FoodSearchFilter.meals => _savedMeals == null,
+      FoodSearchFilter.myFoods => _allFoods == null,
+      _ => false,
+    };
+    final pending = needsData
+        ? _filterLoads.putIfAbsent(filter, () => _loadFilter(filter))
+        : null;
     _notify();
+    if (pending != null) await pending;
   }
 
-  // ------------------------------------------------------------------
-  // Suggestions
-  // ------------------------------------------------------------------
+  Future<void> _loadFilter(FoodSearchFilter filter) async {
+    try {
+      if (filter == FoodSearchFilter.meals) {
+        _savedMeals = await repository.getSavedMeals();
+      } else {
+        _allFoods = await repository.getAllFoods();
+      }
+    } catch (error) {
+      debugPrint('Failed to load $filter: $error');
+    } finally {
+      unawaited(_filterLoads.remove(filter));
+      if (_activeFilter == filter) _notify();
+    }
+  }
 
   Future<void> loadSuggestions() async {
     if (_disposed) return;
+    final meal = _selectedMealType;
     try {
-      final results = await Future.wait([
+      final (favorites, recents, types, suggestions) = await (
         repository.getFavoriteFoods(),
         repository.getRecentFoods(),
-        repository.getAllFoods(),
         repository.getMealTypes(),
-        repository.getSavedMeals(),
-        if (_selectedMealType != null)
-          repository.getMealSuggestions(_selectedMealType!),
-      ]);
+        meal == null
+            ? Future.value(const <FoodWithDetails>[])
+            : repository.getMealSuggestions(meal),
+      ).wait;
       if (_disposed) return;
-      _favorites = attachVariants(results[0] as List<FoodSearchResultLite>);
-      _recents = attachVariants(results[1] as List<FoodSearchResultLite>);
-      _allFoods = attachVariants(results[2] as List<FoodSearchResultLite>);
-      _mealTypes = results[3] as List<MealTypeDefinition>;
-      _savedMeals = results[4] as List<SavedMealWithItems>;
-      _mealSuggestions = _selectedMealType == null
-          ? const []
-          : attachVariants(results[5] as List<FoodSearchResultLite>);
-      _suggestionsLoading = false;
-      _notify();
-    } catch (_) {
-      if (_disposed) return;
+      _favorites = favorites;
+      _recents = recents;
+      _mealTypes = types;
+      if (meal == _selectedMealType) _mealSuggestions = suggestions;
+    } catch (error) {
+      debugPrint('Failed to load food suggestions: $error');
+    } finally {
       _suggestionsLoading = false;
       _notify();
     }
@@ -169,78 +203,59 @@ class FoodSearchController extends ChangeNotifier {
 
   /// Sections for the empty-query state under the active filter.
   EmptyQuerySections get emptyQuerySections {
-    final showFavorites =
-        (_activeFilter == FoodSearchFilter.all ||
-            _activeFilter == FoodSearchFilter.favorites) &&
-        _favorites.isNotEmpty;
-    final favoritesToShow = showFavorites
-        ? _favorites
-        : const <FoodSearchResult>[];
-    final shownFoodIds = favoritesToShow
-        .map((result) => result.food.id)
-        .toSet();
-    final mealSuggestionsToShow =
-        _activeFilter == FoodSearchFilter.all && _selectedMealType != null
-        ? _mealSuggestions
-              .where((result) => shownFoodIds.add(result.food.id))
-              .toList()
-        : const <FoodSearchResult>[];
-    shownFoodIds.addAll(mealSuggestionsToShow.map((result) => result.food.id));
-    final recentsToShow = _activeFilter == FoodSearchFilter.all
-        ? _recents.where((result) => shownFoodIds.add(result.food.id)).toList()
-        : const <FoodSearchResult>[];
-    final showAllFoods =
-        _activeFilter == FoodSearchFilter.myFoods && _allFoods.isNotEmpty;
-    final showSavedMeals = _activeFilter == FoodSearchFilter.meals;
-    final hasSuggestions =
-        showFavorites ||
-        mealSuggestionsToShow.isNotEmpty ||
-        recentsToShow.isNotEmpty ||
-        showAllFoods ||
-        (showSavedMeals && _savedMeals.isNotEmpty);
-    return EmptyQuerySections(
-      favorites: favoritesToShow,
-      mealSuggestions: mealSuggestionsToShow,
-      recents: recentsToShow,
-      allFoods: showAllFoods ? _allFoods : const [],
-      showSavedMeals: showSavedMeals,
-      hasSuggestions: hasSuggestions,
-    );
+    switch (_activeFilter) {
+      case FoodSearchFilter.meals:
+        return EmptyQuerySections(savedMeals: _savedMeals ?? const []);
+      case FoodSearchFilter.myFoods:
+        return EmptyQuerySections(allFoods: _allFoods ?? const []);
+      case FoodSearchFilter.favorites:
+        return EmptyQuerySections(favorites: _favorites);
+      case FoodSearchFilter.all:
+        final seen = {for (final entry in _favorites) entry.food.id};
+        bool unseen(FoodWithDetails entry) => seen.add(entry.food.id);
+        return EmptyQuerySections(
+          favorites: _favorites,
+          mealSuggestions: _mealSuggestions.where(unseen).toList(),
+          recents: _recents.where(unseen).toList(),
+        );
+    }
   }
 
-  Future<void> toggleFavorite(FoodSearchResult result) async {
-    final currently = result.food.isFavorite ?? false;
-    // Optimistic update so the star reacts instantly.
-    _replaceInLists(result, !currently);
-    _notify();
+  Future<void> toggleFavorite(FoodWithDetails result) async {
+    final food = result.food;
+    final favorite = !(food.isFavorite ?? false);
+    _replaceInLists(food.copyWith(isFavorite: favorite));
     try {
-      await repository.setFoodFavorite(result.food.id, !currently);
-      await loadSuggestions();
+      await repository.setFoodFavorite(food.id, favorite);
     } catch (_) {
-      if (_disposed) return;
-      _replaceInLists(result, currently);
-      _notify();
+      if (!_disposed) _replaceInLists(food);
+      return;
     }
+    // Only these lists change membership or order when a star changes.
+    try {
+      _favorites = await repository.getFavoriteFoods();
+      if (_activeFilter == FoodSearchFilter.myFoods) {
+        _allFoods = await repository.getAllFoods();
+      } else {
+        _allFoods = null;
+      }
+    } catch (error) {
+      debugPrint('Failed to refresh favorites: $error');
+    }
+    _notify();
   }
 
-  void _replaceInLists(FoodSearchResult result, bool isFavorite) {
-    FoodSearchResult withFlag(FoodSearchResult r) => FoodSearchResult(
-      food: r.food.copyWith(isFavorite: isFavorite),
-      primaryVariant: r.primaryVariant,
-      servings: r.servings,
-      isRemote: r.isRemote,
-    );
-    if (result.food.isFavorite != isFavorite) {
-      List<FoodSearchResult> replace(List<FoodSearchResult> items) => [
-        for (final r in items)
-          if (r.food.id == result.food.id) withFlag(r) else r,
-      ];
-      _localResults = replace(_localResults);
-      _favorites = replace(_favorites);
-      _recents = replace(_recents);
-      _allFoods = replace(_allFoods);
-      _mealSuggestions = replace(_mealSuggestions);
-    }
+  void _replaceInLists(Food food) {
+    List<FoodWithDetails> replace(List<FoodWithDetails> items) => [
+      for (final row in items)
+        if (row.food.id == food.id) row.withFood(food) else row,
+    ];
+    _localResults = replace(_localResults);
+    _favorites = replace(_favorites);
+    _recents = replace(_recents);
+    if (_allFoods != null) _allFoods = replace(_allFoods!);
+    _mealSuggestions = replace(_mealSuggestions);
+    _notify();
   }
 
   // ------------------------------------------------------------------
@@ -249,45 +264,38 @@ class FoodSearchController extends ChangeNotifier {
 
   /// Called on every change of the search field with its current text.
   void onQueryChanged(String value) {
-    _query = value;
-    // Invalidate a request that may still be in flight. Its response must
-    // never be rendered under the newly typed query.
+    final term = value.trim();
+    if (_query == term) return;
+    _query = term;
     _remoteRequestGeneration++;
-    if (value.trim().isNotEmpty) _activeFilter = FoodSearchFilter.all;
-    if (value.trim().length < 2) {
-      _localResults = const [];
-      _remoteResults = const [];
-      _remoteError = null;
-      _isSearchingRemote = false;
-      _showQueryTooShort = value.trim().isNotEmpty;
-      _notify();
-      return;
-    }
+    _localRequestGeneration++;
+    _localSearchDebounce?.cancel();
+    _localResults = const [];
     _remoteResults = const [];
     _remoteError = null;
     _isSearchingRemote = false;
+    if (query.isNotEmpty) _activeFilter = FoodSearchFilter.all;
+    _showQueryTooShort = query.length == 1;
+    if (query.length >= 2) {
+      _localSearchDebounce = Timer(
+        const Duration(milliseconds: 250),
+        () => _searchLocal(term),
+      );
+    }
     _notify();
-    _scheduleLocal(value);
   }
 
-  void _scheduleLocal(String query) {
-    _showQueryTooShort = false;
+  Future<void> _searchLocal(String term) async {
+    final request = ++_localRequestGeneration;
+    List<FoodWithDetails> results;
+    try {
+      results = await repository.searchLocalFoods(term);
+    } catch (_) {
+      results = const [];
+    }
+    if (_disposed || request != _localRequestGeneration) return;
+    _localResults = results;
     _notify();
-    _localSearchDebounce?.cancel();
-    // Debounce: one DB search + hydration per pause in typing instead
-    // of one per keystroke.
-    _localSearchDebounce = Timer(const Duration(milliseconds: 250), () async {
-      try {
-        final results = await repository.searchLocalFoods(query);
-        if (_disposed || _query != query) return;
-        _localResults = attachVariants(results);
-        _notify();
-      } catch (_) {
-        if (_disposed) return;
-        _localResults = const [];
-        _notify();
-      }
-    });
   }
 
   Future<void> searchRemote(String rawQuery) async {
@@ -323,71 +331,54 @@ class FoodSearchController extends ChangeNotifier {
       return;
     }
     final hydrated = await _hydrateRemote(result.data ?? const []);
+    if (hydrated.isNotEmpty && !_disposed) {
+      // Writes can finish while the user is switching back to a filter.
+      _allFoods = null;
+      _savedMeals = null;
+      if (_activeFilter == FoodSearchFilter.myFoods ||
+          _activeFilter == FoodSearchFilter.meals) {
+        await setFilter(_activeFilter);
+      }
+    }
     if (!_isCurrentRemoteRequest(generation, query)) return;
-    _remoteResults = mergeWithLocal(hydrated, _localResults);
+    _remoteResults = hydrated;
     _isSearchingRemote = false;
     _remoteError = null;
     _notify();
-    // The upsert refreshed the cached rows; reload the local section so
-    // it never displays stale values for foods that were just updated.
-    _scheduleLocal(query);
+    if (hydrated.isNotEmpty) {
+      _localSearchDebounce?.cancel();
+      await _searchLocal(query);
+    }
   }
 
   bool _isCurrentRemoteRequest(int generation, String query) {
     return !_disposed &&
         generation == _remoteRequestGeneration &&
-        _query.trim() == query;
+        _query == query;
   }
 
-  /// Persists each remote result (food + variant + servings) into the
-  /// local cache so it shows up in future searches even offline, and
-  /// returns the hydrated rows for display.
-  Future<List<FoodSearchResult>> _hydrateRemote(
-    List<FoodSearchResult> results,
+  Future<FoodWithDetails> _cache(FoodWithDetails details) async {
+    final saved = await repository.upsertFoodWithDetails(
+      food: details.food,
+      variants: details.variants,
+      servings: details.servings,
+    );
+    return details.withFood(saved);
+  }
+
+  Future<List<FoodWithDetails>> _hydrateRemote(
+    List<FoodWithDetails> results,
   ) async {
-    final hydrated = <FoodSearchResult>[];
+    final hydrated = <FoodWithDetails>[];
     for (final result in results) {
-      final variant = result.primaryVariant;
-      if (variant == null) continue;
+      if (result.variants.isEmpty) continue;
       try {
-        await repository.upsertFoodWithDetails(
-          food: result.food,
-          variants: [variant],
-          servings: {variant.id: result.servings},
-        );
-        hydrated.add(result);
-      } catch (_) {
-        // Skip foods that failed to persist rather than failing the
-        // whole search.
+        hydrated.add(await _cache(result));
+      } catch (error) {
+        debugPrint('Failed to cache a food search result: $error');
       }
     }
     return hydrated;
-  }
-
-  static List<FoodSearchResult> attachVariants(
-    List<FoodSearchResultLite> results,
-  ) {
-    return results.map<FoodSearchResult>((entry) {
-      final primaryVariant = entry.primaryVariant;
-      return FoodSearchResult(
-        food: entry.food,
-        primaryVariant: primaryVariant,
-        servings: primaryVariant == null
-            ? const []
-            : entry.servings[primaryVariant.id] ?? const [],
-        isRemote: false,
-      );
-    }).toList();
-  }
-
-  /// Remote results minus the foods already listed locally.
-  @visibleForTesting
-  static List<FoodSearchResult> mergeWithLocal(
-    List<FoodSearchResult> remote,
-    List<FoodSearchResult> local,
-  ) {
-    final keys = <String>{for (final r in local) r.food.dedupKey};
-    return remote.where((r) => keys.add(r.food.dedupKey)).toList();
   }
 
   // ------------------------------------------------------------------
@@ -416,17 +407,16 @@ class FoodSearchController extends ChangeNotifier {
     _selectedMealType = mealType;
     _selectedMealName = name;
     _mealSuggestions = const [];
-    _suggestionsLoading = true;
+    _loadingMeal = true;
     _notify();
     try {
       final suggestions = await repository.getMealSuggestions(mealType);
-      if (_disposed || _selectedMealType != mealType) return;
-      _mealSuggestions = attachVariants(suggestions);
-      _suggestionsLoading = false;
-      _notify();
-    } catch (_) {
-      if (!_disposed) {
-        _suggestionsLoading = false;
+      if (_selectedMealType == mealType) _mealSuggestions = suggestions;
+    } catch (error) {
+      debugPrint('Failed to load meal suggestions: $error');
+    } finally {
+      if (_selectedMealType == mealType) {
+        _loadingMeal = false;
         _notify();
       }
     }
@@ -452,12 +442,7 @@ class FoodSearchController extends ChangeNotifier {
   Future<NutritionSelection?> selectionForCreatedFood(Food created) async {
     final details = await repository.getFoodWithDetails(created.id);
     if (details == null || details.variants.isEmpty) return null;
-    final variant = details.variants.first;
-    return NutritionSelection(
-      food: details.food,
-      primaryVariant: variant,
-      servings: details.servings[variant.id] ?? const [],
-    );
+    return NutritionSelection.fromDetails(details);
   }
 
   /// Resolves a scan: local cache first (no network for known products), then
@@ -467,24 +452,17 @@ class FoodSearchController extends ChangeNotifier {
     if (code == null) {
       return const BarcodeLookup(BarcodeLookupKind.invalidCode);
     }
-    // 1. Local cache: no network call needed for known products.
     final local = await repository.getFoodByBarcode(code);
     if (local != null) {
-      final variant = local.variants.isEmpty ? null : local.variants.first;
-      if (variant == null) {
+      if (local.variants.isEmpty) {
         return const BarcodeLookup(BarcodeLookupKind.cachedWithoutVariant);
       }
       return BarcodeLookup(
         BarcodeLookupKind.found,
-        selection: NutritionSelection(
-          food: local.food,
-          primaryVariant: variant,
-          servings: local.servings[variant.id] ?? const [],
-        ),
+        selection: NutritionSelection.fromDetails(local),
       );
     }
-    // 2. Open Food Facts by barcode.
-    final result = await gateway.getFood(FoodSource.openFoodFacts, code);
+    final result = await gateway.lookupBarcode(code);
     if (result.error != null) {
       return BarcodeLookup(
         BarcodeLookupKind.gatewayError,
@@ -492,26 +470,19 @@ class FoodSearchController extends ChangeNotifier {
       );
     }
     final remote = result.data;
-    final variant = remote?.primaryVariant;
-    if (remote == null || variant == null) {
+    if (remote == null || remote.variants.isEmpty) {
       return const BarcodeLookup(BarcodeLookupKind.notFound);
     }
+    FoodWithDetails details;
     try {
-      await repository.upsertFoodWithDetails(
-        food: remote.food,
-        variants: [variant],
-        servings: {variant.id: remote.servings},
-      );
+      details = await _cache(remote);
     } catch (error) {
       debugPrint('Caching the scanned food failed: $error');
+      details = remote;
     }
     return BarcodeLookup(
       BarcodeLookupKind.found,
-      selection: NutritionSelection(
-        food: remote.food,
-        primaryVariant: variant,
-        servings: remote.servings,
-      ),
+      selection: NutritionSelection.fromDetails(details),
     );
   }
 
