@@ -40,7 +40,9 @@ class _SleepMonitorResultScreenState extends State<SleepMonitorResultScreen>
     if (session != null && session.sleepEntryId != null) {
       // The entry is an extra: a failed read must not hide the session.
       try {
-        entry = await _repository.getSleepEntry(session.sleepEntryId!);
+        entry = await DatabaseHelper.instance.sleepRepo.getById(
+          session.sleepEntryId!,
+        );
       } catch (error) {
         debugPrint('Could not load the linked sleep entry: $error');
       }

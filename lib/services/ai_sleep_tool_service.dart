@@ -8,6 +8,7 @@ import 'package:workout_notes/services/ai_tool_math.dart';
 import 'package:workout_notes/services/ai_tool_spec.dart';
 import 'package:workout_notes/services/sleep_goal_service.dart';
 import 'package:workout_notes/utils/date_utils.dart';
+import 'package:workout_notes/utils/sleep_stats.dart';
 
 /// Where a night's sleep duration came from, best source first.
 abstract final class AiSleepDurationSource {
@@ -165,9 +166,9 @@ class AiSleepNight {
   ) {
     if (bedtimes.length < 2 || wakeTimes.length < 2) return null;
     double score(List<double> values) {
-      final center = AiToolMath.circularMeanMinutes(values);
+      final center = circularMeanMinutes(values);
       final deviation = AiToolMath.average(
-        values.map((v) => AiToolMath.circularDistanceMinutes(v, center)),
+        values.map((v) => circularDistanceMinutes(v, center)),
       )!;
       return (100 * (1 - math.min(deviation, 180) / 180)).clamp(0, 100);
     }
@@ -319,10 +320,10 @@ class AiSleepToolService {
       'regularity_score': AiSleepNight.regularityScore(bedtimes, wakes),
       'avg_bedtime': bedtimes.isEmpty
           ? null
-          : AiToolMath.clock(AiToolMath.circularMeanMinutes(bedtimes).round()),
+          : AiToolMath.clock(circularMeanMinutes(bedtimes).round()),
       'avg_wake': wakes.isEmpty
           ? null
-          : AiToolMath.clock(AiToolMath.circularMeanMinutes(wakes).round()),
+          : AiToolMath.clock(circularMeanMinutes(wakes).round()),
       'goal_min': goal,
       'avg_vs_goal_min': average == null ? null : average - goal,
       'goal_achievement_pct': average == null ? null : average / goal * 100,

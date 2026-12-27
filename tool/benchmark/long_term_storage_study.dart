@@ -1066,9 +1066,7 @@ Future<Map<String, Duration>> _measureQueries(Database db, DateTime now) async {
         await workout.getWorkout(workoutId);
         await workout.getExercisesWithSets(workoutId);
       },
-    'painel do sono': () => app.sleepRepo.getDashboardStats(),
-    'noites recentes (20)': () =>
-        app.sleepMonitorRepo.getNightSummaries(limit: 20),
+    'noites recentes (30)': () => app.sleepRepo.getNightSummaries(limit: 30),
     'diário de refeições': () => nutrition.getDayMeals(day),
     'resumo nutricional do dia': () => nutrition.getDailySummary(day),
     'nutrição (30 dias)': () => nutrition.getDailyNutritionHistoryForRange(

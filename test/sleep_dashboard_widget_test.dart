@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_entry.dart';
+import 'package:workout_notes/models/sleep_night_summary.dart';
+import 'package:workout_notes/screens/sleep/sleep_tracker_screen.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/sleep/sleep_duration_chart.dart';
 import 'package:workout_notes/widgets/sleep/sleep_history_row.dart';
 import 'package:workout_notes/widgets/sleep/sleep_last_night_card.dart';
@@ -11,6 +14,10 @@ import 'package:workout_notes/widgets/sleep/sleep_schedule_chart.dart';
 import 'package:workout_notes/widgets/sleep/sleep_trend_card.dart';
 import 'package:workout_notes/widgets/sleep/sleep_ui.dart';
 import 'package:workout_notes/widgets/sleep/sleep_week_card.dart';
+
+import 'support/sql_capture.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 Widget _localized(Widget child, {ThemeData? theme}) => MaterialApp(
   locale: const Locale('en'),
@@ -85,7 +92,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('week card shows the week numbers and switches charts', (
+  testWidgets('weekly metrics and chart tooltips agree across midnight', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 900);
@@ -96,7 +103,6 @@ void main() {
     await tester.pumpWidget(
       _localized(
         SleepWeekCard(
-          stats: _stats(),
           entries: [
             _entry(
               date: days[5],
@@ -115,43 +121,13 @@ void main() {
 
     // Average of 6h 30min and 8h 0min.
     expect(find.text('7h 15min'), findsOneWidget);
-    expect(find.text('92%'), findsOneWidget);
-    expect(find.text('88%'), findsOneWidget);
-    expect(find.text('6/7'), findsOneWidget);
+    expect(find.text('94%'), findsOneWidget);
+    expect(find.text('81%'), findsOneWidget);
+    expect(find.text('2/7'), findsOneWidget);
     // The schedule is the default view.
     expect(find.byType(SleepScheduleChart), findsOneWidget);
     expect(find.byKey(const Key('sleep-schedule-chart')), findsOneWidget);
 
-    await tester.tap(find.text('Duration'));
-    await tester.pump();
-    expect(find.byType(SleepDurationChart), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('schedule chart renders sleep windows across midnight', (
-    tester,
-  ) async {
-    final days = _days();
-    await tester.pumpWidget(
-      _localized(
-        SleepScheduleChart(
-          entries: [
-            _entry(
-              date: days[5],
-              actualSleepMinutes: 390,
-              bedtimeMinutes: 1430,
-              wakeTimeMinutes: 430,
-            ),
-            _entry(date: days[6], bedtimeMinutes: 10, wakeTimeMinutes: 450),
-          ],
-          days: days,
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.byType(BarChart), findsOneWidget);
-    expect(find.byKey(const Key('sleep-schedule-chart')), findsOneWidget);
     expect(find.text('Avg. bedtime 00:00'), findsOneWidget);
     expect(find.text('Avg. wake-up 07:20'), findsOneWidget);
 
@@ -178,8 +154,62 @@ void main() {
         .getTooltipItem(missingGroup, 0, missingGroup.barRods.first, 0);
     expect(missingTooltip?.text, contains('No sleep record for this day'));
     expect(chart.data.barTouchData.allowTouchBarBackDraw, isTrue);
+
+    await tester.tap(find.text('Duration'));
+    await tester.pump();
+    expect(find.byType(SleepDurationChart), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'browsing past weeks and paging history keeps the latest night in place',
+    (tester) async {
+      final (database, log) = await installCountingTestDb();
+      addTearDown(uninstallTestDb);
+      final today = dayOf(DateTime.now());
+      for (var i = 0; i < 33; i++) {
+        await database.insert(
+          'sleep_entries',
+          _entry(date: addDays(today, -i)).toMap(),
+        );
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(500, 5000);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const TestApp.en(SleepTrackerScreen()));
+      await tester.pumpAndSettle();
+      expect(find.byType(SleepHistoryRow), findsNWidgets(5));
+      expect(
+        log.statements.where((q) => q == 'query sleep_entries'),
+        hasLength(1),
+      );
+
+      log.clear();
+      for (var week = 1; week <= 4; week++) {
+        await tester.tap(find.byKey(const Key('sleep-previous-week')));
+        await tester.pumpAndSettle();
+        final card = tester.widget<SleepWeekCard>(find.byType(SleepWeekCard));
+        expect(card.entries.first.date, addDays(today, -7 * week));
+        expect(card.entries.length, week == 4 ? 5 : 7);
+      }
+      // Only the fourth week extends past the first 30 nights.
+      expect(log.reads, 1);
+      final latest = tester.widget<SleepLastNightCard>(
+        find.byType(SleepLastNightCard),
+      );
+      expect(latest.entry.date, today);
+
+      final more = find.text('Load 5 more');
+      for (var page = 0; page < 6; page++) {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(SleepHistoryRow), findsNWidgets(33));
+      expect(more, findsNothing);
+    },
+    // The dashboard uses local history without the Android monitoring channel.
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('duration chart pairs recorded and actual sleep per night', (
     tester,
@@ -213,8 +243,7 @@ void main() {
   testWidgets('trend card needs two nights and then shows the average', (
     tester,
   ) async {
-    final today = DateTime.now();
-    final day = DateTime(today.year, today.month, today.day);
+    final day = dayOf(DateTime.now());
     await tester.pumpWidget(
       _localized(
         SleepTrendCard(
@@ -234,10 +263,7 @@ void main() {
         SleepTrendCard(
           entries: [
             _entry(date: day, actualSleepMinutes: 420),
-            _entry(
-              date: day.subtract(const Duration(days: 1)),
-              actualSleepMinutes: 510,
-            ),
+            _entry(date: addDays(day, -1), actualSleepMinutes: 510),
           ],
           end: day,
           goalMinutes: 480,
@@ -258,15 +284,18 @@ void main() {
     await tester.pumpWidget(
       _localized(
         SleepHistoryRow(
-          entry: SleepEntry(
-            id: 'night',
-            date: DateTime(2026, 7, 26),
-            sleepMinutes: 450,
-            estimatedSleepMinutes: 400,
-            bedtimeMinutes: 1400,
-            wakeTimeMinutes: 410,
-            timeInBedMinutes: 450,
-            createdAt: DateTime(2026, 7, 26),
+          night: SleepNightSummary(
+            session: null,
+            entry: SleepEntry(
+              id: 'night',
+              date: DateTime(2026, 7, 26),
+              sleepMinutes: 450,
+              estimatedSleepMinutes: 400,
+              bedtimeMinutes: 1400,
+              wakeTimeMinutes: 410,
+              timeInBedMinutes: 450,
+              createdAt: DateTime(2026, 7, 26),
+            ),
           ),
           goalMinutes: 480,
           onTap: () {},
@@ -281,25 +310,9 @@ void main() {
   });
 }
 
-SleepDashboardStats _stats() => const SleepDashboardStats(
-  latest: null,
-  average7Days: 450,
-  average30Days: 440,
-  actualAverage7Days: 420,
-  actualAverage30Days: 410,
-  minimum30Days: 360,
-  maximum30Days: 510,
-  recordedDays7Days: 6,
-  recordedDays30Days: 24,
-  efficiency7Days: 88,
-  efficiency30Days: 87,
-  regularity7Days: 92,
-  regularitySampleCount: 6,
-);
-
 List<DateTime> _days() {
   final end = DateTime(2026, 7, 26);
-  return List.generate(7, (index) => end.subtract(Duration(days: 6 - index)));
+  return List.generate(7, (index) => addDays(end, index - 6));
 }
 
 SleepEntry _entry({

@@ -27,7 +27,7 @@ class SleepTrendCard extends StatelessWidget {
     this.deepMinutesByEntry = const {},
   });
 
-  static const _days = 30;
+  static const days = 30;
 
   @override
   Widget build(BuildContext context) {
@@ -35,11 +35,11 @@ class SleepTrendCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final loc = AppLocalizations.of(context)!;
     final last = dayOf(end);
-    final start = addDays(last, -(_days - 1));
+    final start = addDays(last, -(days - 1));
     final byDate = {for (final entry in entries) dateKey(entry.date): entry};
     final sleepSpots = <FlSpot>[];
     final deepSpots = <FlSpot>[];
-    for (var index = 0; index < _days; index++) {
+    for (var index = 0; index < days; index++) {
       final entry = byDate[dateKey(addDays(start, index))];
       if (entry == null) continue;
       sleepSpots.add(
@@ -115,7 +115,7 @@ class SleepTrendCard extends StatelessWidget {
             child: LineChart(
               LineChartData(
                 minX: 0,
-                maxX: _days - 1,
+                maxX: days - 1,
                 minY: 0,
                 maxY: maxY,
                 gridData: FlGridData(
@@ -187,7 +187,7 @@ class SleepTrendCard extends StatelessWidget {
                       getTitlesWidget: (value, meta) {
                         // Weekly ticks counted back from today, so the last
                         // label is always the current day and none overlap.
-                        final fromEnd = (_days - 1) - value.toInt();
+                        final fromEnd = (days - 1) - value.toInt();
                         if (value != value.roundToDouble() ||
                             fromEnd % 7 != 0) {
                           return const SizedBox.shrink();

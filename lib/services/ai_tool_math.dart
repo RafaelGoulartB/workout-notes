@@ -112,27 +112,6 @@ abstract final class AiToolMath {
     return denominator == 0 ? null : numerator / denominator;
   }
 
-  /// Mean of clock times in minutes since midnight, treating them as points
-  /// on a circle so 23:50 and 00:10 average to midnight.
-  static double circularMeanMinutes(List<double> values) {
-    var sinSum = 0.0;
-    var cosSum = 0.0;
-    for (final value in values) {
-      final angle = value / 1440 * 2 * math.pi;
-      sinSum += math.sin(angle);
-      cosSum += math.cos(angle);
-    }
-    var angle = math.atan2(sinSum, cosSum);
-    if (angle < 0) angle += 2 * math.pi;
-    return angle / (2 * math.pi) * 1440;
-  }
-
-  /// Shortest distance in minutes between two clock times.
-  static double circularDistanceMinutes(double first, double second) {
-    final direct = (first - second).abs();
-    return math.min(direct, 1440 - direct);
-  }
-
   /// `HH:mm` of a minutes-after-midnight value (wraps past 24 h).
   static String? clock(Object? raw) {
     final minutes = (raw as num?)?.toInt();

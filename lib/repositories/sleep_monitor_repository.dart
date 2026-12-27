@@ -1,10 +1,10 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/models/sleep_entry.dart';
 import 'package:workout_notes/models/sleep_monitor_segment.dart';
 import 'package:workout_notes/models/sleep_monitor_session.dart';
-import 'package:workout_notes/models/sleep_night_summary.dart';
 import 'package:workout_notes/models/sleep_stage_summary.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
 import 'package:workout_notes/services/sleep_stage_analysis_service.dart';
@@ -14,9 +14,6 @@ import 'package:workout_notes/utils/date_utils.dart';
 /// SQLite persistence and native-spool import for sleep monitoring.
 class SleepMonitorRepository extends BaseRepository {
   static const _minimumSleepEntryDuration = Duration(minutes: 1);
-
-  final SleepEntryRepositoryAdapter _sleepEntries =
-      SleepEntryRepositoryAdapter();
 
   Future<List<SleepMonitorSession>> getUnestimatedSessions() async {
     final database = await db;
@@ -56,45 +53,6 @@ class SleepMonitorRepository extends BaseRepository {
       limit: 1,
     );
     return rows.isEmpty ? null : SleepMonitorSession.fromMap(rows.first);
-  }
-
-  Future<List<SleepNightSummary>> getNightSummaries({
-    int? limit,
-    int? offset,
-  }) async {
-    final database = await db;
-    final entryRows = await database.query(
-      'sleep_entries',
-      orderBy: 'date DESC, created_at DESC',
-      limit: limit,
-      offset: offset,
-    );
-    final entries = entryRows.map(SleepEntry.fromMap).toList(growable: false);
-    if (entries.isEmpty) return const [];
-
-    final entryIds = entries.map((entry) => entry.id).toList(growable: false);
-    final placeholders = List.filled(entryIds.length, '?').join(',');
-    final sessionRows = await database.query(
-      'sleep_monitor_sessions',
-      where: 'sleep_entry_id IN ($placeholders)',
-      whereArgs: entryIds,
-      orderBy: 'started_at DESC',
-    );
-    final sessionsByEntry = <String, SleepMonitorSession>{};
-    for (final row in sessionRows) {
-      final session = SleepMonitorSession.fromMap(row);
-      final entryId = session.sleepEntryId;
-      if (entryId != null) sessionsByEntry.putIfAbsent(entryId, () => session);
-    }
-
-    return entries
-        .map((entry) {
-          return SleepNightSummary(
-            entry: entry,
-            session: sessionsByEntry[entry.id],
-          );
-        })
-        .toList(growable: false);
   }
 
   Future<void> deleteSession(String sessionId) async {
@@ -244,7 +202,10 @@ class SleepMonitorRepository extends BaseRepository {
 
       SleepEntry? entry;
       if (canCreateSleepEntry) {
-        entry = await _sleepEntries.getByDate(txn, localDate);
+        entry = await DatabaseHelper.instance.sleepRepo.getByDate(
+          localDate,
+          executor: txn,
+        );
         if (entry == null) {
           entry = SleepEntry(
             id: const Uuid().v4(),
@@ -452,7 +413,10 @@ class SleepMonitorRepository extends BaseRepository {
       final entryId = current.sleepEntryId;
       final previous = current.estimatedSleepMinutes;
       if (entryId == null || previous == null) return;
-      final entry = await _sleepEntries.getById(txn, entryId);
+      final entry = await DatabaseHelper.instance.sleepRepo.getById(
+        entryId,
+        executor: txn,
+      );
       if (entry == null ||
           entry.source != 'monitored' ||
           entry.estimatedSleepMinutes != previous) {
@@ -470,36 +434,5 @@ class SleepMonitorRepository extends BaseRepository {
       );
     });
     return refreshed;
-  }
-
-  Future<SleepEntry?> getSleepEntry(String id) async =>
-      _sleepEntries.getById(await db, id);
-}
-
-/// Small transaction-aware adapter that keeps sleep merging inside the same
-/// SQLite transaction as session import.
-class SleepEntryRepositoryAdapter {
-  Future<SleepEntry?> getByDate(
-    DatabaseExecutor database,
-    DateTime date,
-  ) async {
-    final value = dateKey(date);
-    final rows = await database.query(
-      'sleep_entries',
-      where: 'date = ?',
-      whereArgs: [value],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : SleepEntry.fromMap(rows.first);
-  }
-
-  Future<SleepEntry?> getById(DatabaseExecutor database, String id) async {
-    final rows = await database.query(
-      'sleep_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : SleepEntry.fromMap(rows.first);
   }
 }

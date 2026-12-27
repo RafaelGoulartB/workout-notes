@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/models/sleep_entry.dart';
 import 'package:workout_notes/models/sleep_night_summary.dart';
 import 'package:workout_notes/widgets/sleep/sleep_ui.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
@@ -8,17 +7,15 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 /// One night in the sleep history: date badge, duration, time window, the
 /// stage split when measured, and efficiency on the right.
 class SleepHistoryRow extends StatelessWidget {
-  final SleepEntry entry;
-  final SleepNightSummary? summary;
+  final SleepNightSummary night;
   final int goalMinutes;
   final VoidCallback onTap;
 
   const SleepHistoryRow({
     super.key,
-    required this.entry,
+    required this.night,
     required this.goalMinutes,
     required this.onTap,
-    this.summary,
   });
 
   @override
@@ -26,6 +23,7 @@ class SleepHistoryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final loc = AppLocalizations.of(context)!;
+    final entry = night.entry;
     final slept = entry.effectiveSleepMinutes;
     final window = SleepUi.window(entry.bedtimeMinutes, entry.wakeTimeMinutes);
     final subtitle = [
@@ -33,7 +31,7 @@ class SleepHistoryRow extends StatelessWidget {
       if (entry.timeInBedMinutes != null)
         '${loc.sleepInBedShort} ${SleepUi.duration(loc, entry.timeInBedMinutes)}',
     ].join(' · ');
-    final session = summary?.session;
+    final session = night.session;
     final efficiency = entry.efficiency;
 
     return InkWell(
@@ -78,7 +76,7 @@ class SleepHistoryRow extends StatelessWidget {
                         fontFeatures: AppUi.tabular,
                       ),
                     ),
-                  if ((summary?.hasStages ?? false) && session != null) ...[
+                  if (night.hasStages && session != null) ...[
                     const SizedBox(height: 6),
                     SleepStageBar(session: session, height: 5),
                   ],

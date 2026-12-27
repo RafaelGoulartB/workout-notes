@@ -181,11 +181,11 @@ void main() {
       expect(review.current.averageCalories, 590);
       expect(review.current.averageProtein, 26);
       expect(review.current.protein.length, 2);
-      expect(review.current.sleepMinutes, 440);
-      expect(review.current.regularity, greaterThan(85));
+      expect(review.current.sleep.averageMinutes, 440);
+      expect(review.current.sleep.regularity, greaterThan(85));
       expect(review.previous.averageCalories, isNull);
-      expect(review.previous.sleepMinutes, isNull);
-      expect(review.previous.regularity, isNull);
+      expect(review.previous.sleep.averageMinutes, isNull);
+      expect(review.previous.sleep.regularity, isNull);
       expect(review.previous.distance, isNull);
       expect(review.current.volume, isNull);
       expect(review.liftGain, isNull);

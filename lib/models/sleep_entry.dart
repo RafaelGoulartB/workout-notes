@@ -114,36 +114,4 @@ class SleepEntry {
   }
 }
 
-class SleepDashboardStats {
-  final SleepEntry? latest;
-  final double? average7Days;
-  final double? average30Days;
-  final double? actualAverage7Days;
-  final double? actualAverage30Days;
-  final int? minimum30Days;
-  final int? maximum30Days;
-  final int recordedDays7Days;
-  final int recordedDays30Days;
-  final double? efficiency7Days;
-  final double? efficiency30Days;
-  final double? regularity7Days;
-  final int regularitySampleCount;
-
-  const SleepDashboardStats({
-    required this.latest,
-    required this.average7Days,
-    required this.average30Days,
-    required this.actualAverage7Days,
-    required this.actualAverage30Days,
-    required this.minimum30Days,
-    required this.maximum30Days,
-    required this.recordedDays7Days,
-    required this.recordedDays30Days,
-    required this.efficiency7Days,
-    required this.efficiency30Days,
-    required this.regularity7Days,
-    required this.regularitySampleCount,
-  });
-}
-
 const _sentinel = Object();
