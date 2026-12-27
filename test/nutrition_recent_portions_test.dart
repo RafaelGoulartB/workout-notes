@@ -171,20 +171,6 @@ void main() {
     expect((await recent(variant: variant)).single.quantity, 125);
   });
 
-  Future<void> waitForChips(WidgetTester tester) async {
-    for (
-      var i = 0;
-      i < 100 && find.byType(ChoiceChip).evaluate().isEmpty;
-      i++
-    ) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
-  }
-
   Widget app(Widget child, {String language = 'en'}) => MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -201,11 +187,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 800);
       addTearDown(tester.view.reset);
-      await tester.runAsync(() async {
-        await AppLocale.apply('pt');
-        await log(72.125);
-        await log(1.5, serving: _pot);
-      });
+      await AppLocale.apply('pt');
+      await log(72.125);
+      await log(1.5, serving: _pot);
       addTearDown(() => AppLocale.apply('en'));
       NutritionQuantitySelection? selection;
       await tester.pumpWidget(
@@ -232,7 +216,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(field(tester), '100');
       await tester.enterText(find.byType(TextField), '55');
-      await waitForChips(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Porções recentes'), findsOneWidget);
       expect(field(tester), '55');
       await tester.tap(find.text('72,125 g'));
@@ -243,9 +227,7 @@ void main() {
       expect(field(tester), '1,5');
       expect(find.text('216'), findsOneWidget);
       expect(selection, isNull);
-      await tester.runAsync(() async {
-        expect(await db.query('meal_log_items'), hasLength(2));
-      });
+      expect(await db.query('meal_log_items'), hasLength(2));
       await tester.tap(find.text('Salvar'));
       await tester.pumpAndSettle();
       expect(selection!.conversion.serving, same(_pot));
@@ -258,11 +240,9 @@ void main() {
     'distinguishes equal labels and clears the serving on a gram pick',
     (tester) async {
       final large = _cup.copyWith(label: _pot.label);
-      await tester.runAsync(() async {
-        await log(80.5);
-        await log(1, serving: _pot);
-        await log(1, serving: large);
-      });
+      await log(80.5);
+      await log(1, serving: _pot);
+      await log(1, serving: large);
       await tester.pumpWidget(
         app(
           FoodQuantitySheet(
@@ -272,7 +252,7 @@ void main() {
           ),
         ),
       );
-      await waitForChips(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Recent portions'), findsOneWidget);
       expect(find.text('1 × Pote · 200 g'), findsOneWidget);
       await tester.tap(find.text('1 × Pote · 160 g'));
@@ -296,7 +276,7 @@ void main() {
   testWidgets('existing entries and saved meal ingredients omit history', (
     tester,
   ) async {
-    final item = await tester.runAsync(() => log(45));
+    final item = await log(45);
     for (final existing in [item, null]) {
       await tester.pumpWidget(
         app(
@@ -310,7 +290,6 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(recent);
       await tester.pumpAndSettle();
       expect(find.text('Recent portions'), findsNothing);
       expect(field(tester), existing == null ? '100' : '45');

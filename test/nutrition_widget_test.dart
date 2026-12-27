@@ -87,29 +87,9 @@ class _ControlledGateway implements NutritionGateway {
   String? get baseUrl => 'https://stub.test';
 }
 
-/// Real-I/O loads (sqflite FFI) only progress inside runAsync windows and
-/// can be slow on CI machines, so poll for the expected widget instead of
-/// relying on a fixed delay.
-Future<void> _waitUntilFound(
-  WidgetTester tester,
-  Finder finder, {
-  int maxMilliseconds = 5000,
-}) async {
-  var waited = 0;
-  while (finder.evaluate().isEmpty && waited < maxMilliseconds) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    waited += 200;
-  }
-}
-
 void main() {
   late Database database;
   late NutritionRepository repository;
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     database = await installTestDb(seedMealTypes: true);
@@ -118,46 +98,49 @@ void main() {
 
   tearDown(uninstallTestDb);
 
+  Future<AppLocalizations> open(WidgetTester tester, Widget screen) async {
+    await tester.pumpWidget(_app(screen));
+    await tester.pumpAndSettle();
+    return AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+  }
+
   testWidgets('repeat previews an older meal, then logs only selected foods', (
     tester,
   ) async {
     final day = dayOf(DateTime.now());
     final sourceDate = dateKey(addDays(day, -10));
-    await tester.runAsync(() async {
-      await repository.ensureMealLog(
+    await repository.ensureMealLog(
+      date: sourceDate,
+      mealType: 'breakfast',
+      name: 'Before training',
+    );
+    for (final name in ['Apple', 'Pear']) {
+      final food = await repository.createManualFood(
+        name: name,
+        referenceAmount: 100,
+        referenceUnit: 'g',
+        referenceValues: const NutritionValues(calories: 70),
+      );
+      final details = (await repository.getFoodWithDetails(food.id))!;
+      await repository.addMealLogItem(
         date: sourceDate,
         mealType: 'breakfast',
-        name: 'Before training',
-      );
-      for (final name in ['Apple', 'Pear']) {
-        final food = await repository.createManualFood(
-          name: name,
+        food: food,
+        variant: details.variants.first,
+        conversion: const NutritionConversion(
+          quantity: 100,
+          unit: 'g',
           referenceAmount: 100,
           referenceUnit: 'g',
-          referenceValues: const NutritionValues(calories: 70),
-        );
-        final details = (await repository.getFoodWithDetails(food.id))!;
-        await repository.addMealLogItem(
-          date: sourceDate,
-          mealType: 'breakfast',
-          food: food,
-          variant: details.variants.first,
-          conversion: const NutritionConversion(
-            quantity: 100,
-            unit: 'g',
-            referenceAmount: 100,
-            referenceUnit: 'g',
-          ),
-        );
-      }
-      await repository.ensureMealLog(
-        date: dateKey(addDays(day, -1)),
-        mealType: 'breakfast',
+        ),
       );
-      await tester.pumpWidget(_app(const NutritionHomeScreen()));
-    });
+    }
+    await repository.ensureMealLog(
+      date: dateKey(addDays(day, -1)),
+      mealType: 'breakfast',
+    );
+    await open(tester, const NutritionHomeScreen());
     final repeat = find.byKey(const Key('nutrition-home-repeat-breakfast'));
-    await _waitUntilFound(tester, repeat);
     await tester.ensureVisible(repeat);
     await tester.pumpAndSettle();
     await tester.tap(repeat);
@@ -167,32 +150,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('repeat-meal-confirm')));
     await tester.pumpAndSettle();
-    await _waitUntilFound(tester, find.text('Apple'));
-    await tester.runAsync(() async {
-      final target = await repository.getDayMeals(dateKey(day));
-      expect(target.single.log.name, 'Before training');
-      expect(target.single.items.single.foodNameSnapshot, 'Apple');
-      expect(
-        (await repository.getDayMeals(sourceDate)).single.items,
-        hasLength(2),
-      );
-    });
-    await tester.pumpAndSettle();
+    expect(find.text('Apple'), findsOneWidget);
+    final target = await repository.getDayMeals(dateKey(day));
+    expect(target.single.log.name, 'Before training');
+    expect(target.single.items.single.foodNameSnapshot, 'Apple');
     expect(
-      find.byKey(const Key('nutrition-home-repeat-breakfast')),
-      findsNothing,
+      (await repository.getDayMeals(sourceDate)).single.items,
+      hasLength(2),
     );
+    expect(repeat, findsNothing);
   });
 
   testWidgets('Nutrition home opens meal details from the summary card', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionHomeScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    final loc = await open(tester, const NutritionHomeScreen());
 
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byType(AiCoachHeaderButton), findsOneWidget);
@@ -207,14 +179,8 @@ void main() {
     // relying on the home's meal rows staying outside the build cache.
     expect(find.text(loc.nutritionJumpToday), findsNothing);
 
-    await tester.runAsync(() async {
-      await tester.tap(find.text(loc.nutritionSummaryTitle));
-      await tester.pump();
-      // Let the day screen's async DB load complete (real I/O).
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      await tester.pump();
-    });
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(loc.nutritionSummaryTitle));
+    await tester.pumpAndSettle();
 
     expect(find.text(loc.nutritionJumpToday), findsOneWidget);
     expect(find.text(loc.nutritionDiaryTab), findsOneWidget);
@@ -255,7 +221,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(loc.nutritionDailyStatsTab));
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('nutrition tools render as three compact items at 320px', (
@@ -266,12 +231,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionHomeScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    final loc = await open(tester, const NutritionHomeScreen());
 
     expect(find.text(loc.nutritionFoodLibraryTitle), findsOneWidget);
     expect(find.text(loc.nutritionHomeToolMeals), findsOneWidget);
@@ -280,7 +240,6 @@ void main() {
     expect(find.byIcon(Icons.today_outlined), findsNothing);
     expect(find.byIcon(Icons.expand_less), findsNothing);
     expect(find.byIcon(Icons.expand_more), findsNothing);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('replicate day dialog lays out and selects multiple dates', (
@@ -293,7 +252,6 @@ void main() {
 
     final loc = AppLocalizations.of(tester.element(find.byType(AlertDialog)))!;
     expect(find.text(loc.nutritionReplicateDayTitle), findsOneWidget);
-    expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('11'));
     await tester.tap(find.text('18'));
@@ -303,7 +261,6 @@ void main() {
       find.text(loc.nutritionReplicateDaySelectedCount(2)),
       findsOneWidget,
     );
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('nutrition statistics table fits a narrow phone viewport', (
@@ -314,12 +271,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionDayDetailScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    final loc = await open(tester, const NutritionDayDetailScreen());
 
     await tester.tap(find.text(loc.nutritionDailyStatsTab));
     await tester.pumpAndSettle();
@@ -327,42 +279,34 @@ void main() {
     expect(find.byKey(const ValueKey('nutrition-stat-fiber')), findsOneWidget);
     expect(find.byKey(const ValueKey('nutrition-stat-sugars')), findsOneWidget);
     expect(find.byKey(const ValueKey('nutrition-stat-sodium')), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('balance nutrient averages start collapsed and load on expand', (
     tester,
   ) async {
     final now = DateTime.now();
-    final date = now.toIso8601String().substring(0, 10);
-    await tester.runAsync(() async {
-      await database.insert('meal_logs', {
-        'id': 'balance-meal',
-        'date': date,
-        'meal_type': 'lunch',
-        'name': 'Lunch',
-        'created_at': now.toIso8601String(),
-      });
-      await database.insert('meal_log_items', {
-        'id': 'balance-item',
-        'meal_log_id': 'balance-meal',
-        'food_name_snapshot': 'Test food',
-        'quantity': 1,
-        'unit': 'serving',
-        'calories': 400,
-        'fiber_g': 8,
-        'sugars_g': 12,
-        'sodium_mg': 500,
-        'nutrition_snapshot_json': '{}',
-        'created_at': now.toIso8601String(),
-      });
+    final date = dateKey(now);
+    await database.insert('meal_logs', {
+      'id': 'balance-meal',
+      'date': date,
+      'meal_type': 'lunch',
+      'name': 'Lunch',
+      'created_at': now.toIso8601String(),
     });
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionProgressScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      await tester.pump();
+    await database.insert('meal_log_items', {
+      'id': 'balance-item',
+      'meal_log_id': 'balance-meal',
+      'food_name_snapshot': 'Test food',
+      'quantity': 1,
+      'unit': 'serving',
+      'calories': 400,
+      'fiber_g': 8,
+      'sugars_g': 12,
+      'sodium_mg': 500,
+      'nutrition_snapshot_json': '{}',
+      'created_at': now.toIso8601String(),
     });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    final loc = await open(tester, const NutritionProgressScreen());
     final title = find.text(loc.nutritionBalanceAverageNutrients);
 
     await tester.scrollUntilVisible(
@@ -374,74 +318,24 @@ void main() {
     expect(find.text(loc.nutritionNutrientConsumedHeader), findsNothing);
 
     await tester.tap(title);
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
     await tester.pumpAndSettle();
 
     expect(find.text(loc.nutritionNutrientConsumedHeader), findsOneWidget);
     expect(find.text(loc.nutritionProgressFiber), findsOneWidget);
 
     await tester.tap(find.text(loc.nutritionBalanceLast30Days));
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      await tester.pump();
-    });
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     expect(find.text(loc.nutritionNutrientConsumedHeader), findsNothing);
-    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('seven-day balance merges summary into the week sequence', (
+  testWidgets('balance navigates weeks and switches to the monthly sequence', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionProgressScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
-
+    final loc = await open(tester, const NutritionProgressScreen());
     expect(find.text(loc.nutritionBalanceWeekSequence), findsOneWidget);
-    expect(find.text(loc.nutritionBalanceThisWeek), findsOneWidget);
     expect(find.text(loc.nutritionBalanceDaysLogged), findsOneWidget);
     expect(find.text(loc.nutritionBalanceAverageIntake), findsOneWidget);
     expect(find.text(loc.nutritionBalanceCurrentStreak), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('monthly balance uses the sequence card grouped by week', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionProgressScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
-    expect(find.text(loc.nutritionBalanceWeekSequence), findsOneWidget);
-
-    await tester.tap(find.text(loc.nutritionBalanceLast30Days));
-    await tester.pump();
-    await _waitUntilFound(tester, find.text(loc.nutritionBalanceMonthSequence));
-
-    expect(find.text(loc.nutritionBalanceMonthSequence), findsOneWidget);
-    expect(find.byKey(const ValueKey('balance-month-week-1')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('balance header navigates calendar weeks and months', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const NutritionProgressScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
     final previous = find.byKey(const ValueKey('balance-previous-period'));
     final next = find.byKey(const ValueKey('balance-next-period'));
 
@@ -449,44 +343,25 @@ void main() {
     expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
 
     await tester.tap(previous);
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      await tester.pump();
-    });
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     expect(find.text(loc.nutritionBalanceThisWeek), findsNothing);
     expect(tester.widget<IconButton>(next).onPressed, isNotNull);
 
     await tester.tap(next);
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      await tester.pump();
-    });
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     expect(find.text(loc.nutritionBalanceThisWeek), findsOneWidget);
 
     await tester.tap(find.text(loc.nutritionBalanceLast30Days));
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      await tester.pump();
-    });
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     expect(find.text(loc.nutritionBalanceThisMonth), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(find.text(loc.nutritionBalanceMonthSequence), findsOneWidget);
+    expect(find.byKey(const ValueKey('balance-month-week-1')), findsOneWidget);
   });
 
   testWidgets(
     'meal row opens and scrolls the diary while its plus opens food search',
     (tester) async {
-      await tester.runAsync(() async {
-        await tester.pumpWidget(_app(const NutritionHomeScreen()));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await tester.pump();
-      });
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      final loc = await open(tester, const NutritionHomeScreen());
       final mealRow = find.byKey(const ValueKey('nutrition-home-meal-snacks'));
 
       await tester.scrollUntilVisible(
@@ -497,10 +372,10 @@ void main() {
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
       await tester.pumpAndSettle();
       await tester.tap(mealRow);
-      await tester.pump();
-      await _waitUntilFound(
-        tester,
+      await tester.pumpAndSettle();
+      expect(
         find.byKey(const PageStorageKey('nutrition-diary')),
+        findsOneWidget,
       );
 
       expect(find.byType(NutritionDayDetailScreen), findsOneWidget);
@@ -516,10 +391,6 @@ void main() {
       );
 
       Navigator.of(tester.element(find.byType(NutritionDayDetailScreen))).pop();
-      await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
       await tester.pumpAndSettle();
 
       final addButton = find.byKey(const ValueKey('nutrition-home-add-snacks'));
@@ -531,11 +402,8 @@ void main() {
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
       await tester.pumpAndSettle();
       await tester.tap(addButton);
-      await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await _waitUntilFound(tester, find.text(loc.nutritionSearchEmpty));
+      await tester.pumpAndSettle();
+      expect(find.text(loc.nutritionSearchEmpty), findsOneWidget);
       await tester.pumpAndSettle();
 
       expect(find.byType(FoodSearchScreen), findsOneWidget);
@@ -544,35 +412,31 @@ void main() {
   );
 
   testWidgets(
-    'home meal shows compact foods and allows removing one from quantity sheet',
+    'removing a food from the quantity sheet can restore the original entry',
     (tester) async {
-      late MealLogItem loggedItem;
-      await tester.runAsync(() async {
-        final food = await repository.createManualFood(
-          name: 'Banana prata',
-          referenceAmount: 100,
-          referenceUnit: 'g',
-          referenceValues: const NutritionValues(calories: 89),
-        );
-        final details = (await repository.getFoodWithDetails(food.id))!;
-        final variant = details.variants.first;
-        loggedItem = await repository.addMealLogItem(
-          date: DateTime.now().toIso8601String().substring(0, 10),
-          mealType: 'breakfast',
-          name: 'Breakfast',
-          food: food,
-          variant: variant,
-          conversion: NutritionConversion(
-            quantity: 75,
-            unit: 'g',
-            referenceAmount: variant.referenceAmount,
-            referenceUnit: variant.referenceUnit,
-          ),
-        );
-        await tester.pumpWidget(_app(const NutritionHomeScreen()));
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        await tester.pump();
-      });
+      final today = dateKey(DateTime.now());
+      final food = await repository.createManualFood(
+        name: 'Banana prata',
+        referenceAmount: 100,
+        referenceUnit: 'g',
+        referenceValues: const NutritionValues(calories: 89),
+      );
+      final details = (await repository.getFoodWithDetails(food.id))!;
+      final variant = details.variants.first;
+      final loggedItem = await repository.addMealLogItem(
+        date: today,
+        mealType: 'breakfast',
+        name: 'Breakfast',
+        food: food,
+        variant: variant,
+        conversion: NutritionConversion(
+          quantity: 75,
+          unit: 'g',
+          referenceAmount: variant.referenceAmount,
+          referenceUnit: variant.referenceUnit,
+        ),
+      );
+      final loc = await open(tester, const NutritionHomeScreen());
 
       final foodChip = find.byKey(
         ValueKey('nutrition-home-food-${loggedItem.id}'),
@@ -586,11 +450,8 @@ void main() {
       expect(find.textContaining('Banana prata'), findsOneWidget);
       expect(find.textContaining('75 g'), findsOneWidget);
 
-      await tester.runAsync(() async {
-        tester.widget<InkWell>(foodChip).onTap!();
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await tester.pump();
-      });
+      await tester.pumpAndSettle();
+      await tester.tap(foodChip);
       await tester.pumpAndSettle();
       expect(find.byType(FoodQuantitySheet), findsOneWidget);
       expect(
@@ -598,57 +459,42 @@ void main() {
         '75',
       );
 
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
       final removeButton = find.byKey(const ValueKey('food-quantity-remove'));
       expect(removeButton, findsOneWidget);
-      tester.widget<TextButton>(removeButton).onPressed!();
+      await tester.ensureVisible(removeButton);
+      await tester.pumpAndSettle();
+      await tester.tap(removeButton);
       await tester.pumpAndSettle();
       expect(find.text(loc.nutritionDeleteItemConfirm), findsOneWidget);
-      await tester.runAsync(() async {
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, loc.commonDelete),
-            )
-            .onPressed!();
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 750));
-        await tester.pump();
-      });
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(FilledButton, loc.commonDelete));
+      await tester.pumpAndSettle();
 
-      final meals = await tester.runAsync(
-        () => repository.getDayMeals(
-          DateTime.now().toIso8601String().substring(0, 10),
-        ),
-      );
-      expect(meals!.expand((meal) => meal.items), isEmpty);
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        await tester.pump();
-      });
+      final meals = await repository.getDayMeals(today);
+      expect(meals.expand((meal) => meal.items), isEmpty);
       expect(foodChip, findsNothing);
-      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text(loc.nutritionUndo));
+      await tester.pumpAndSettle();
+      final restored = (await repository.getDayMeals(
+        today,
+      )).single.items.single;
+      expect(restored.toMap(), loggedItem.toMap());
+      expect(foodChip, findsOneWidget);
     },
   );
 
   testWidgets(
-    'Search screen renders the manual-entry fallback on gateway error',
+    'search waits for submit and still offers manual entry after a failure',
     (tester) async {
       final gateway = _StubGateway(
         NutritionGatewayResult.error(
           const NutritionGatewayError('network', 'offline'),
         ),
       );
-      await tester.runAsync(() async {
-        await tester.pumpWidget(
-          _app(FoodSearchScreen(gateway: gateway, repository: repository)),
-        );
-        // The screen loads favorites/recents asynchronously on startup;
-        // let those real-async DB queries complete.
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await tester.pump();
-      });
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      final loc = await open(
+        tester,
+        FoodSearchScreen(gateway: gateway, repository: repository),
+      );
       expect(find.text(loc.nutritionSearchTitle), findsOneWidget);
       expect(find.text(loc.nutritionSearchAll), findsOneWidget);
       expect(find.text(loc.nutritionSearchMyMeals), findsOneWidget);
@@ -658,14 +504,21 @@ void main() {
       expect(find.text(loc.nutritionSearchDatabase), findsNothing);
       expect(find.text(loc.nutritionScanMeal), findsOneWidget);
       expect(find.text(loc.nutritionScanBarcode), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'banana');
+      await tester.pumpAndSettle();
+      expect(gateway.searchCalls, 0);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(gateway.searchCalls, 1);
+      expect(find.text(loc.nutritionSearchUnavailable), findsOneWidget);
       expect(find.text(loc.nutritionAddManually), findsOneWidget);
     },
   );
 
-  testWidgets('food library filters user-created and gateway foods by source', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
+  testWidgets(
+    'food library filters sources and offers both ways to add a food',
+    (tester) async {
       await repository.createManualFood(
         name: 'Manual do usuário',
         referenceAmount: 100,
@@ -699,49 +552,33 @@ void main() {
           ),
         ],
       );
-    });
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(FoodLibraryScreen(repository: repository)));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      final loc = await open(tester, FoodLibraryScreen(repository: repository));
 
-    expect(find.text(loc.nutritionFoodLibraryTitle), findsOneWidget);
-    expect(find.text(loc.nutritionSearchAll), findsOneWidget);
-    expect(find.text(loc.nutritionSearchManual), findsOneWidget);
-    expect(find.text(loc.nutritionSearchDatabase), findsOneWidget);
+      expect(find.text(loc.nutritionFoodLibraryTitle), findsOneWidget);
+      expect(find.text(loc.nutritionSearchAll), findsOneWidget);
+      expect(find.text(loc.nutritionSearchManual), findsOneWidget);
+      expect(find.text(loc.nutritionSearchDatabase), findsOneWidget);
 
-    await tester.tap(find.text(loc.nutritionSearchManual));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Manual do usuário'), findsOneWidget);
-    expect(find.text('Lido por imagem'), findsOneWidget);
-    expect(find.text('Alimento do gateway'), findsNothing);
+      await tester.tap(find.text(loc.nutritionSearchManual));
+      await tester.pumpAndSettle();
+      expect(find.text('Manual do usuário'), findsOneWidget);
+      expect(find.text('Lido por imagem'), findsOneWidget);
+      expect(find.text('Alimento do gateway'), findsNothing);
 
-    await tester.tap(find.text(loc.nutritionSearchDatabase));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Manual do usuário'), findsNothing);
-    expect(find.text('Lido por imagem'), findsNothing);
-    expect(find.text('Alimento do gateway'), findsOneWidget);
-  });
+      await tester.tap(find.text(loc.nutritionSearchDatabase));
+      await tester.pumpAndSettle();
+      expect(find.text('Manual do usuário'), findsNothing);
+      expect(find.text('Lido por imagem'), findsNothing);
+      expect(find.text('Alimento do gateway'), findsOneWidget);
 
-  testWidgets('Food library add menu offers AI scan and manual entry', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(FoodLibraryScreen(repository: repository)));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.add_rounded));
-    await tester.pumpAndSettle();
-
-    expect(find.text(loc.nutritionScanMeal), findsOneWidget);
-    expect(find.text(loc.nutritionAddManually), findsOneWidget);
-  });
+      expect(find.text(loc.nutritionScanMeal), findsOneWidget);
+      expect(find.text(loc.nutritionAddManually), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'manual food keeps calories and macros prominent and details collapsed',
@@ -807,33 +644,9 @@ void main() {
     expect(mono.controller!.text, '24');
   });
 
-  testWidgets('Remote search only runs after an explicit submit', (
-    tester,
-  ) async {
-    final gateway = _StubGateway(
-      NutritionGatewayResult.error(
-        const NutritionGatewayError('network', 'offline'),
-      ),
-    );
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        _app(FoodSearchScreen(gateway: gateway, repository: repository)),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-
-    await tester.enterText(find.byType(TextField), 'banana');
-    await tester.pumpAndSettle();
-    expect(gateway.searchCalls, 0);
-
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-    expect(gateway.searchCalls, 1);
-  });
-
-  testWidgets('Food search header changes the target meal', (tester) async {
-    await tester.runAsync(() async {
+  testWidgets(
+    'food search lets the user change the log destination in the header',
+    (tester) async {
       await tester.pumpWidget(
         _app(
           FoodSearchScreen(
@@ -845,19 +658,18 @@ void main() {
           ),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      await tester.pumpAndSettle();
+      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
 
-    expect(find.text(loc.nutritionMealLunch), findsOneWidget);
-    await tester.tap(find.text(loc.nutritionMealLunch));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(loc.nutritionMealBreakfast));
-    await tester.pumpAndSettle();
+      expect(find.text(loc.nutritionMealLunch), findsOneWidget);
+      await tester.tap(find.text(loc.nutritionMealLunch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(loc.nutritionMealBreakfast));
+      await tester.pumpAndSettle();
 
-    expect(find.text(loc.nutritionMealBreakfast), findsOneWidget);
-  });
+      expect(find.text(loc.nutritionMealBreakfast), findsOneWidget);
+    },
+  );
 
   testWidgets('A response is ignored when the typed query has changed', (
     tester,
@@ -867,9 +679,9 @@ void main() {
       await tester.pumpWidget(
         _app(FoodSearchScreen(gateway: gateway, repository: repository)),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
+      await Future<void>.delayed(Duration.zero);
     });
+    await tester.pumpAndSettle();
     final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
 
     await tester.enterText(find.byType(TextField), 'apple');
