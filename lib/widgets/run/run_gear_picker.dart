@@ -10,8 +10,6 @@ class RunGearChoice {
   final RunGear? gear;
 
   const RunGearChoice(this.gear);
-
-  bool get cleared => gear == null;
 }
 
 /// Bottom sheet listing active shoes. Returns null when dismissed.

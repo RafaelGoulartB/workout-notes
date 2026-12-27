@@ -34,8 +34,6 @@ class RunPlanPaceRamp {
     assessment: RunPlanGoalAssessment.none,
   );
 
-  bool get calibrated => startVdot != null;
-
   /// VDOT a runner can typically bank per week of consistent training.
   /// Newer (slower) runners improve faster than trained ones.
   static double weeklyGain(double vdot) => vdot < 40
@@ -199,9 +197,6 @@ class RunPlanOutline {
     this.paceRamp = RunPlanPaceRamp.none,
     this.startWeek,
   });
-
-  List<RunPlanTemplateWorkout> get week1 =>
-      schedule.isEmpty ? const [] : schedule.first;
 
   double get startWeeklyKm => readiness.startWeeklyKm;
 

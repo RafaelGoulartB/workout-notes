@@ -152,15 +152,6 @@ class SleepMonitorSession {
   /// Decoded night chart data; null when absent or unreadable.
   SleepNightTimeline? get timeline => SleepNightTimeline.decode(stageTimeline);
 
-  bool get isActive =>
-      status == starting || status == running || status == stopping;
-
-  SleepMonitoringMode get mode =>
-      monitorMode ??
-      (alarmAt == null
-          ? SleepMonitoringMode.monitoringOnly
-          : SleepMonitoringMode.alarmWithoutMission);
-
   SleepMonitorSession copyWith({
     String? sleepEntryId,
     String? status,

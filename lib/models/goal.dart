@@ -126,12 +126,6 @@ class Goal {
     );
   }
 
-  /// Whether this metric requires a distance unit (km or mi).
-  bool get isDistance => metric == GoalMetric.distance;
-
-  /// Whether this metric requires a time unit (seconds).
-  bool get isTime => metric == GoalMetric.time;
-
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -186,17 +180,6 @@ class GoalProgress {
     required this.daysRemaining,
     required this.daysElapsed,
   });
-
-  static GoalProgress empty(DateTime now) => GoalProgress(
-    currentValue: 0,
-    targetValue: 0,
-    percent: 0,
-    isComplete: false,
-    periodStart: now,
-    periodEnd: now,
-    daysRemaining: 0,
-    daysElapsed: 0,
-  );
 }
 
 /// A historical period result for a goal.

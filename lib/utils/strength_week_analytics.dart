@@ -176,8 +176,6 @@ class StrengthWeekAnalytics {
 
   bool get trendIsMonthly => trendBuckets.any((b) => b.isMonthly);
 
-  int get sessionCount => totals.sessions;
-
   /// Average sessions per calendar week over the period.
   double get avgWeeklySessions =>
       periodWeekCount <= 0 ? 0 : totals.sessions / periodWeekCount;

@@ -51,28 +51,6 @@ class ScheduledRun {
   bool get isSkipped => status == ScheduledRunStatus.skipped;
   bool get isPlanned => status == ScheduledRunStatus.planned;
 
-  ScheduledRun copyWith({
-    DateTime? date,
-    ScheduledRunStatus? status,
-    Object? notes = _sentinel,
-    Object? runActivityId = _sentinel,
-    DateTime? updatedAt,
-    RunPlanWorkout? workout,
-  }) => ScheduledRun(
-    id: id,
-    date: date ?? this.date,
-    runPlanId: runPlanId,
-    runPlanWorkoutId: runPlanWorkoutId,
-    status: status ?? this.status,
-    notes: identical(notes, _sentinel) ? this.notes : notes as String?,
-    runActivityId: identical(runActivityId, _sentinel)
-        ? this.runActivityId
-        : runActivityId as String?,
-    createdAt: createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-    workout: workout ?? this.workout,
-  );
-
   Map<String, dynamic> toMap() => {
     'id': id,
     'date': dateKey(date),
@@ -167,5 +145,3 @@ class RunActivityStep {
     actualPaceSecPerKm: (map['actual_pace_sec_per_km'] as num?)?.toDouble(),
   );
 }
-
-const Object _sentinel = Object();

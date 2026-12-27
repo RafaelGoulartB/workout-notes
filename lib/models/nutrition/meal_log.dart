@@ -53,24 +53,6 @@ class MealLog {
     return mealType;
   }
 
-  MealLog copyWith({
-    String? id,
-    String? date,
-    String? mealType,
-    Object? name = _sentinel,
-    Object? notes = _sentinel,
-    DateTime? createdAt,
-  }) {
-    return MealLog(
-      id: id ?? this.id,
-      date: date ?? this.date,
-      mealType: mealType ?? this.mealType,
-      name: identical(name, _sentinel) ? this.name : name as String?,
-      notes: identical(notes, _sentinel) ? this.notes : notes as String?,
-      createdAt: createdAt ?? this.createdAt,
-    );
-  }
-
   Map<String, dynamic> toMap() => {
     'id': id,
     'date': date,
@@ -91,5 +73,3 @@ class MealLog {
     );
   }
 }
-
-const Object _sentinel = Object();

@@ -240,8 +240,6 @@ class PhaseEditorController extends ChangeNotifier {
       ? null
       : runPlans.where((plan) => plan.id == runPlanId).firstOrNull;
 
-  int get totalWeeks => weeks;
-
   bool isLocked(int week) => week < editableFrom;
 
   DateTime weekStart(int week) => addDays(_phase.startDate, 7 * week);

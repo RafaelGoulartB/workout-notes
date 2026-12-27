@@ -1,16 +1,6 @@
 import 'package:workout_notes/dev_tools/test_data/test_data_context.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
-class RunPlanGenerationResult {
-  final int plans;
-  final int completedPlans;
-
-  const RunPlanGenerationResult({
-    required this.plans,
-    required this.completedPlans,
-  });
-}
-
 /// Creates explicit plan-progress scenarios for visual and interaction tests.
 /// The completed ledger rows are test-only links; recorded run activities are
 /// never duplicated or modified.
@@ -19,7 +9,7 @@ class TestDataRunPlanGenerator {
 
   final TestDataContext context;
 
-  Future<RunPlanGenerationResult> generate() async {
+  Future<void> generate() async {
     await _insertPlan(
       key: 'completed-5k',
       name: '5 km — concluído',
@@ -47,7 +37,6 @@ class TestDataRunPlanGenerator {
       baseDistanceKm: 8,
       active: true,
     );
-    return const RunPlanGenerationResult(plans: 3, completedPlans: 2);
   }
 
   Future<void> _insertPlan({

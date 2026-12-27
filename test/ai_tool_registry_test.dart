@@ -228,7 +228,6 @@ void main() {
     test('the whole compact catalog stays within 11000 characters', () {
       final length = jsonEncode(registry.readToolsSchema()).length;
       expect(length, lessThanOrEqualTo(11000), reason: '$length chars');
-      expect(registry.readToolsSchemaCharacters(), length);
     });
   });
 

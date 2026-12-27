@@ -43,13 +43,6 @@ class StrengthTotals {
     required this.sessions,
     required this.activeDays,
   });
-
-  static const empty = StrengthTotals(
-    volume: 0,
-    sets: 0,
-    sessions: 0,
-    activeDays: 0,
-  );
 }
 
 /// Volume, sets and sessions of one week or month.

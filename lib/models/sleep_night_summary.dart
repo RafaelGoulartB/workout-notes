@@ -11,10 +11,4 @@ class SleepNightSummary {
       session != null &&
       session!.analysisStatus == SleepMonitorSession.analysisAvailable &&
       (session!.sleepingMinutes != null || session!.deepSleepMinutes != null);
-
-  int? get effectiveSleepMinutes =>
-      entry.actualSleepMinutes ??
-      session?.estimatedSleepMinutes ??
-      entry.estimatedSleepMinutes ??
-      entry.sleepMinutes;
 }

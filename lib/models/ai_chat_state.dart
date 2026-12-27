@@ -166,8 +166,6 @@ class AiChatState {
     return null;
   }
 
-  bool get isEmpty => messages.isEmpty;
-
   AiChatState copyWith({
     List<AiChatThread>? threads,
     String? activeThreadId,

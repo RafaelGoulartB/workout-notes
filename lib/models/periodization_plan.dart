@@ -36,37 +36,6 @@ class PeriodizationPlan {
     required this.updatedAt,
   });
 
-  int get totalDays => daysBetween(startDate, endDate) + 1;
-
-  bool contains(DateTime date) {
-    final day = dayOf(date);
-    return !day.isBefore(startDate) && !day.isAfter(endDate);
-  }
-
-  double progressAt(DateTime date) {
-    if (date.isBefore(startDate)) return 0;
-    if (date.isAfter(endDate)) return 1;
-    return ((daysBetween(startDate, date) + 1) / totalDays).clamp(0, 1);
-  }
-
-  PeriodizationPlan copyWith({
-    String? name,
-    DateTime? startDate,
-    DateTime? endDate,
-    PeriodizationPlanStatus? status,
-    Object? notes = _sentinel,
-    DateTime? updatedAt,
-  }) => PeriodizationPlan(
-    id: id,
-    name: name ?? this.name,
-    startDate: startDate ?? this.startDate,
-    endDate: endDate ?? this.endDate,
-    status: status ?? this.status,
-    notes: identical(notes, _sentinel) ? this.notes : notes as String?,
-    createdAt: createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-  );
-
   Map<String, dynamic> toMap() => {
     'id': id,
     'name': name,
@@ -90,5 +59,3 @@ class PeriodizationPlan {
         updatedAt: DateTime.parse(map['updated_at'] as String),
       );
 }
-
-const Object _sentinel = Object();

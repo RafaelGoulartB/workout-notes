@@ -8,11 +8,6 @@ enum RunRouteQuality { detailed, archived }
 
 extension RunRouteQualityValue on RunRouteQuality {
   String get databaseValue => name;
-
-  static RunRouteQuality fromDatabase(Object? value) =>
-      value == RunRouteQuality.archived.name
-      ? RunRouteQuality.archived
-      : RunRouteQuality.detailed;
 }
 
 class EncodedRunRoute {

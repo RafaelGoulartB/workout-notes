@@ -76,9 +76,6 @@ class SleepMissionConfig {
 
   bool get isReady => enabled && isConfigured;
 
-  SleepMissionStatus get status =>
-      isReady ? SleepMissionStatus.ready : SleepMissionStatus.unconfigured;
-
   SleepMissionConfig copyWith({
     bool? enabled,
     String? type,

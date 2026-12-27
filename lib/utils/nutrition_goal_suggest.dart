@@ -15,8 +15,6 @@ class NutritionAdjustment {
 
   const NutritionAdjustment({required this.kind, required this.percent});
 
-  double get factor => 1 + percent / 100;
-
   static NutritionAdjustment defaultsFor(NutritionObjective kind) {
     return switch (kind) {
       NutritionObjective.cut => const NutritionAdjustment(

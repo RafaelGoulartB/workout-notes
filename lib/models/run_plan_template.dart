@@ -121,7 +121,6 @@ class RunPlanTemplate {
     this.runWalkReps,
     this.allowedWeeks = const [],
   });
-  List<RunPlanTemplateWorkout> get week => schedule.first;
   int get sessionsPerWeek =>
       schedule.fold(0, (max, value) => value.length > max ? value.length : max);
   String title(bool pt) => pt ? titlePt : titleEn;

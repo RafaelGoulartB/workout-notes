@@ -63,7 +63,6 @@ class BodyStatsController extends ChangeNotifier {
   PeriodizationPhase? _phase;
   double? _phaseTargetWeightKg;
 
-  List<MeasureType> get types => _types;
   String get selectedType => _selectedType;
   BodyStatsPeriod get period => _period;
   BodyChartTab get chartTab => _chartTab;

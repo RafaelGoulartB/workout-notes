@@ -17,8 +17,6 @@ class RunNativeVoiceService {
 
   bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
-  bool get isSupported => _isAndroid;
-
   /// Settings as the native controller reads them: the stored JSON plus the
   /// language already resolved against the app locale.
   static Map<String, dynamic> settingsPayload(RunVoiceSettings settings) => {

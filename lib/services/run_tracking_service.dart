@@ -75,12 +75,8 @@ class RunTrackingService extends ChangeNotifier {
 
   RunTrackingState get state => _state;
   bool get isSupported => _state.supported;
-  bool get isActive => _state.isActive;
-  int get recoveredCount => _recoveredCount;
   bool get isDebugSimulating => _backend.isSimulated;
   bool get canDebugSimulate => kDebugMode;
-  bool get notificationsGranted => _notificationsGranted;
-  bool get notificationsPermissionRequired => _notificationsPermissionRequired;
   RunPermissionState get permissionState => RunPermissionState(
     locationGranted: _state.locationGranted,
     notificationsGranted: _notificationsGranted,

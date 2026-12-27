@@ -412,7 +412,7 @@ class RoutineRepository extends BaseRepository {
   }
 
   /// Preset sets of every exercise of a day in one query, keyed by routine
-  /// exercise id (replaces one `getPredefinedSets` call per exercise).
+  /// exercise id.
   Future<Map<String, List<Map<String, dynamic>>>> getPredefinedSetsForDay(
     String routineDayId,
   ) async {
@@ -431,18 +431,6 @@ class RoutineRepository extends BaseRepository {
       (result[row['routine_exercise_id'] as String] ??= []).add(row);
     }
     return result;
-  }
-
-  Future<List<Map<String, dynamic>>> getPredefinedSets(
-    String routineExerciseId,
-  ) async {
-    final db = await this.db;
-    return db.query(
-      'predefined_sets',
-      where: 'routine_exercise_id = ?',
-      whereArgs: [routineExerciseId],
-      orderBy: 'order_index ASC',
-    );
   }
 
   Future<String> addPredefinedSet(

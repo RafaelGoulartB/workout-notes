@@ -34,16 +34,4 @@ class RunTrackPoint {
       recordedAt: DateTime.parse(map['recorded_at'] as String),
     );
   }
-
-  Map<String, dynamic> toMap() => {
-    'id': id,
-    'activity_id': activityId,
-    'seq': seq,
-    'lat': lat,
-    'lng': lng,
-    'altitude': altitude,
-    'accuracy': accuracy,
-    'speed': speed,
-    'recorded_at': recordedAt.toIso8601String(),
-  };
 }
