@@ -42,8 +42,6 @@ class Food {
     this.isFavorite,
   });
 
-  bool get isManual => source == FoodSource.manual;
-
   bool get isUserCreated => FoodSource.userCreated.contains(source);
 
   /// (source, externalId) pair used as the deduplication key for

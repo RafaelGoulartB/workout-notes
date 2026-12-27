@@ -594,7 +594,7 @@ void main() {
           ),
           isEstimated: true,
         );
-        expect(food.isManual, isFalse);
+        expect(food.isUserCreated, isTrue);
         final details = await repository.getFoodWithDetails(food.id);
         expect(details!.food.source, FoodSource.aiVision);
         expect(details.variants.first.isEstimated, isTrue);

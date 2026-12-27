@@ -195,7 +195,6 @@ void main() {
       expect(overview.activeSeconds, 5400);
       // Weeks of 09-28, 09-21 and 09-14 all have something.
       expect(overview.streakWeeks, 3);
-      expect(overview.hasActivityThisWeek, isTrue);
     });
 
     test('empty history is all zeros', () {
@@ -205,7 +204,7 @@ void main() {
         now: now,
       );
       expect(overview.streakWeeks, 0);
-      expect(overview.hasActivityThisWeek, isFalse);
+      expect((overview.strengthSessions, overview.cardioSessions), (0, 0));
     });
   });
 }

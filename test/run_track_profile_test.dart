@@ -36,7 +36,7 @@ void main() {
       RunRouteGeometry.fromPoints(points).cumulativeMeters,
       profile.cumulativeMeters,
     );
-    expect(RunTrackProfile.fromPoints(const []).totalMeters, 0);
+    expect(RunTrackProfile.fromPoints(const []).cumulativeMeters, isEmpty);
   });
 
   test('a shared profile changes nothing in the results', () {

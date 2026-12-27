@@ -49,9 +49,6 @@ class RunTrackProfile {
   }
 
   int get length => cumulativeMeters.length;
-
-  double get totalMeters =>
-      cumulativeMeters.isEmpty ? 0 : cumulativeMeters.last;
 }
 
 /// Pace series + km splits derived from GPS track points.

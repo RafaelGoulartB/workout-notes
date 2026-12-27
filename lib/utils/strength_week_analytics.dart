@@ -476,8 +476,6 @@ class WorkoutWeekOverview {
     streakWeeks: 0,
   );
 
-  bool get hasActivityThisWeek => strengthSessions > 0 || cardioSessions > 0;
-
   factory WorkoutWeekOverview.compute({
     required List<StrengthWorkoutStamp> gym,
     required List<WorkoutCardioStamp> cardio,
