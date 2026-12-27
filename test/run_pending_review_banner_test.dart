@@ -1,12 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/services/run_tracking_service.dart';
 import 'package:workout_notes/widgets/run/run_pending_review_banner.dart';
+
 import 'support/test_db.dart';
 
 Widget _app(Widget child) => MaterialApp(
@@ -41,7 +39,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  late Database database;
   late List<Map<String, dynamic>> pending;
   late List<String> deleted;
 
@@ -57,8 +54,6 @@ void main() {
     },
     'points': <Map<String, dynamic>>[],
   };
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     pending = [
@@ -80,20 +75,11 @@ void main() {
       }
       return true;
     });
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 53,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    await installTestDb();
   });
 
   tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
     messenger.setMockMethodCallHandler(RunTrackingService.methods, null);
   });
 

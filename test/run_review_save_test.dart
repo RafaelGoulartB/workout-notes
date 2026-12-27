@@ -1,12 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/models/run_review_draft.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/services/run_tracking_service.dart';
+
 import 'support/run_plan_fixtures.dart';
 import 'support/test_db.dart';
 
@@ -14,9 +12,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  late Database database;
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -24,20 +19,11 @@ void main() {
       RunTrackingService.methods,
       (_) async => true,
     );
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 48,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    await installTestDb();
   });
 
   tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
     messenger.setMockMethodCallHandler(RunTrackingService.methods, null);
     debugDefaultTargetPlatformOverride = null;
   });

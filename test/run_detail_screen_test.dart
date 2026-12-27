@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_lap.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/screens/run/run_detail_screen.dart';
+
 import 'support/test_db.dart';
 
 const _metersPerDegree = 111195.0;
@@ -45,26 +44,10 @@ Map<String, dynamic> _spool(String id, {int? calories}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late Database database;
 
-  setUpAll(initSqfliteFfiForTests);
+  setUp(installTestDb);
 
-  setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 48,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
-  });
-
-  tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
-  });
+  tearDown(uninstallTestDb);
 
   Future<void> pumpDetail(WidgetTester tester, String id) async {
     tester.view.physicalSize = const Size(360, 900);

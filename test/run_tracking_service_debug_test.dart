@@ -1,39 +1,23 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/models/run_tracking_state.dart';
 import 'package:workout_notes/services/run_tracking_service.dart';
+
+import 'support/test_db.dart';
 
 /// The service drives whichever backend is active; in debug builds off
 /// Android that is the simulated GPS run.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late Database database;
-
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 53,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    await installTestDb();
   });
 
   tearDown(() async {
     await RunTrackingService.instance.discard();
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
     debugDefaultTargetPlatformOverride = null;
   });
 
