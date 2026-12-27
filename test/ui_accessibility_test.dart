@@ -109,11 +109,8 @@ void main() {
       tester.view.physicalSize = const Size(400, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.runAsync(() async {
-        await tester.pumpWidget(_app(const CalendarScreen()));
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        await tester.pump();
-      });
+      await tester.pumpWidget(_app(const CalendarScreen()));
+      await tester.pumpAndSettle();
     }
 
     testWidgets('month chevrons have tooltips', (tester) async {
@@ -128,25 +125,23 @@ void main() {
       final semantics = tester.ensureSemantics();
       final now = DateTime.now();
       final today = dayOf(now);
-      await tester.runAsync(() async {
-        final db = await DatabaseHelper.instance.database;
-        await db.insert('run_activities', {
-          'id': 'run-today',
-          'activity_type': 'run',
-          'started_at': DateTime(
-            now.year,
-            now.month,
-            now.day,
-            7,
-          ).toIso8601String(),
-          'duration_seconds': 1800,
-          'moving_time_seconds': 1800,
-          'distance_meters': 5000.0,
-          'avg_pace_sec_per_km': 360.0,
-          'status': 'completed',
-          'created_at': now.toIso8601String(),
-          'updated_at': now.toIso8601String(),
-        });
+      final db = await DatabaseHelper.instance.database;
+      await db.insert('run_activities', {
+        'id': 'run-today',
+        'activity_type': 'run',
+        'started_at': DateTime(
+          now.year,
+          now.month,
+          now.day,
+          7,
+        ).toIso8601String(),
+        'duration_seconds': 1800,
+        'moving_time_seconds': 1800,
+        'distance_meters': 5000.0,
+        'avg_pace_sec_per_km': 360.0,
+        'status': 'completed',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
       });
       await pumpCalendar(tester);
 

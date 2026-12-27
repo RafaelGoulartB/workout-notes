@@ -23,20 +23,17 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    late String plannedWorkoutId;
-    await tester.runAsync(() async {
-      final planRepository = RunPlanRepository();
-      final plan = await planRepository.createPlan(name: 'Base', weeks: 1);
-      final plannedWorkout = await planRepository.addWorkout(
-        planId: plan.id,
-        weekIndex: 0,
-        name: 'Rodagem planejada',
-        targetDistanceMeters: 5000,
-        targetDurationSeconds: 1800,
-        targetPaceSecPerKm: 360,
-      );
-      plannedWorkoutId = plannedWorkout.id;
-    });
+    final planRepository = RunPlanRepository();
+    final plan = await planRepository.createPlan(name: 'Base', weeks: 1);
+    final plannedWorkout = await planRepository.addWorkout(
+      planId: plan.id,
+      weekIndex: 0,
+      name: 'Rodagem planejada',
+      targetDistanceMeters: 5000,
+      targetDurationSeconds: 1800,
+      targetPaceSecPerKm: 360,
+    );
+    final plannedWorkoutId = plannedWorkout.id;
     final spool = <String, dynamic>{
       'activity': <String, dynamic>{
         'id': 'review-widget',
@@ -65,19 +62,9 @@ void main() {
       spool: spool,
     );
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(TestApp.pt(RunPostRunReviewScreen(draft: draft)));
-      // The plan comes from SQLite on a real clock. Settling Flutter's
-      // fake clock while the review is still loading can spin forever.
-      final plan = find.byType(RunReviewPlanCard);
-      final deadline = Stopwatch()..start();
-      while (plan.evaluate().isEmpty &&
-          deadline.elapsed < const Duration(seconds: 5)) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-        await tester.pump();
-      }
-      expect(plan, findsOneWidget);
-    });
+    await tester.pumpWidget(TestApp.pt(RunPostRunReviewScreen(draft: draft)));
+    await tester.pumpAndSettle();
+    expect(find.byType(RunReviewPlanCard), findsOneWidget);
 
     expect(find.text('Revisar corrida'), findsOneWidget);
     expect(find.text('5.00'), findsWidgets);
@@ -121,7 +108,7 @@ void main() {
       find.byKey(const ValueKey('run-review-rpe-10')),
     );
     expect((firstRpe.dy - lastRpe.dy).abs(), lessThan(0.1));
-    final saved = await tester.runAsync(() => RunRepository().listActivities());
+    final saved = await RunRepository().listActivities();
     expect(saved, isEmpty);
   });
 }

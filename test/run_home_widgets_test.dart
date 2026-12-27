@@ -401,11 +401,8 @@ void main() {
   testWidgets('the unsaved-run banner stays hidden without a pending run', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const RunPendingReviewBanner()));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
+    await tester.pumpWidget(_app(const RunPendingReviewBanner()));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('run-pending-review-banner')), findsNothing);
   });
 }

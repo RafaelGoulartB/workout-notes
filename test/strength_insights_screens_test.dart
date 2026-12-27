@@ -10,15 +10,6 @@ import 'package:workout_notes/screens/workout/exercise_detail_tabs_screen.dart';
 import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
 var _seq = 0;
 
 Future<void> _workout(
@@ -132,7 +123,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const TestApp.pt(StrengthInsightsScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('Análise'), findsOneWidget);
     for (final tab in ['Volume', 'Frequência', 'Exercícios', 'Bem-estar']) {
@@ -144,9 +135,9 @@ void main() {
 
     // Changing the period rebuilds without errors.
     await tester.tap(find.text('4 sem'));
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ano'));
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     await tester.scrollUntilVisible(
@@ -158,7 +149,7 @@ void main() {
 
     // Frequency tab.
     await tester.tap(find.text('Frequência').first);
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     expect(find.text('Calendário de treinos'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Dia da semana'),
@@ -173,7 +164,7 @@ void main() {
 
     // Exercises tab: search filters the list, tapping opens the detail.
     await tester.tap(find.text('Exercícios').first);
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     expect(find.text('Supino teste'), findsOneWidget);
     expect(find.text('Remada teste'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'remada');
@@ -183,16 +174,16 @@ void main() {
 
     // Wellness tab.
     await tester.tap(find.text('Bem-estar').first);
-    await _settle(tester, rounds: 3);
+    await tester.pumpAndSettle();
     expect(find.text('Sensação após o treino'), findsOneWidget);
     expect(find.text('Corpo'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('analysis shows an empty state without workouts', (tester) async {
-    await tester.runAsync(() => db.delete('workouts'));
+    await db.delete('workouts');
     await tester.pumpWidget(const TestApp.pt(StrengthInsightsScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Ainda sem dados suficientes'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -205,7 +196,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const TestApp.pt(StrengthRecordsScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('Recordes'), findsOneWidget);
     expect(find.text('Neste mês'), findsOneWidget);
@@ -222,9 +213,9 @@ void main() {
   });
 
   testWidgets('records screen has an empty state', (tester) async {
-    await tester.runAsync(() => db.delete('workouts'));
+    await db.delete('workouts');
     await tester.pumpWidget(const TestApp.pt(StrengthRecordsScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Ainda sem recordes'), findsOneWidget);
   });
 
@@ -243,7 +234,7 @@ void main() {
         ),
       ),
     );
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('Supino teste'), findsWidgets);
     // Equipment is translated, the unfinished workout is ignored.
@@ -255,10 +246,10 @@ void main() {
     expect(find.textContaining('200'), findsNothing);
 
     await tester.tap(find.text('Gráficos'));
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     expect(find.text('Carga máx.'), findsOneWidget);
     await tester.tap(find.text('Carga máx.'));
-    await _settle(tester, rounds: 2);
+    await tester.pumpAndSettle();
     expect(find.text('Melhor: 85 kg'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

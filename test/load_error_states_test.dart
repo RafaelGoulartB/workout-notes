@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/repositories/settings_repository.dart';
@@ -22,25 +23,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Database db;
 
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  const sleepEvents = MethodChannel('workout_notes/sleep_monitor/events');
-
   setUp(() async {
     db = await installTestDb();
-    // The sleep monitor talks to Android; here it just answers nothing.
-    SleepMonitorService.instance.resetInitializationForTest();
-    messenger.setMockMethodCallHandler(SleepMonitorService.methods, (_) async {
-      return null;
-    });
-    messenger.setMockMethodCallHandler(sleepEvents, (_) async => null);
   });
 
-  tearDown(() async {
-    messenger.setMockMethodCallHandler(SleepMonitorService.methods, null);
-    messenger.setMockMethodCallHandler(sleepEvents, null);
-    await uninstallTestDb();
-  });
+  tearDown(uninstallTestDb);
 
   // Break just the feature under test. Unrelated queries must still work.
   Future<void> showFailure(
@@ -49,20 +36,25 @@ void main() {
     Widget screen, {
     bool banner = false,
   }) async {
-    await tester.runAsync(
-      () => db.execute('ALTER TABLE $table RENAME TO ${table}_hidden'),
-    );
+    if (screen is SleepTrackerScreen) {
+      SharedPreferences.setMockInitialValues({});
+      SleepMonitorService.instance.resetInitializationForTest();
+      for (final channel in [
+        SleepMonitorService.methods,
+        const MethodChannel('workout_notes/sleep_monitor/events'),
+      ]) {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (_) async => null,
+        );
+      }
+    }
+    await db.execute('ALTER TABLE $table RENAME TO ${table}_hidden');
     await tester.pumpWidget(_app(screen));
     final retry = find.byKey(
       Key(banner ? 'load-error-banner-retry' : 'load-error-retry'),
     );
-    // The FFI backend can finish between frames. Stop as soon as retry appears.
-    for (var i = 0; i < 100 && retry.evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    await tester.pumpAndSettle();
     expect(retry, findsOneWidget);
   }
 
@@ -89,8 +81,15 @@ void main() {
     ('run history', 'run_activities', const RunHistoryScreen()),
     ('calendar', 'workouts', const CalendarScreen()),
   ]) {
-    testWidgets('$name offers retry after a failed read', (tester) async {
+    testWidgets('$name recovers on retry after a failed read', (tester) async {
       await showFailure(tester, table, screen);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await db.execute('ALTER TABLE ${table}_hidden RENAME TO $table');
+      final retry = find.byKey(const Key('load-error-retry'));
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(retry, findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
   }

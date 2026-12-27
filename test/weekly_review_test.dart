@@ -85,15 +85,6 @@ Future<void> meal(
   });
 }
 
-Future<void> settleReview(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
 void main() {
   late Database db;
   late SqlLog log;
@@ -222,11 +213,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.runAsync(() => AppLocale.apply(lang));
+    await AppLocale.apply(lang);
     await tester.pumpWidget(
       TestApp(home, locale: AppLocale.flutterLocale(lang)),
     );
-    await settleReview(tester);
+    await tester.pumpAndSettle();
   }
 
   testWidgets(
@@ -234,7 +225,7 @@ void main() {
     (tester) async {
       await pump(tester, 'en', const PeriodizationHomeScreen());
       await tester.tap(find.text('Weekly recap'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.byType(WeeklyReviewScreen), findsOneWidget);
       expect(find.text('No entries this week'), findsOneWidget);
       IconButton next() => tester.widget(
@@ -245,10 +236,10 @@ void main() {
       );
       expect(next().onPressed, isNull);
       await tester.tap(find.byTooltip('Previous week'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(next().onPressed, isNotNull);
       await tester.tap(find.byTooltip('Next week'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(next().onPressed, isNull);
       expect(tester.takeException(), isNull);
     },
@@ -259,11 +250,9 @@ void main() {
     (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 1.6;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.runAsync(() async {
-        await meal(db, 0, 2100, 120);
-        await night(db, 0, 452, 1420);
-        await night(db, -7, 465, 1410);
-      });
+      await meal(db, 0, 2100, 120);
+      await night(db, 0, 452, 1420);
+      await night(db, -7, 465, 1410);
       await pump(tester, 'en', WeeklyReviewScreen(initialDate: monday));
       await tester.scrollUntilVisible(find.text('2100 kcal'), 300);
       expect(find.textContaining('Previously 7h'), findsOneWidget);
@@ -275,29 +264,27 @@ void main() {
   testWidgets(
     'Portuguese recap on narrow screen opens the selected diary day',
     (tester) async {
-      await tester.runAsync(() async {
-        await runEntry(db, 0, 5120);
-        await meal(db, 0, 560, 31.5);
-        await night(db, 0, 455, 1400);
-        await seedWorkout(
-          db,
-          'bench',
-          date: _date(0),
-          exercises: [
-            ('bench', [seedSet(60, 8)]),
-          ],
-        );
-      });
+      await runEntry(db, 0, 5120);
+      await meal(db, 0, 560, 31.5);
+      await night(db, 0, 455, 1400);
+      await seedWorkout(
+        db,
+        'bench',
+        date: _date(0),
+        exercises: [
+          ('bench', [seedSet(60, 8)]),
+        ],
+      );
       await pump(tester, 'pt', WeeklyReviewScreen(initialDate: monday));
       expect(find.text('Resumo da semana'), findsOneWidget);
       expect(find.text('1 dia de treino'), findsOneWidget);
       expect(find.text('5,12 km'), findsOneWidget);
       expect(find.text('31,5 g'), findsOneWidget);
       await tester.tap(find.text('8').first);
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Diário alimentar'), findsOneWidget);
       await tester.tap(find.text('Diário alimentar'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<NutritionDayDetailScreen>(
@@ -307,9 +294,9 @@ void main() {
         monday,
       );
       // Changes made in a detail route must be reflected on return.
-      await tester.runAsync(() => meal(db, 0, 470, 24, type: 'dinner'));
+      await meal(db, 0, 470, 24, type: 'dinner');
       await tester.binding.handlePopRoute();
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.text('1030 kcal'), findsOneWidget);
       expect(find.text('55,5 g'), findsOneWidget);
       expect(tester.takeException(), isNull);

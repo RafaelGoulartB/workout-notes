@@ -240,48 +240,29 @@ void main() {
   });
 
   group('plan screen', () {
-    Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
-      late T result;
-      await tester.runAsync(() async {
-        result = await body();
-      });
-      return result;
-    }
-
     Future<void> pumpPlan(WidgetTester tester, String planId) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
-      await tester.runAsync(() async {
-        await tester.pumpWidget(
-          TestApp.pt(RunPlanDetailScreen(planId: planId)),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        await tester.pump();
-      });
+      await tester.pumpWidget(TestApp.pt(RunPlanDetailScreen(planId: planId)));
+      await tester.pumpAndSettle();
     }
 
     testWidgets('a missed week shows the adjustment and applies it', (
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(tester, () async {
-        final plan = await followFiveK(weeksAgo: 2);
-        await runWeek(plan, 0);
-        return plan;
-      });
+      final plan = await followFiveK(weeksAgo: 2);
+      await runWeek(plan, 0);
       await pumpPlan(tester, plan.id);
 
       expect(find.text('Semana perdida — retomada mais leve'), findsOneWidget);
       expect(find.textContaining('Semana passada: '), findsOneWidget);
       expect(find.textContaining('O plano ganha 1 semana'), findsOneWidget);
 
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Aplicar ajuste'));
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        await tester.pump();
-      });
+      await tester.tap(find.text('Aplicar ajuste'));
+      await tester.pumpAndSettle();
       expect(find.text('Semana perdida — retomada mais leve'), findsNothing);
       expect(find.textContaining('Ajustado em'), findsOneWidget);
-      final log = await real(tester, () => plans.listAdaptations(plan.id));
+      final log = await plans.listAdaptations(plan.id);
       expect(log.single.applied, isTrue);
     });
 
@@ -289,7 +270,7 @@ void main() {
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(tester, () => followFiveK(weeksAgo: 14));
+      final plan = await followFiveK(weeksAgo: 14);
       await pumpPlan(tester, plan.id);
 
       // Ended by date, not fully done: an honest status, never "Seguindo".

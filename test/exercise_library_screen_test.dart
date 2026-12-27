@@ -10,15 +10,6 @@ import 'support/strength_routines_seed.dart';
 import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
 void main() {
   late Database db;
 
@@ -54,7 +45,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const TestApp.pt(ExerciseLibraryScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     // Sections follow the category order.
     expect(find.text('PEITO'), findsOneWidget);
@@ -74,10 +65,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const TestApp.pt(ExerciseLibraryScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(FilterChip, 'Favoritos'));
-    await _settle(tester, rounds: 1);
+    await tester.pumpAndSettle();
     expect(find.text('1 exercício'), findsOneWidget);
     expect(find.text('Crossover'), findsNothing);
     expect(find.text('row'), findsOneWidget);
@@ -107,27 +98,25 @@ void main() {
   testWidgets('sort menu switches to a flat list ranked by usage', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await seedRoutineWorkout(db, 'w1', '2026-09-01');
-      await db.insert('exercise_entries', {
-        'id': 'ee1',
-        'workout_id': 'w1',
-        'exercise_id': 'row',
-        'order_index': 0,
-      });
-      await db.insert('sets', {
-        'id': 's1',
-        'exercise_entry_id': 'ee1',
-        'weight': 60.0,
-        'reps': 8,
-        'is_complete': 1,
-        'is_warmup': 0,
-        'order_index': 0,
-      });
+    await seedRoutineWorkout(db, 'w1', '2026-09-01');
+    await db.insert('exercise_entries', {
+      'id': 'ee1',
+      'workout_id': 'w1',
+      'exercise_id': 'row',
+      'order_index': 0,
+    });
+    await db.insert('sets', {
+      'id': 's1',
+      'exercise_entry_id': 'ee1',
+      'weight': 60.0,
+      'reps': 8,
+      'is_complete': 1,
+      'is_warmup': 0,
+      'order_index': 0,
     });
 
     await tester.pumpWidget(const TestApp.pt(ExerciseLibraryScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
     // Best e1RM for the trained lift: 60 x (1 + 8/30) = 76,0 kg.
     expect(find.textContaining('Último: 1 set'), findsOneWidget);
     expect(find.text('76 kg'), findsOneWidget);
@@ -146,7 +135,7 @@ void main() {
     await tester.pumpWidget(
       const TestApp.pt(ExerciseFormScreen(exerciseId: 'bench')),
     );
-    await _settle(tester);
+    await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceChip, 'Polia'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Peso corporal'), findsOneWidget);
     final polia = tester.widget<ChoiceChip>(
@@ -159,10 +148,12 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'Halter'));
     await tester.pump();
     await tester.tap(find.text('Salvar'));
-    await _settle(tester);
-    final rows = (await tester.runAsync(
-      () => db.query('exercises', where: 'id = ?', whereArgs: ['bench']),
-    ))!;
+    await tester.pumpAndSettle();
+    final rows = await db.query(
+      'exercises',
+      where: 'id = ?',
+      whereArgs: ['bench'],
+    );
     expect(rows.single['equipment'], 'Dumbbell');
   });
 }

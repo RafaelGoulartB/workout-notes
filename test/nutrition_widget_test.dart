@@ -61,7 +61,7 @@ void main() {
   Future<AppLocalizations> open(WidgetTester tester, Widget screen) async {
     await tester.pumpWidget(TestApp.en(screen));
     await tester.pumpAndSettle();
-    return AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    return AppLocalizations.of(tester.element(find.byWidget(screen)))!;
   }
 
   testWidgets('repeat previews an older meal, then logs only selected foods', (
@@ -205,14 +205,10 @@ void main() {
   testWidgets('replicate day dialog lays out and selects multiple dates', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      TestApp.en(
-        NutritionReplicateDayDialog(sourceDate: DateTime(2026, 8, 14)),
-      ),
+    final loc = await open(
+      tester,
+      NutritionReplicateDayDialog(sourceDate: DateTime(2026, 8, 14)),
     );
-    await tester.pumpAndSettle();
-
-    final loc = AppLocalizations.of(tester.element(find.byType(AlertDialog)))!;
     expect(find.text(loc.nutritionReplicateDayTitle), findsOneWidget);
 
     await tester.tap(find.text('11'));
@@ -545,10 +541,7 @@ void main() {
   testWidgets(
     'manual food keeps calories and macros prominent and details collapsed',
     (tester) async {
-      await tester.pumpWidget(
-        TestApp.en(ManualFoodScreen(repository: repository)),
-      );
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      final loc = await open(tester, ManualFoodScreen(repository: repository));
 
       expect(find.text(loc.nutritionManualSectionMacros), findsOneWidget);
       expect(find.text(loc.nutritionManualCalories), findsOneWidget);
@@ -574,27 +567,25 @@ void main() {
   testWidgets('AI label fat details are prefilled and expanded for review', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      TestApp.en(
-        ManualFoodScreen(
-          repository: repository,
-          initial: const AiFoodLabelDraft(
-            name: 'Peanut butter',
-            values: NutritionValues(
-              calories: 590,
-              proteinG: 25,
-              carbsG: 20,
-              fatG: 50,
-              saturatedFatG: 8,
-              monounsaturatedFatG: 24,
-              polyunsaturatedFatG: 15,
-              transFatG: 0,
-            ),
+    final loc = await open(
+      tester,
+      ManualFoodScreen(
+        repository: repository,
+        initial: const AiFoodLabelDraft(
+          name: 'Peanut butter',
+          values: NutritionValues(
+            calories: 590,
+            proteinG: 25,
+            carbsG: 20,
+            fatG: 50,
+            saturatedFatG: 8,
+            monounsaturatedFatG: 24,
+            polyunsaturatedFatG: 15,
+            transFatG: 0,
           ),
         ),
       ),
     );
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
 
@@ -611,19 +602,16 @@ void main() {
   testWidgets(
     'food search lets the user change the log destination in the header',
     (tester) async {
-      await tester.pumpWidget(
-        TestApp.en(
-          FoodSearchScreen(
-            gateway: _StubGateway(
-              NutritionGatewayResult.ok(const <FoodWithDetails>[]),
-            ),
-            repository: repository,
-            mealType: 'lunch',
+      final loc = await open(
+        tester,
+        FoodSearchScreen(
+          gateway: _StubGateway(
+            NutritionGatewayResult.ok(const <FoodWithDetails>[]),
           ),
+          repository: repository,
+          mealType: 'lunch',
         ),
       );
-      await tester.pumpAndSettle();
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
 
       expect(find.text(loc.nutritionMealLunch), findsOneWidget);
       await tester.tap(find.text(loc.nutritionMealLunch));
@@ -640,14 +628,10 @@ void main() {
   ) async {
     final pending = Completer<NutritionGatewayResult<List<FoodWithDetails>>>();
     final gateway = _StubGateway(pending.future);
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        TestApp.en(FoodSearchScreen(gateway: gateway, repository: repository)),
-      );
-      await Future<void>.delayed(Duration.zero);
-    });
-    await tester.pumpAndSettle();
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    final loc = await open(
+      tester,
+      FoodSearchScreen(gateway: gateway, repository: repository),
+    );
 
     await tester.enterText(find.byType(TextField), 'apple');
     await tester.pumpAndSettle();
@@ -696,18 +680,16 @@ void main() {
       unit: 'serving',
       gramsEquivalent: 80,
     );
-    await tester.pumpWidget(
-      TestApp.en(
-        Scaffold(
-          body: FoodQuantitySheet(
-            food: food,
-            primaryVariant: variant,
-            servings: const [serving],
-          ),
+    final loc = await open(
+      tester,
+      Scaffold(
+        body: FoodQuantitySheet(
+          food: food,
+          primaryVariant: variant,
+          servings: const [serving],
         ),
       ),
     );
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
     TextField quantityField() => tester.widget(find.byType(TextField));
 
     expect(quantityField().controller!.text, '100');
@@ -772,19 +754,17 @@ void main() {
       snapshot: snapshot,
       createdAt: now,
     );
-    await tester.pumpWidget(
-      TestApp.en(
-        Scaffold(
-          body: FoodQuantitySheet(
-            food: food,
-            primaryVariant: variant,
-            servings: const [serving],
-            existing: existing,
-          ),
+    final loc = await open(
+      tester,
+      Scaffold(
+        body: FoodQuantitySheet(
+          food: food,
+          primaryVariant: variant,
+          servings: const [serving],
+          existing: existing,
         ),
       ),
     );
-    final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
     final save = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, loc.nutritionSave),
     );
@@ -821,20 +801,16 @@ void main() {
         unit: 'serving',
         gramsEquivalent: 250,
       );
-      await tester.pumpWidget(
-        TestApp.en(
-          Scaffold(
-            body: FoodQuantitySheet(
-              food: food,
-              primaryVariant: variant,
-              servings: const [serving],
-            ),
+      final loc = await open(
+        tester,
+        Scaffold(
+          body: FoodQuantitySheet(
+            food: food,
+            primaryVariant: variant,
+            servings: const [serving],
           ),
         ),
       );
-      // Default unit is ml (per 100 ml), so the save button must be
-      // enabled without the user touching anything.
-      final loc = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
       final save = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, loc.nutritionSave),
       );

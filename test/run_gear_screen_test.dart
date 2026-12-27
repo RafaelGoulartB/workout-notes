@@ -107,7 +107,7 @@ void main() {
     expect(find.text('Default'), findsOneWidget);
     expect(find.text('Nike · No runs'), findsOneWidget);
     expect(find.text('121'), findsOneWidget);
-    expect(find.text('20% of 600.0 km'.replaceAll('.0', '')), findsOneWidget);
+    expect(find.text('20% of 600 km'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsOneWidget);
   });
 
@@ -214,8 +214,6 @@ void main() {
     expect(find.text('Delete'), findsOneWidget);
     await tester.tap(find.text('Retire'));
     await tester.pumpAndSettle();
-
-    await tester.pumpAndSettle();
     expect(find.text('RETIRED'), findsOneWidget);
     var row = (await db.query(
       'run_gear',
@@ -231,7 +229,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Put back in use'), findsOneWidget);
     await tester.tap(find.text('Put back in use'));
-    await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     expect(find.text('RETIRED'), findsNothing);
 
@@ -270,7 +267,7 @@ void main() {
 
     expect(find.byType(TextFormField), findsNothing);
     expect(find.text('New name'), findsOneWidget);
-    final rows = (await db.query('run_gear'));
+    final rows = await db.query('run_gear');
     expect(rows.single['id'], id);
     expect(rows.single['name'], 'New name');
     expect(rows.single['retire_distance_meters'], 500000);
@@ -311,7 +308,7 @@ void main() {
     expect(find.text('Doomed'), findsNothing);
 
     expect(find.text('Keeper'), findsOneWidget);
-    final run = (await db.query('run_activities'));
+    final run = await db.query('run_activities');
     expect(run.single['gear_id'], isNull);
     expect(await db.query('run_gear'), hasLength(1));
   });

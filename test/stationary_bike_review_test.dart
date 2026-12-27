@@ -42,10 +42,7 @@ void main() {
     );
 
     await tester.pumpWidget(TestApp.pt(RunPostRunReviewScreen(draft: draft)));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Revisar bicicleta'), findsOneWidget);
     final distanceField = find.byKey(
@@ -56,28 +53,19 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextField>(distanceField).controller!.text, '12,5');
 
-    await tester.runAsync(
-      () => RunTrackingService.instance.saveReviewedRun(
-        draft: draft,
-        completePlannedWorkout: false,
-        distanceMeters: 12500,
-      ),
+    await RunTrackingService.instance.saveReviewedRun(
+      draft: draft,
+      completePlannedWorkout: false,
+      distanceMeters: 12500,
     );
 
-    final saved = await tester.runAsync(
-      () => repository.getActivity('bike-review'),
-    );
+    final saved = await repository.getActivity('bike-review');
     expect(saved, isNotNull);
     expect(saved!.activityType, CardioActivityType.stationaryBike);
     expect(saved.distanceMeters, 12500);
     expect(saved.averageSpeedKmh, closeTo(25, 0.001));
-    expect(await tester.runAsync(repository.listActivities), isEmpty);
-    expect(
-      await tester.runAsync(
-        () => repository.listActivities(activityType: null),
-      ),
-      hasLength(1),
-    );
+    expect(await repository.listActivities(), isEmpty);
+    expect(await repository.listActivities(activityType: null), hasLength(1));
     debugDefaultTargetPlatformOverride = null;
   });
 }

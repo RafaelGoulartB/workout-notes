@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/screens/ai/ai_chat_history_screen.dart';
 import 'package:workout_notes/state/ai_chat_service.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/test_app.dart';
 import 'support/test_db.dart';
@@ -15,20 +16,18 @@ void main() {
   testWidgets('search reaches a conversation outside the loaded pages', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      final repo = DatabaseHelper.instance.aiChatRepo;
-      final base = DateTime.now().subtract(const Duration(days: 30));
-      for (var i = 0; i < 130; i++) {
-        await repo.upsertAiChatThread(
-          id: 't$i',
-          title: i == 0 ? 'Plano de creatina antigo' : 'Conversa $i',
-          createdAt: base,
-          updatedAt: base.add(Duration(minutes: i)),
-        );
-      }
-      await AiChatService.instance.newChat();
-      await AiChatService.instance.refreshThreads();
-    });
+    final repo = DatabaseHelper.instance.aiChatRepo;
+    final base = addDays(DateTime.now(), -30);
+    for (var i = 0; i < 130; i++) {
+      await repo.upsertAiChatThread(
+        id: 't$i',
+        title: i == 0 ? 'Plano de creatina antigo' : 'Conversa $i',
+        createdAt: base,
+        updatedAt: base.add(Duration(minutes: i)),
+      );
+    }
+    await AiChatService.instance.newChat();
+    await AiChatService.instance.refreshThreads();
     expect(AiChatService.instance.state.threads, hasLength(100));
 
     await tester.pumpWidget(const TestApp.en(AiChatHistoryScreen()));
@@ -39,13 +38,7 @@ void main() {
     expect(find.text('Plano de creatina antigo'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'creatina');
-    await tester.pump(const Duration(milliseconds: 400));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pump();
-    }
+    await tester.pumpAndSettle();
 
     expect(find.text('Plano de creatina antigo'), findsOneWidget);
     expect(find.text('1 conversation'), findsOneWidget);
@@ -59,34 +52,23 @@ void main() {
     await initializeDateFormatting('pt_BR');
     await initializeDateFormatting('en');
     final now = DateTime.now();
-    final old = DateTime(
-      now.year,
-      now.month,
-      now.day,
-    ).subtract(const Duration(days: 20));
-    final yesterday = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      12,
-    ).subtract(const Duration(days: 1));
-    await tester.runAsync(() async {
-      final repo = DatabaseHelper.instance.aiChatRepo;
-      await repo.upsertAiChatThread(
-        id: 'old',
-        title: 'Conversa antiga',
-        createdAt: old,
-        updatedAt: old,
-      );
-      await repo.upsertAiChatThread(
-        id: 'recent',
-        title: 'Conversa de ontem',
-        createdAt: yesterday,
-        updatedAt: yesterday,
-      );
-      await AiChatService.instance.newChat();
-      await AiChatService.instance.refreshThreads();
-    });
+    final old = addDays(now, -20);
+    final yesterday = addDays(now, -1);
+    final repo = DatabaseHelper.instance.aiChatRepo;
+    await repo.upsertAiChatThread(
+      id: 'old',
+      title: 'Conversa antiga',
+      createdAt: old,
+      updatedAt: old,
+    );
+    await repo.upsertAiChatThread(
+      id: 'recent',
+      title: 'Conversa de ontem',
+      createdAt: yesterday,
+      updatedAt: yesterday,
+    );
+    await AiChatService.instance.newChat();
+    await AiChatService.instance.refreshThreads();
 
     Future<void> open(String locale) async {
       await tester.pumpWidget(

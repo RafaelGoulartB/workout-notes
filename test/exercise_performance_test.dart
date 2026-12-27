@@ -190,15 +190,6 @@ void main() {
     },
   );
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
-
   testWidgets(
     'phone: copy one set, undo, then use an older session for pending sets only',
     (tester) async {
@@ -207,7 +198,7 @@ void main() {
       await tester.pumpWidget(
         const TestApp.en(ActiveWorkoutScreen(workoutId: 'live')),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Sep 17, 2026'), findsWidgets);
       expect(
         find.descendant(
@@ -217,11 +208,11 @@ void main() {
         findsNothing,
       );
       await tester.tap(find.byTooltip('Copy to set 3').first);
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('75 kg × 9'), findsNWidgets(2));
       expect(find.text('1 set updated'), findsOneWidget);
       await tester.tap(find.text('Undo'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('75 kg × 9'), findsOneWidget);
       await tester.tap(find.text('Recent workouts').first);
       await tester.pumpAndSettle();
@@ -230,13 +221,11 @@ void main() {
       await tester.ensureVisible(action);
       await tester.pumpAndSettle();
       await tester.tap(action);
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('2 sets updated'), findsOneWidget);
       expect(find.text('72.5 kg × 9'), findsOneWidget);
-      final saved = await tester.runAsync(
-        () => repo.getWorkoutSetsByEntry('live'),
-      );
-      final rows = saved!['live-e0']!;
+      final saved = await repo.getWorkoutSetsByEntry('live');
+      final rows = saved['live-e0']!;
       expect(rows.map((s) => s['weight']), [40, 77.5, 72.5, 70]);
       expect(rows.map((s) => s['is_complete']), [1, 1, 0, 0]);
       expect(rows[2]['comment'], 'Pausa curta');
@@ -251,25 +240,23 @@ void main() {
     Intl.defaultLocale = 'pt_BR';
     await tester.binding.setSurfaceSize(const Size(320, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await db.update('exercises', {
-        'name': 'Esteira',
-        'type': 'distanceTime',
-      }, where: "id='bench'");
-      await db.update('sets', {
-        'distance': 1.25,
-        'time_seconds': 390,
-      }, where: "id='2026-09-17-e0-s2'");
-    });
+    await db.update('exercises', {
+      'name': 'Esteira',
+      'type': 'distanceTime',
+    }, where: "id='bench'");
+    await db.update('sets', {
+      'distance': 1.25,
+      'time_seconds': 390,
+    }, where: "id='2026-09-17-e0-s2'");
     await tester.pumpWidget(
       const TestApp.pt(ActiveWorkoutScreen(workoutId: 'live')),
     );
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('1,25 km · 6:30'), findsOneWidget);
     await tester.tap(find.byTooltip('Copiar para a série 3').first);
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('1 série atualizada'), findsOneWidget);
-    final saved = await tester.runAsync(() => repo.getSet('live-e0-s2'));
+    final saved = await repo.getSet('live-e0-s2');
     expect(saved!['distance'], 1.25);
     expect(saved['time_seconds'], 390);
     expect(saved['weight'], 77.5);

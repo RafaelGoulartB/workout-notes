@@ -311,7 +311,6 @@ void main() {
       await tester.enterText(fields.last, '01/01/2024');
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await tester.pumpAndSettle();
 
       expect(find.text('31/12/2023 – 01/01/2024'), findsOneWidget);
       expect(find.textContaining('2 atividades · 10,0 km'), findsOneWidget);

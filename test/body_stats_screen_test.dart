@@ -7,17 +7,6 @@ import 'package:workout_notes/screens/body/body_stats_screen.dart';
 import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-/// Pumps until [finder] shows up, letting real async SQLite work complete.
-Future<void> _pumpUntil(WidgetTester tester, Finder finder) async {
-  for (var attempt = 0; attempt < 60; attempt++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    if (finder.evaluate().isNotEmpty) return;
-  }
-}
-
 void main() {
   late Database db;
 
@@ -52,7 +41,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(const TestApp.en(BodyStatsScreen()));
-    await _pumpUntil(tester, find.text('Not enough data yet'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Progress stats'), findsOneWidget);
     expect(find.text('Not enough data yet'), findsOneWidget);
@@ -63,10 +52,10 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1400, 3000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() => insertWeights(8));
+    await insertWeights(8);
 
     await tester.pumpWidget(const TestApp.en(BodyStatsScreen()));
-    await _pumpUntil(tester, find.text('Weekly average'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Weekly average'), findsOneWidget);
     expect(find.text('TRENDS'), findsOneWidget);

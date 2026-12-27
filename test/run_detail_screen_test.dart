@@ -54,25 +54,16 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        TestApp.pt(RunDetailScreen(activityId: id, showMapTiles: false)),
-      );
-      for (var i = 0; i < 5; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    });
-    await tester.pump();
+    await tester.pumpWidget(
+      TestApp.pt(RunDetailScreen(activityId: id, showMapTiles: false)),
+    );
+    await tester.pumpAndSettle();
   }
 
   testWidgets('shows a de-duplicated summary, map legend and charts', (
     tester,
   ) async {
-    await tester.runAsync(
-      () =>
-          RunRepository().importNativeSpool(_spool('detail-run', calories: 0)),
-    );
+    await RunRepository().importNativeSpool(_spool('detail-run', calories: 0));
     await pumpDetail(tester, 'detail-run');
 
     expect(find.byType(RunDetailScreen), findsOneWidget);
@@ -126,18 +117,14 @@ void main() {
   testWidgets('shows the shoe used and lets the runner pick another', (
     tester,
   ) async {
-    late String gearId;
-    await tester.runAsync(() async {
-      final gear = await DatabaseHelper.instance.runGearRepo.saveGear(
-        name: 'Pegasus 41',
-      );
-      gearId = gear.id;
-      await RunRepository().importNativeSpool(_spool('gear-run'));
-      await DatabaseHelper.instance.runGearRepo.setActivityGear(
-        'gear-run',
-        gearId,
-      );
-    });
+    final gear = await DatabaseHelper.instance.runGearRepo.saveGear(
+      name: 'Pegasus 41',
+    );
+    await RunRepository().importNativeSpool(_spool('gear-run'));
+    await DatabaseHelper.instance.runGearRepo.setActivityGear(
+      'gear-run',
+      gear.id,
+    );
     await pumpDetail(tester, 'gear-run');
 
     await tester.scrollUntilVisible(
@@ -148,36 +135,29 @@ void main() {
     expect(find.textContaining('no total'), findsOneWidget);
 
     await tester.tap(find.text('Pegasus 41'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Tênis usado'), findsOneWidget);
     expect(find.text('Sem tênis'), findsOneWidget);
   });
 
   testWidgets('lists manual laps when the run has them', (tester) async {
-    await tester.runAsync(() async {
-      await RunRepository().importNativeSpool(_spool('laps-run'));
-      await DatabaseHelper.instance.runGearRepo.replaceLaps('laps-run', const [
-        RunLap(
-          index: 1,
-          startDistanceMeters: 0,
-          distanceMeters: 1000,
-          durationSeconds: 360,
-          paceSecPerKm: 360,
-        ),
-        RunLap(
-          index: 2,
-          startDistanceMeters: 1000,
-          distanceMeters: 1500,
-          durationSeconds: 500,
-          paceSecPerKm: 333,
-        ),
-      ]);
-    });
+    await RunRepository().importNativeSpool(_spool('laps-run'));
+    await DatabaseHelper.instance.runGearRepo.replaceLaps('laps-run', const [
+      RunLap(
+        index: 1,
+        startDistanceMeters: 0,
+        distanceMeters: 1000,
+        durationSeconds: 360,
+        paceSecPerKm: 360,
+      ),
+      RunLap(
+        index: 2,
+        startDistanceMeters: 1000,
+        distanceMeters: 1500,
+        durationSeconds: 500,
+        paceSecPerKm: 333,
+      ),
+    ]);
     await pumpDetail(tester, 'laps-run');
 
     await tester.scrollUntilVisible(

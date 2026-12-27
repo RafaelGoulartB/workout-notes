@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -584,11 +583,12 @@ void main() {
     });
   });
 
+  // The Android tracking channels are not available in widget tests.
+  final simulated = TargetPlatformVariant.only(TargetPlatform.windows);
+
   group('RunRecordScreen during a debug run', () {
     testWidgets('marks a lap from the record screen', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       phone(tester);
-      SharedPreferences.setMockInitialValues({});
       final service = RunTrackingService.instance;
       try {
         await service.startDebugSimulation();
@@ -608,9 +608,8 @@ void main() {
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await service.discard();
-        debugDefaultTargetPlatformOverride = null;
       }
-    });
+    }, variant: simulated);
   });
 
   group('RunRecordScreen before the run', () {
@@ -621,39 +620,27 @@ void main() {
       await uninstallTestDb();
     });
 
-    /// Runs [body] as a non-Android platform (the native tracking channels do
-    /// not exist in tests) and restores the platform before the framework's
-    /// invariant check.
     void screenTest(
       String description,
       Future<void> Function(WidgetTester tester) body,
     ) {
       testWidgets(description, (tester) async {
-        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-        try {
-          await body(tester);
-          // Tear the screen (and the map's tile timers) down before the
-          // framework checks for pending timers.
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump(const Duration(seconds: 11));
-        } finally {
-          debugDefaultTargetPlatformOverride = null;
-        }
-      });
+        await body(tester);
+        // Dispose the map and advance past its outstanding tile timers.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 11));
+      }, variant: simulated);
     }
 
     Future<void> pumpScreen(
       WidgetTester tester, {
-      CardioActivityType type = CardioActivityType.running,
+      RunPlanWorkout? workout,
     }) async {
       phone(tester);
       await tester.pumpWidget(
-        TestApp.pt(RunRecordScreen(initialActivityType: type)),
+        TestApp.pt(RunRecordScreen(planWorkout: workout)),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
     }
 
     screenTest('hides the zero metrics and localizes the interval preset', (
@@ -697,25 +684,19 @@ void main() {
       tester,
     ) async {
       final repo = RunPlanRepository();
-      final plan = await tester.runAsync(
-        () => repo.createPlan(name: 'Plano 10K', weeks: 4),
+      final plan = await repo.createPlan(name: 'Plano 10K', weeks: 4);
+      final workout = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        kind: RunWorkoutKind.tempo,
+        name: 'Tempo run 6 km',
+        targetDistanceMeters: 6000,
       );
-      final workout = await tester.runAsync(
-        () => repo.addWorkout(
-          planId: plan!.id,
-          weekIndex: 0,
-          kind: RunWorkoutKind.tempo,
-          name: 'Tempo run 6 km',
-          targetDistanceMeters: 6000,
-        ),
-      );
-      await tester.runAsync(
-        () => scheduleRunFixture(
-          repo,
-          date: DateTime.now(),
-          runPlanId: plan!.id,
-          runPlanWorkoutId: workout!.id,
-        ),
+      await scheduleRunFixture(
+        repo,
+        date: DateTime.now(),
+        runPlanId: plan.id,
+        runPlanWorkoutId: workout.id,
       );
 
       await pumpScreen(tester);
@@ -751,14 +732,7 @@ void main() {
         targetDistanceMeters: 5000,
         createdAt: DateTime(2026, 1, 1),
       );
-      phone(tester);
-      await tester.pumpWidget(
-        TestApp.pt(RunRecordScreen(planWorkout: workout)),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await pumpScreen(tester, workout: workout);
       expect(find.text('TREINO DE HOJE'), findsNothing);
       expect(find.text('Rodagem'), findsOneWidget);
       // Opened by the calendar: the runner cannot detach it here.

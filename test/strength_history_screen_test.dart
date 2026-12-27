@@ -9,21 +9,6 @@ import 'support/strength_workout_seed.dart';
 import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
-  late T result;
-  await tester.runAsync(() async {
-    result = await body();
-  });
-  return result;
-}
-
-Future<void> settle(WidgetTester tester, {int millis = 250}) async {
-  await tester.runAsync(() async {
-    await Future<void>.delayed(Duration(milliseconds: millis));
-    await tester.pump();
-  });
-}
-
 void main() {
   late Database db;
 
@@ -45,11 +30,8 @@ void main() {
   Future<void> pump(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await tester.pumpWidget(const TestApp.pt(StrengthHistoryScreen()));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      await tester.pump();
-    });
+    await tester.pumpWidget(const TestApp.pt(StrengthHistoryScreen()));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('shows the empty state without workouts', (tester) async {
@@ -60,35 +42,33 @@ void main() {
   testWidgets('lists workouts by month with titles, volume and records', (
     tester,
   ) async {
-    await real(tester, () async {
-      await seedWorkout(
-        db,
-        'w1',
-        date: '2026-08-30',
-        routineId: 'ppl',
-        dayId: 'push',
-        exercises: [
-          ('bench', [seedSet(100, 5), seedSet(100, 5)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w2',
-        date: '2026-09-10',
-        routineId: 'ppl',
-        exercises: [
-          ('bench', [seedSet(105, 5)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w3',
-        date: '2026-09-12',
-        exercises: [
-          ('row', [seedSet(80, 10), seedSet(80, 10)]),
-        ],
-      );
-    });
+    await seedWorkout(
+      db,
+      'w1',
+      date: '2026-08-30',
+      routineId: 'ppl',
+      dayId: 'push',
+      exercises: [
+        ('bench', [seedSet(100, 5), seedSet(100, 5)]),
+      ],
+    );
+    await seedWorkout(
+      db,
+      'w2',
+      date: '2026-09-10',
+      routineId: 'ppl',
+      exercises: [
+        ('bench', [seedSet(105, 5)]),
+      ],
+    );
+    await seedWorkout(
+      db,
+      'w3',
+      date: '2026-09-12',
+      exercises: [
+        ('row', [seedSet(80, 10), seedSet(80, 10)]),
+      ],
+    );
     await pump(tester);
 
     expect(find.textContaining('3 treinos · 3,1 t'), findsOneWidget);
@@ -104,73 +84,56 @@ void main() {
     expect(find.byIcon(Icons.emoji_events_rounded), findsOneWidget);
   });
 
+  Future<void> seedPushAndPull() async {
+    await seedWorkout(
+      db,
+      'w1',
+      date: '2026-09-01',
+      routineId: 'ppl',
+      dayId: 'push',
+      exercises: [
+        ('bench', [seedSet(100, 5)]),
+      ],
+    );
+    await seedWorkout(
+      db,
+      'w2',
+      date: '2026-09-02',
+      routineId: 'ppl',
+      dayId: 'pull',
+      exercises: [
+        ('row', [seedSet(80, 8)]),
+      ],
+    );
+  }
+
   testWidgets('search narrows the list and can be cleared', (tester) async {
-    await real(tester, () async {
-      await seedWorkout(
-        db,
-        'w1',
-        date: '2026-09-01',
-        routineId: 'ppl',
-        dayId: 'push',
-        exercises: [
-          ('bench', [seedSet(100, 5)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w2',
-        date: '2026-09-02',
-        routineId: 'ppl',
-        dayId: 'pull',
-        exercises: [
-          ('row', [seedSet(80, 8)]),
-        ],
-      );
-    });
+    await seedPushAndPull();
     await pump(tester);
     expect(find.text('Push A'), findsOneWidget);
     expect(find.text('Pull A'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'pull a');
-    await tester.pump(const Duration(milliseconds: 400));
-    await settle(tester);
+    Future<void> search(String query) async {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pump(const Duration(milliseconds: 300)); // Search debounce.
+      await tester.pumpAndSettle();
+    }
+
+    await search('pull a');
     expect(find.text('Push A'), findsNothing);
     expect(find.text('Pull A'), findsOneWidget);
     expect(find.text('Limpar filtros'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'zzz');
-    await tester.pump(const Duration(milliseconds: 400));
-    await settle(tester);
+    await search('zzz');
     expect(find.text('Nenhum treino encontrado'), findsOneWidget);
 
     await tester.tap(find.text('Limpar filtros'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Push A'), findsOneWidget);
   });
 
   testWidgets('muscle filter keeps only matching workouts', (tester) async {
-    await real(tester, () async {
-      await seedWorkout(
-        db,
-        'w1',
-        date: '2026-09-01',
-        routineId: 'ppl',
-        dayId: 'push',
-        exercises: [
-          ('bench', [seedSet(100, 5)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w2',
-        date: '2026-09-02',
-        routineId: 'ppl',
-        dayId: 'pull',
-        exercises: [
-          ('row', [seedSet(80, 8)]),
-        ],
-      );
-    });
+    await seedPushAndPull();
     await pump(tester);
 
     final chip = find.byKey(const ValueKey('strengthHistoryMuscle'));
@@ -180,7 +143,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(CheckedPopupMenuItem<String>).at(2));
     await tester.pumpAndSettle();
-    await settle(tester);
 
     expect(find.text('Push A'), findsNothing);
     expect(find.text('Pull A'), findsOneWidget);
