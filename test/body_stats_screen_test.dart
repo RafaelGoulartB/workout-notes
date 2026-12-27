@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/body/body_stats_controller.dart';
 import 'package:workout_notes/screens/body/body_stats_screen.dart';
+
+import 'support/test_db.dart';
 
 Widget _app(Widget child) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -27,50 +28,15 @@ Future<void> _pumpUntil(WidgetTester tester, Finder finder) async {
 void main() {
   late Database db;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
-
   setUp(() async {
-    db = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 1,
-        onCreate: (db, _) async {
-          await db.execute('''
-            CREATE TABLE body_measurements (
-              id TEXT PRIMARY KEY,
-              type TEXT NOT NULL,
-              value REAL NOT NULL,
-              secondary_value REAL,
-              unit TEXT NOT NULL DEFAULT 'kg',
-              date TEXT NOT NULL,
-              comment TEXT,
-              time_of_day TEXT,
-              is_fasted INTEGER DEFAULT 0,
-              photos_paths TEXT,
-              side TEXT,
-              created_at TEXT NOT NULL
-            )
-          ''');
-          await db.execute(
-            'CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)',
-          );
-          await db.insert('app_settings', {
-            'key': 'nutrition_profile_height_cm',
-            'value': '180',
-          });
-        },
-      ),
-    );
-    DatabaseHelper.overrideDatabase = db;
+    db = await installTestDb();
+    await db.insert('app_settings', {
+      'key': 'nutrition_profile_height_cm',
+      'value': '180',
+    });
   });
 
-  tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await db.close();
-  });
+  tearDown(uninstallTestDb);
 
   Future<void> insertWeights(int weeks) async {
     final today = DateTime.now();

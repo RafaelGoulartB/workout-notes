@@ -4,9 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_data_field.dart';
@@ -28,6 +25,8 @@ import 'package:workout_notes/widgets/run/record/run_record_sheet.dart';
 import 'package:workout_notes/widgets/run/record/run_record_step_card.dart';
 
 import 'support/run_plan_fixtures.dart';
+
+import 'support/test_db.dart';
 
 RunTrackingState _recording({bool autoPaused = false}) => RunTrackingState(
   supported: true,
@@ -64,8 +63,6 @@ void main() {
   setUpAll(() async {
     await initializeDateFormatting('pt_BR');
     Intl.defaultLocale = 'pt_BR';
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
   });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -630,24 +627,11 @@ void main() {
   });
 
   group('RunRecordScreen before the run', () {
-    late Database database;
-
-    setUp(() async {
-      database = await databaseFactory.openDatabase(
-        inMemoryDatabasePath,
-        options: OpenDatabaseOptions(
-          version: 53,
-          onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-          onCreate: DatabaseSchema.onCreate,
-        ),
-      );
-      DatabaseHelper.overrideDatabase = database;
-    });
+    setUp(installTestDb);
 
     tearDown(() async {
       await IndoorTrackingService.instance.discard();
-      DatabaseHelper.overrideDatabase = null;
-      await database.close();
+      await uninstallTestDb();
     });
 
     /// Runs [body] as a non-Android platform (the native tracking channels do

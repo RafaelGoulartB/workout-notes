@@ -1,32 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
+
 import 'support/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Database database;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 48,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    database = await installTestDb();
   });
 
-  tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
-  });
+  tearDown(uninstallTestDb);
 
   test('uses the latest body weight for run calories and preview', () async {
     await database.insert('body_measurements', {

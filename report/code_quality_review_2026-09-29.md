@@ -232,7 +232,7 @@ O debounce e a hidratação em lote já reduzem custo. Medir com biblioteca gran
 
 ### A24 — P1, como pré-requisito — Falta baseline reproduzível de performance do app
 
-**Lacuna na validação atual.** Há [performance_optimizations_test.dart](../test/performance_optimizations_test.dart) e [long_term_storage_study.dart](../test/long_term_storage_study.dart). O primeiro verifica comportamento; o segundo é manual, tem timeout de 45 minutos e mede banco/exportação em ambiente de teste. São úteis, mas não medem frames, RAM ou energia do app no Android. Não foi localizado diretório `integration_test` nesta revisão.
+**Lacuna na validação atual.** Há [ai_chat_thread_persistence_test.dart](../test/ai_chat_thread_persistence_test.dart) e [long_term_storage_study.dart](../tool/benchmark/long_term_storage_study.dart). O primeiro verifica comportamento; o segundo é manual, tem timeout de 45 minutos e mede banco/exportação em ambiente de teste. São úteis, mas não medem frames, RAM ou energia do app no Android. Não foi localizado diretório `integration_test` nesta revisão.
 
 Usar esses recursos existentes para registrar banco pequeno e grande e complementar com aparelho físico em profile. A documentação Flutter recomenda esse ambiente para avaliar desempenho. [Profiling Flutter](https://docs.flutter.dev/perf/ui-performance). Registrar baseline antes de A03/A04/A08/A09/A11/A19/A23 e comparar no mesmo aparelho, dados e versão.
 

@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/models/run_review_draft.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
+
 import 'support/test_db.dart';
 
 Map<String, dynamic> _spool({
@@ -36,24 +36,11 @@ void main() {
   late Database database;
   final repository = RunRepository();
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 53,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    database = await installTestDb();
   });
 
-  tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
-  });
+  tearDown(uninstallTestDb);
 
   test('imports manual laps together with the activity', () async {
     final spool = _spool(

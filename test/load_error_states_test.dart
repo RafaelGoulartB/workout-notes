@@ -6,25 +6,15 @@ import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/repositories/settings_repository.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
+import 'package:workout_notes/screens/run/run_gear_screen.dart';
+import 'package:workout_notes/screens/run/run_history_screen.dart';
+import 'package:workout_notes/screens/run/run_plans_screen.dart';
 import 'package:workout_notes/screens/sleep/sleep_tracker_screen.dart';
+import 'package:workout_notes/screens/workout/calendar_screen.dart';
 import 'package:workout_notes/services/sleep_monitor_service.dart';
 import 'package:workout_notes/widgets/goals/goals_section.dart';
 
-/// A database that opens but lacks every feature table, so each read fails.
-Future<Database> _bareDatabase() async {
-  sqfliteFfiInit();
-  final db = await databaseFactoryFfi.openDatabase(
-    inMemoryDatabasePath,
-    options: OpenDatabaseOptions(
-      version: 1,
-      onCreate: (db, _) => db.execute(
-        'CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)',
-      ),
-    ),
-  );
-  DatabaseHelper.overrideDatabase = db;
-  return db;
-}
+import 'support/test_db.dart';
 
 Widget _app(Widget home) => MaterialApp(
   locale: const Locale('en'),
@@ -32,15 +22,6 @@ Widget _app(Widget home) => MaterialApp(
   supportedLocales: AppLocalizations.supportedLocales,
   home: Scaffold(body: home),
 );
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 4; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 40)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,7 +32,7 @@ void main() {
   const sleepEvents = MethodChannel('workout_notes/sleep_monitor/events');
 
   setUp(() async {
-    db = await _bareDatabase();
+    db = await installTestDb();
     // The sleep monitor talks to Android; here it just answers nothing.
     SleepMonitorService.instance.resetInitializationForTest();
     messenger.setMockMethodCallHandler(SleepMonitorService.methods, (_) async {
@@ -63,51 +44,59 @@ void main() {
   tearDown(() async {
     messenger.setMockMethodCallHandler(SleepMonitorService.methods, null);
     messenger.setMockMethodCallHandler(sleepEvents, null);
-    DatabaseHelper.overrideDatabase = null;
-    await db.close();
+    await uninstallTestDb();
   });
 
-  testWidgets('goals: a failed read is an error, not "no goals yet"', (
+  // Break just the feature under test. Unrelated queries must still work.
+  Future<void> showFailure(
+    WidgetTester tester,
+    String table,
+    Widget screen, {
+    bool banner = false,
+  }) async {
+    await tester.runAsync(
+      () => db.execute('ALTER TABLE $table RENAME TO ${table}_hidden'),
+    );
+    await tester.pumpWidget(_app(screen));
+    final retry = find.byKey(
+      Key(banner ? 'load-error-banner-retry' : 'load-error-retry'),
+    );
+    // The FFI backend can finish between frames. Stop as soon as retry appears.
+    for (var i = 0; i < 100 && retry.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(retry, findsOneWidget);
+  }
+
+  testWidgets('goals distinguish a failed read from an empty list', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        _app(
-          GoalsSection(
-            db: DatabaseHelper.instance,
-            settingsRepo: SettingsRepository(),
-          ),
-        ),
-      );
-    });
-    await _settle(tester);
-
-    expect(find.byKey(const Key('load-error-banner-retry')), findsOneWidget);
+    await showFailure(
+      tester,
+      'user_goals',
+      GoalsSection(
+        db: DatabaseHelper.instance,
+        settingsRepo: SettingsRepository(),
+      ),
+      banner: true,
+    );
     expect(find.text('Could not load your data.'), findsOneWidget);
   });
 
-  testWidgets('planning: a failed load ends in an error with retry', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const PeriodizationHomeScreen()));
+  for (final (name, table, screen) in [
+    ('planning', 'periodization_plans', const PeriodizationHomeScreen()),
+    ('sleep', 'sleep_entries', const SleepTrackerScreen()),
+    ('run plans', 'run_plans', const RunPlansScreen()),
+    ('run gear', 'run_gear', const RunGearScreen()),
+    ('run history', 'run_activities', const RunHistoryScreen()),
+    ('calendar', 'workouts', const CalendarScreen()),
+  ]) {
+    testWidgets('$name offers retry after a failed read', (tester) async {
+      await showFailure(tester, table, screen);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
-    await _settle(tester);
-
-    // No forever spinner, no misleading "create your first plan".
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byKey(const Key('load-error-retry')), findsOneWidget);
-  });
-
-  testWidgets('sleep: a failed load ends in an error with retry', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const SleepTrackerScreen()));
-    });
-    await _settle(tester);
-
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byKey(const Key('load-error-retry')), findsOneWidget);
-  });
+  }
 }

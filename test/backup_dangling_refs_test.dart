@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/repositories/export_import_repository.dart';
 import 'support/test_db.dart';
 
@@ -9,17 +8,8 @@ import 'support/test_db.dart';
 void main() {
   late Database database;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 52,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
+    database = await openTestDb(seed: true);
   });
 
   tearDown(() => database.close());
