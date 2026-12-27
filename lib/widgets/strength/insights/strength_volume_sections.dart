@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/l10n/exercise_locale_helper.dart';
@@ -8,8 +7,8 @@ import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/strength_insights_calculator.dart';
 import 'package:workout_notes/utils/strength_insights_format.dart';
 import 'package:workout_notes/widgets/goals/goals_section.dart';
+import 'package:workout_notes/widgets/progress/period_bar_chart.dart';
 import 'package:workout_notes/widgets/run/insights/run_insight_card.dart';
-import 'package:workout_notes/widgets/strength/insights/strength_charts.dart';
 import 'package:workout_notes/widgets/strength/insights/strength_insights_data.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
@@ -204,7 +203,7 @@ class _StrengthVolumeTrendCardState extends State<StrengthVolumeTrendCard> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
-    final locale = Localizations.localeOf(context).toString();
+    final labels = PeriodLabels.of(context);
     final data = widget.data;
     final monthly = widget.period == StrengthPeriod.year;
     final buckets = monthly
@@ -223,31 +222,7 @@ class _StrengthVolumeTrendCardState extends State<StrengthVolumeTrendCard> {
     double valueOf(StrengthVolumeBucket b) =>
         byVolume ? b.volume : b.sets.toDouble();
 
-    // Average of the finished buckets; the current one is still in progress.
-    final finished = buckets.length > 1
-        ? buckets.sublist(0, buckets.length - 1)
-        : const <StrengthVolumeBucket>[];
-    final average = finished.isEmpty
-        ? null
-        : finished.map(valueOf).reduce((a, b) => a + b) / finished.length;
-
-    final points = [
-      for (final b in buckets)
-        StrengthBarPoint(
-          label: b.label(locale),
-          value: valueOf(b),
-          tooltip: [
-            b.monthly
-                ? DateFormat.yMMM(locale).format(b.start)
-                : loc.runStatsChartTooltipWeek(
-                    DateFormat.MMMd(locale).format(b.start),
-                  ),
-            StrengthFormat.volumeWithUnit(b.volume),
-            loc.strengthInsightsSetsCount(b.sets),
-            loc.strengthInsightsSessionsCount(b.sessions),
-          ].join('\n'),
-        ),
-    ];
+    final average = averageCompletedPeriods(buckets, valueOf);
 
     return RunInsightCard(
       icon: Icons.bar_chart_rounded,
@@ -268,11 +243,19 @@ class _StrengthVolumeTrendCardState extends State<StrengthVolumeTrendCard> {
             onChanged: (m) => setState(() => _metric = m),
           ),
           const SizedBox(height: 14),
-          StrengthBarChart(
-            points: points,
+          PeriodBarChart(
+            items: buckets,
+            scale: byVolume ? BarScale.strengthVolume : BarScale.strengthCount,
+            valueOf: valueOf,
+            labelOf: (b) => labels.label(b.start, monthly: b.monthly),
+            tooltipOf: (b) => [
+              labels.heading(b.start, monthly: b.monthly),
+              StrengthFormat.volumeWithUnit(b.volume),
+              loc.strengthInsightsSetsCount(b.sets),
+              loc.strengthInsightsSessionsCount(b.sessions),
+            ].join('\n'),
             unit: byVolume ? 'kg' : loc.strengthInsightsMetricSets,
             emptyLabel: loc.strengthInsightsMuscleEmpty,
-            integerAxis: !byVolume,
             average: average,
             averageLabel: average == null
                 ? null

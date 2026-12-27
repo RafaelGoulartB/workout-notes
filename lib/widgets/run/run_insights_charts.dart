@@ -8,7 +8,8 @@ import 'package:workout_notes/utils/run_calendar_stats.dart';
 import 'package:workout_notes/utils/run_fitness_analytics.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/run_training_load_analytics.dart';
-import 'package:workout_notes/widgets/run/run_progress_charts.dart';
+import 'package:workout_notes/widgets/progress/activity_chart.dart';
+import 'package:workout_notes/widgets/progress/period_bar_chart.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 /// Colour of a pace zone: a cool-to-warm ramp (blue → teal → amber →
@@ -51,12 +52,12 @@ class RunVdotChart extends StatelessWidget {
     super.key,
     required this.points,
     required this.emptyLabel,
-    this.height = RunChartStyle.height,
+    this.height = ActivityChartStyle.height,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (points.length < 2) return RunChartEmpty(label: emptyLabel);
+    if (points.length < 2) return ChartEmpty(label: emptyLabel);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final locale = Localizations.localeOf(context).toString();
@@ -93,7 +94,7 @@ class RunVdotChart extends StatelessWidget {
                   LineTooltipItem(
                     '${DateFormat.yMMM(locale).format(points[t.spotIndex].month)}\n'
                     '${RunFormatters.decimal(points[t.spotIndex].vdot, 1)}',
-                    RunChartStyle.tooltip(theme),
+                    ActivityChartStyle.tooltip(theme),
                   ),
               ],
             ),
@@ -101,12 +102,13 @@ class RunVdotChart extends StatelessWidget {
           gridData: FlGridData(
             drawVerticalLine: false,
             horizontalInterval: interval,
-            getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+            getDrawingHorizontalLine: (_) =>
+                ActivityChartStyle.gridLine(colors),
           ),
           borderData: FlBorderData(show: false),
           titlesData: FlTitlesData(
-            topTitles: RunChartStyle.noSideTitles.topTitles,
-            rightTitles: RunChartStyle.noSideTitles.rightTitles,
+            topTitles: ActivityChartStyle.noSideTitles.topTitles,
+            rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
@@ -121,7 +123,7 @@ class RunVdotChart extends StatelessWidget {
                     space: 6,
                     child: Text(
                       RunFormatters.decimal(value, 0),
-                      style: RunChartStyle.axis(theme),
+                      style: ActivityChartStyle.axis(theme),
                     ),
                   );
                 },
@@ -147,7 +149,7 @@ class RunVdotChart extends StatelessWidget {
                     fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                     child: Text(
                       DateFormat.MMM(locale).format(month),
-                      style: RunChartStyle.axis(theme),
+                      style: ActivityChartStyle.axis(theme),
                     ),
                   );
                 },
@@ -212,7 +214,7 @@ class RunLoadChart extends StatelessWidget {
       maxV = math.max(maxV, math.max(d.acute, d.chronic));
     }
     final maxY = math.max(10.0, maxV * 1.15);
-    final interval = RunChartStyle.niceInterval(maxY);
+    final interval = ActivityChartStyle.niceInterval(maxY);
     final acuteColor = colors.primary;
     final chronicColor = colors.tertiary;
     final tickEvery = math.max(7, (days.length / 5).ceil());
@@ -234,9 +236,9 @@ class RunLoadChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RunChartUnit(loc.runInsightsLoadUnit),
+        ChartUnit(loc.runInsightsLoadUnit),
         SizedBox(
-          height: RunChartStyle.height,
+          height: ActivityChartStyle.height,
           child: LineChart(
             LineChartData(
               minX: 0,
@@ -255,7 +257,7 @@ class RunLoadChart extends StatelessWidget {
                                   '${RunFormatters.decimal(t.y, 0)}'
                             : '${loc.runInsightsLoadChronic}: '
                                   '${RunFormatters.decimal(t.y, 0)}',
-                        RunChartStyle.tooltip(theme),
+                        ActivityChartStyle.tooltip(theme),
                       ),
                   ],
                 ),
@@ -263,12 +265,13 @@ class RunLoadChart extends StatelessWidget {
               gridData: FlGridData(
                 drawVerticalLine: false,
                 horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+                getDrawingHorizontalLine: (_) =>
+                    ActivityChartStyle.gridLine(colors),
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
+                topTitles: ActivityChartStyle.noSideTitles.topTitles,
+                rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -283,7 +286,7 @@ class RunLoadChart extends StatelessWidget {
                         space: 6,
                         child: Text(
                           RunFormatters.decimal(value, 0),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -308,7 +311,7 @@ class RunLoadChart extends StatelessWidget {
                         fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                         child: Text(
                           DateFormat.Md(locale).format(days[i].date),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -359,14 +362,14 @@ class RunIntensityChart extends StatelessWidget {
       maxMinutes = math.max(maxMinutes, w.totalSeconds / 60);
     }
     final maxY = math.max(30.0, maxMinutes * 1.15);
-    final interval = RunChartStyle.niceInterval(maxY);
+    final interval = ActivityChartStyle.niceInterval(maxY);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const RunChartUnit('min'),
+        const ChartUnit('min'),
         SizedBox(
-          height: RunChartStyle.height,
+          height: ActivityChartStyle.height,
           child: BarChart(
             BarChartData(
               alignment: BarChartAlignment.spaceAround,
@@ -391,14 +394,14 @@ class RunIntensityChart extends StatelessWidget {
                     ];
                     return BarTooltipItem(
                       lines.join('\n'),
-                      RunChartStyle.tooltip(theme),
+                      ActivityChartStyle.tooltip(theme),
                     );
                   },
                 ),
               ),
               titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
+                topTitles: ActivityChartStyle.noSideTitles.topTitles,
+                rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -413,7 +416,7 @@ class RunIntensityChart extends StatelessWidget {
                         space: 6,
                         child: Text(
                           RunFormatters.decimal(value, 0),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -425,7 +428,7 @@ class RunIntensityChart extends StatelessWidget {
                     reservedSize: 26,
                     getTitlesWidget: (value, meta) {
                       final i = value.round();
-                      if (!RunChartStyle.showBucketTick(i, weeks.length)) {
+                      if (!ActivityChartStyle.showBucketTick(i, weeks.length)) {
                         return const SizedBox.shrink();
                       }
                       return SideTitleWidget(
@@ -434,7 +437,7 @@ class RunIntensityChart extends StatelessWidget {
                         fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                         child: Text(
                           DateFormat.Md(locale).format(weeks[i].weekStart),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -444,7 +447,8 @@ class RunIntensityChart extends StatelessWidget {
               gridData: FlGridData(
                 drawVerticalLine: false,
                 horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+                getDrawingHorizontalLine: (_) =>
+                    ActivityChartStyle.gridLine(colors),
               ),
               borderData: FlBorderData(show: false),
               barGroups: [
@@ -470,7 +474,7 @@ class RunIntensityChart extends StatelessWidget {
                         }
                         return BarChartRodData(
                           toY: from,
-                          width: RunChartStyle.barWidth(weeks.length),
+                          width: ActivityChartStyle.barWidth(weeks.length),
                           borderRadius: const BorderRadius.vertical(
                             top: Radius.circular(4),
                           ),
@@ -504,129 +508,24 @@ class RunMonthlyChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!months.any((m) => m.distanceMeters > 0)) {
-      return RunChartEmpty(label: emptyLabel);
-    }
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final loc = AppLocalizations.of(context)!;
     final locale = Localizations.localeOf(context).toString();
-
-    final maxKm = months
-        .map((m) => m.distanceMeters / 1000)
-        .fold<double>(0, math.max);
-    final maxY = math.max(1.0, maxKm * 1.2);
-    final interval = RunChartStyle.niceInterval(maxY);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RunChartUnit(loc.runStatsChartUnitKm),
-        SizedBox(
-          height: RunChartStyle.height,
-          child: BarChart(
-            BarChartData(
-              alignment: BarChartAlignment.spaceAround,
-              maxY: maxY,
-              minY: 0,
-              barTouchData: BarTouchData(
-                touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) => colors.surfaceContainerHighest,
-                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    final m = months[groupIndex];
-                    return BarTooltipItem(
-                      loc.runInsightsMonthTooltip(
-                        DateFormat.yMMM(locale).format(m.month),
-                        RunFormatters.distanceWithUnit(m.distanceMeters),
-                        loc.runHomeWeekRunCount(m.runCount),
-                      ),
-                      RunChartStyle.tooltip(theme),
-                    );
-                  },
-                ),
-              ),
-              titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 34,
-                    interval: interval,
-                    getTitlesWidget: (value, meta) {
-                      if (value <= 0 || value >= maxY) {
-                        return const SizedBox.shrink();
-                      }
-                      return SideTitleWidget(
-                        meta: meta,
-                        space: 6,
-                        child: Text(
-                          RunChartStyle.axisNumber(value),
-                          style: RunChartStyle.axis(theme),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 24,
-                    getTitlesWidget: (value, meta) {
-                      final i = value.round();
-                      if (i < 0 || i >= months.length) {
-                        return const SizedBox.shrink();
-                      }
-                      final label = DateFormat.MMM(
-                        locale,
-                      ).format(months[i].month);
-                      return SideTitleWidget(
-                        meta: meta,
-                        space: 6,
-                        child: Text(
-                          label.isEmpty
-                              ? ''
-                              : label.substring(0, 1).toUpperCase(),
-                          style: RunChartStyle.axis(theme),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              gridData: FlGridData(
-                drawVerticalLine: false,
-                horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
-              ),
-              borderData: FlBorderData(show: false),
-              barGroups: [
-                for (var i = 0; i < months.length; i++)
-                  BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: months[i].distanceMeters / 1000,
-                        width: 14,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(5),
-                        ),
-                        color: i == months.length - 1
-                            ? colors.primary
-                            : colors.primary.withValues(alpha: 0.55),
-                        backDrawRodData: BackgroundBarChartRodData(
-                          show: true,
-                          toY: maxY,
-                          color: RunChartStyle.track(colors),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
+    final month = DateFormat.MMM(locale);
+    final monthYear = DateFormat.yMMM(locale);
+    return PeriodBarChart(
+      items: months,
+      emptyLabel: emptyLabel,
+      unit: loc.runStatsChartUnitKm,
+      scale: BarScale.distance,
+      monthInitials: true,
+      valueOf: (m) => m.distanceMeters / 1000,
+      labelOf: (m) =>
+          month.format(m.month).characters.take(1).toString().toUpperCase(),
+      tooltipOf: (m) => loc.runInsightsMonthTooltip(
+        monthYear.format(m.month),
+        RunFormatters.distanceWithUnit(m.distanceMeters),
+        loc.runHomeWeekRunCount(m.runCount),
+      ),
     );
   }
 }
@@ -656,7 +555,7 @@ class RunCumulativeChart extends StatelessWidget {
       if (v != null) maxKm = math.max(maxKm, v / 1000);
     }
     final maxY = math.max(1.0, maxKm * 1.15);
-    final interval = RunChartStyle.niceInterval(maxY);
+    final interval = ActivityChartStyle.niceInterval(maxY);
     final currentColor = colors.primary;
     final previousColor = colors.onSurfaceVariant.withValues(alpha: 0.7);
 
@@ -681,9 +580,9 @@ class RunCumulativeChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RunChartUnit(loc.runStatsChartUnitKm),
+        ChartUnit(loc.runStatsChartUnitKm),
         SizedBox(
-          height: RunChartStyle.height,
+          height: ActivityChartStyle.height,
           child: LineChart(
             LineChartData(
               minX: -0.3,
@@ -699,7 +598,7 @@ class RunCumulativeChart extends StatelessWidget {
                         '${t.barIndex == 0 ? year : year - 1} · '
                         '${DateFormat.MMM(locale).format(DateTime(year, t.x.round() + 1))}\n'
                         '${RunFormatters.decimal(t.y, 1)} km',
-                        RunChartStyle.tooltip(theme),
+                        ActivityChartStyle.tooltip(theme),
                       ),
                   ],
                 ),
@@ -707,12 +606,13 @@ class RunCumulativeChart extends StatelessWidget {
               gridData: FlGridData(
                 drawVerticalLine: false,
                 horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+                getDrawingHorizontalLine: (_) =>
+                    ActivityChartStyle.gridLine(colors),
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
+                topTitles: ActivityChartStyle.noSideTitles.topTitles,
+                rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -726,8 +626,8 @@ class RunCumulativeChart extends StatelessWidget {
                         meta: meta,
                         space: 6,
                         child: Text(
-                          RunChartStyle.axisNumber(value),
-                          style: RunChartStyle.axis(theme),
+                          ActivityChartStyle.axisNumber(value),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -753,7 +653,7 @@ class RunCumulativeChart extends StatelessWidget {
                           label.isEmpty
                               ? ''
                               : label.substring(0, 1).toUpperCase(),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -832,7 +732,7 @@ class RunWeeklyLineChart extends StatelessWidget {
                       DateFormat.MMMd(locale).format(weeks[t.spotIndex]),
                       format(t.y),
                     ),
-                    RunChartStyle.tooltip(theme),
+                    ActivityChartStyle.tooltip(theme),
                   ),
               ],
             ),
@@ -840,12 +740,13 @@ class RunWeeklyLineChart extends StatelessWidget {
           gridData: FlGridData(
             drawVerticalLine: false,
             horizontalInterval: interval,
-            getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+            getDrawingHorizontalLine: (_) =>
+                ActivityChartStyle.gridLine(colors),
           ),
           borderData: FlBorderData(show: false),
           titlesData: FlTitlesData(
-            topTitles: RunChartStyle.noSideTitles.topTitles,
-            rightTitles: RunChartStyle.noSideTitles.rightTitles,
+            topTitles: ActivityChartStyle.noSideTitles.topTitles,
+            rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
@@ -856,7 +757,7 @@ class RunWeeklyLineChart extends StatelessWidget {
                   space: 6,
                   child: Text(
                     RunFormatters.decimal(value, 0),
-                    style: RunChartStyle.axis(theme),
+                    style: ActivityChartStyle.axis(theme),
                   ),
                 ),
               ),
@@ -869,7 +770,7 @@ class RunWeeklyLineChart extends StatelessWidget {
                 getTitlesWidget: (value, meta) {
                   final i = value.round();
                   if (value != i.toDouble() ||
-                      !RunChartStyle.showBucketTick(
+                      !ActivityChartStyle.showBucketTick(
                         i,
                         weeks.length,
                         maxTicks: 4,
@@ -882,7 +783,7 @@ class RunWeeklyLineChart extends StatelessWidget {
                     fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                     child: Text(
                       DateFormat.Md(locale).format(weeks[i]),
-                      style: RunChartStyle.axis(theme),
+                      style: ActivityChartStyle.axis(theme),
                     ),
                   );
                 },

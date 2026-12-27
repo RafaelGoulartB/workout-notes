@@ -31,30 +31,6 @@ abstract final class StrengthFormat {
     );
   }
 
-  /// Round gridline step giving at most about [lines] lines up to [maxY].
-  static double niceInterval(double maxY, {int lines = 4}) {
-    if (maxY <= 0) return 1;
-    final rough = maxY / lines;
-    var magnitude = 1.0;
-    var value = rough;
-    while (value >= 10) {
-      value /= 10;
-      magnitude *= 10;
-    }
-    while (value < 1) {
-      value *= 10;
-      magnitude /= 10;
-    }
-    final step = value <= 1
-        ? 1
-        : value <= 2
-        ? 2
-        : value <= 5
-        ? 5
-        : 10;
-    return step * magnitude;
-  }
-
   /// Signed percent change: `+12%`, `-3%`. Null when there is no baseline.
   static String? percentDelta(double current, double previous) {
     if (previous <= 0) return null;

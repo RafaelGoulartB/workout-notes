@@ -331,19 +331,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Meta semanal (km)'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const Key('run-weekly-goal-field')),
-        '0',
-      );
-      await tester.tap(find.text('Salvar'));
-      await tester.pump();
-      expect(find.text('Informe uma distância maior que zero'), findsOneWidget);
-      expect(completed, isFalse);
+      final field = find.byKey(const Key('run-weekly-goal-field'));
+      for (final invalid in ['0', 'NaN']) {
+        await tester.enterText(field, invalid);
+        await tester.tap(find.text('Salvar'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Informe uma distância maior que zero'),
+          findsOneWidget,
+        );
+        expect(completed, isFalse);
+      }
 
-      await tester.enterText(
-        find.byKey(const Key('run-weekly-goal-field')),
-        '22,5',
-      );
+      await tester.enterText(field, '22,5');
       await tester.tap(find.text('Salvar'));
       await tester.pumpAndSettle();
       expect(result?.km, 22.5);
