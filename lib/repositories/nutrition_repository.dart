@@ -50,7 +50,7 @@ class NutritionValidationException implements Exception {
 class NutritionRepository extends BaseRepository {
   /// Local search using a normalized name and optional brand token.
   /// Returns up to [limit] results ordered by closest match.
-  Future<List<FoodSearchResultLite>> searchLocalFoods(
+  Future<List<FoodWithDetails>> searchLocalFoods(
     String query, {
     int limit = 30,
   }) async {
@@ -139,11 +139,8 @@ class NutritionRepository extends BaseRepository {
           ? food
           : food.copyWith(
               id: existing.first['id'] as String,
-              fetchedAt: food.fetchedAt,
-              // Fresh remote/manual results carry no `lastUsedAt`; keep
-              // the existing recency instead of wiping it (a re-fetch
-              // must not make a recently logged food disappear from
-              // the "recently used" list).
+              // A provider refresh has no local favorite or usage information.
+              isFavorite: food.isFavorite ?? existing.first['is_favorite'] == 1,
               lastUsedAt:
                   food.lastUsedAt ??
                   _parseIsoDate(existing.first['last_used_at'] as String?),
@@ -211,9 +208,7 @@ class NutritionRepository extends BaseRepository {
   }
 
   /// Registers a manual food entry and returns the persisted [Food].
-  /// [source] defaults to [FoodSource.manual]; the AI label flow uses
-  /// AI-assisted flows use their own source so estimated foods remain
-  /// distinguishable.
+  /// AI-assisted flows pass their own [source] to distinguish estimated foods.
   Future<Food> createManualFood({
     required String name,
     String? brand,
@@ -367,7 +362,7 @@ class NutritionRepository extends BaseRepository {
   }
 
   /// Foods the user pinned as favorites, alphabetically.
-  Future<List<FoodSearchResultLite>> getFavoriteFoods({int limit = 20}) async {
+  Future<List<FoodWithDetails>> getFavoriteFoods({int limit = 20}) async {
     final db = await this.db;
     final rows = await db.query(
       'foods',
@@ -380,7 +375,7 @@ class NutritionRepository extends BaseRepository {
 
   /// All foods cached in the local library, favorites first and then
   /// alphabetically. Used by the standalone food-library screen.
-  Future<List<FoodSearchResultLite>> getAllFoods({int limit = 500}) async {
+  Future<List<FoodWithDetails>> getAllFoods({int limit = 500}) async {
     final db = await this.db;
     final rows = await db.query(
       'foods',
@@ -391,7 +386,7 @@ class NutritionRepository extends BaseRepository {
   }
 
   /// Most recently logged foods (`last_used_at DESC`; nulls sort last).
-  Future<List<FoodSearchResultLite>> getRecentFoods({int limit = 12}) async {
+  Future<List<FoodWithDetails>> getRecentFoods({int limit = 12}) async {
     final db = await this.db;
     final rows = await db.query(
       'foods',
@@ -403,7 +398,7 @@ class NutritionRepository extends BaseRepository {
 
   /// Foods most often logged in a given [mealType], by usage count.
   /// Powers the "suggested for this meal" section of the search screen.
-  Future<List<FoodSearchResultLite>> getMealSuggestions(
+  Future<List<FoodWithDetails>> getMealSuggestions(
     String mealType, {
     int limit = 12,
   }) async {
@@ -525,22 +520,14 @@ class NutritionRepository extends BaseRepository {
     return rows;
   }
 
-  Future<List<FoodSearchResultLite>> _hydrateResults(
+  Future<List<FoodWithDetails>> _hydrateResults(
     List<Map<String, dynamic>> foodRows,
   ) async {
     if (foodRows.isEmpty) return const [];
     final db = await this.db;
     final foods = foodRows.map(Food.fromMap).toList();
     final details = await _loadDetails(db, foods);
-    return [
-      for (final food in foods)
-        FoodSearchResultLite(
-          food: food,
-          primaryVariant: details[food.id]!.variants.firstOrNull,
-          variants: details[food.id]!.variants,
-          servings: details[food.id]!.servings,
-        ),
-    ];
+    return [for (final food in foods) details[food.id]!];
   }
 }
 

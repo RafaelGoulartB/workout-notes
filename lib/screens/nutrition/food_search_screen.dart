@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
-import 'package:workout_notes/models/nutrition/food_search_result.dart';
+import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/nutrition_selection.dart';
 import 'package:workout_notes/models/nutrition/saved_meal.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
@@ -98,10 +98,6 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
 
   Future<void> _handleScannedCode(String rawCode) async {
     final loc = AppLocalizations.of(context)!;
-    if (FoodSearchController.extractProductCode(rawCode) == null) {
-      showAppSnack(context, loc.nutritionScanInvalid);
-      return;
-    }
     final lookup = await _controller.lookupScannedCode(rawCode);
     if (!mounted) return;
     switch (lookup.kind) {
@@ -140,7 +136,7 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
     Navigator.of(context).pop(_controller.withSelectedMeal(selection));
   }
 
-  void _selectFood(FoodSearchResult result) {
+  void _selectFood(FoodWithDetails result) {
     if (result.primaryVariant == null) {
       if (!mounted) return;
       showAppSnack(
@@ -149,13 +145,7 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
       );
       return;
     }
-    _returnSelection(
-      NutritionSelection(
-        food: result.food,
-        primaryVariant: result.primaryVariant,
-        servings: result.servings,
-      ),
-    );
+    _returnSelection(NutritionSelection.fromDetails(result));
   }
 
   /// Logs a saved meal into the target day. When the search screen is

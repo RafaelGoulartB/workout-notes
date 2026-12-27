@@ -2,13 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-
+import 'package:uuid/uuid.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
-import 'package:workout_notes/models/nutrition/food_search_result.dart';
+import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/models/nutrition/nutrition_values.dart';
-
 import 'package:workout_notes/services/nutrition_gateway.dart';
 
 /// Gateway for the Open Food Facts collaborative database.
@@ -29,7 +28,7 @@ class OpenFoodFactsGateway implements NutritionGateway {
   /// Fields requested from OFF so the payload stays small.
   static const String _fields =
       'code,product_name_pt_br,product_name_en,product_name,brands,'
-      'nutriments,url,image_front_small_url,serving_quantity_g,serving_size';
+      'nutriments,url,serving_quantity_g,serving_size';
 
   /// The app-wide gateway shared by the nutrition screens. It lives for the
   /// process and is never closed; screens must not call [close] on it.
@@ -54,9 +53,6 @@ class OpenFoodFactsGateway implements NutritionGateway {
        _ownsClient = client == null,
        _baseUrl = (baseUrl ?? defaultBaseUrl).trim();
 
-  @override
-  String? get baseUrl => _baseUrl;
-
   /// Releases the HTTP client only if this gateway created it; an injected
   /// client stays with its owner. Never call this on [instance].
   void close() {
@@ -64,7 +60,7 @@ class OpenFoodFactsGateway implements NutritionGateway {
   }
 
   @override
-  Future<NutritionGatewayResult<List<FoodSearchResult>>> search(
+  Future<NutritionGatewayResult<List<FoodWithDetails>>> search(
     String query, {
     int limit = 20,
   }) async {
@@ -82,33 +78,22 @@ class OpenFoodFactsGateway implements NutritionGateway {
     );
     try {
       final decoded = await _getJson(uri);
-      final results = <FoodSearchResult>[];
       final products = decoded['products'];
-      if (products is List) {
-        for (final item in products) {
-          if (item is! Map) continue;
-          try {
-            final payload = _toPayload(item.cast<String, dynamic>());
-            if (payload != null) {
-              results.add(payload.toSearchResult());
-            }
-          } catch (_) {
-            // Skip malformed entries rather than fail the whole search.
-          }
-        }
-      }
-      return NutritionGatewayResult.ok(results);
+      return NutritionGatewayResult.ok([
+        if (products is List)
+          for (final product in products.whereType<Map<String, dynamic>>())
+            ?_toFood(product),
+      ]);
     } on NutritionGatewayError catch (e) {
       return NutritionGatewayResult.error(e);
     }
   }
 
   @override
-  Future<NutritionGatewayResult<FoodSearchResult>> getFood(
-    String source,
-    String externalId,
+  Future<NutritionGatewayResult<FoodWithDetails>> lookupBarcode(
+    String barcode,
   ) async {
-    final code = externalId.trim();
+    final code = barcode.trim();
     final uri = Uri.parse(
       '$_baseUrl/api/v2/product/${Uri.encodeComponent(code)}.json',
     ).replace(queryParameters: <String, String>{'fields': _fields});
@@ -121,16 +106,8 @@ class OpenFoodFactsGateway implements NutritionGateway {
         );
       }
       final product = decoded['product'];
-      if (product is! Map) {
-        return NutritionGatewayResult.error(
-          const NutritionGatewayError(
-            'malformed_response',
-            'Missing product in response',
-          ),
-        );
-      }
-      final payload = _toPayload(product.cast<String, dynamic>());
-      if (payload == null) {
+      final food = product is Map<String, dynamic> ? _toFood(product) : null;
+      if (food == null) {
         return NutritionGatewayResult.error(
           const NutritionGatewayError(
             'malformed_response',
@@ -138,7 +115,7 @@ class OpenFoodFactsGateway implements NutritionGateway {
           ),
         );
       }
-      return NutritionGatewayResult.ok(payload.toSearchResult());
+      return NutritionGatewayResult.ok(food);
     } on NutritionGatewayError catch (e) {
       return NutritionGatewayResult.error(e);
     }
@@ -187,65 +164,55 @@ class OpenFoodFactsGateway implements NutritionGateway {
     }
   }
 
-  /// Maps a single OFF product object into the generic payload shape.
-  /// Returns null when the record cannot be used (no code/name).
-  NutritionGatewayFoodPayload? _toPayload(Map<String, dynamic> product) {
+  /// A product needs both a stable cache key and a display name.
+  FoodWithDetails? _toFood(Map<String, dynamic> product) {
     final code = _nullableString(product['code']);
-    final name = _firstNonEmpty([
-      product['product_name_pt_br'],
-      product['product_name_en'],
-      product['product_name'],
-    ]);
+    final name =
+        _nullableString(product['product_name_pt_br']) ??
+        _nullableString(product['product_name_en']) ??
+        _nullableString(product['product_name']);
     if (code == null || name == null) return null;
 
-    final nutriments = product['nutriments'];
-    final nutrition = _parseNutriments(
-      nutriments is Map ? nutriments.cast<String, dynamic>() : null,
-    );
-
-    // IDs are scoped to the product code: these are global primary
-    // keys in the local cache, so a shared constant like `off_100g`
-    // would collide between every product and silently drop all but
-    // the first result. Deterministic per-code IDs also keep the
-    // cache upsert idempotent.
-    final variant = FoodVariant(
-      id: 'off_${code}_100g',
-      foodId: 'pending',
-      label: '100 g',
-      referenceAmount: 100,
-      referenceUnit: 'g',
-      values: nutrition,
-      isEstimated: false,
-      extraNutrients: nutriments is Map
-          ? nutriments.cast<String, dynamic>()
-          : null,
-    );
-
-    final servings = <String, List<FoodServing>>{};
-    final servingGrams = _nonNegativeDouble(product['serving_quantity_g']);
-    if (servingGrams != null && servingGrams > 0) {
-      final label = _nullableString(product['serving_size']);
-      servings[variant.id] = [
-        FoodServing(
-          id: 'off_${code}_serving',
-          foodVariantId: variant.id,
-          label: label ?? '1 serving',
-          quantity: 1,
-          unit: 'serving',
-          gramsEquivalent: servingGrams,
-        ),
-      ];
-    }
-
-    return NutritionGatewayFoodPayload(
+    final food = Food(
+      id: const Uuid().v4(),
       source: FoodSource.openFoodFacts,
       externalId: code,
       name: name,
+      searchName: Food.normalizeForSearch(name),
       brand: _nullableString(product['brands']),
       barcode: code,
       sourceUrl: _nullableString(product['url']),
+      fetchedAt: DateTime.now(),
+    );
+    final raw = product['nutriments'];
+    final nutriments = raw is Map<String, dynamic> ? raw : null;
+    // Preserve the globally scoped keys already referenced by diary entries.
+    final variant = FoodVariant(
+      id: '${food.dedupKey}::variant::off_${code}_100g',
+      foodId: food.id,
+      label: '100 g',
+      referenceAmount: 100,
+      referenceUnit: 'g',
+      values: _parseNutriments(nutriments),
+      extraNutrients: nutriments,
+    );
+    final grams = _nonNegativeDouble(product['serving_quantity_g']);
+    return FoodWithDetails(
+      food: food,
       variants: [variant],
-      servings: servings,
+      servings: {
+        if (grams != null && grams > 0)
+          variant.id: [
+            FoodServing(
+              id: '${food.dedupKey}::serving_0::off_${code}_serving',
+              foodVariantId: variant.id,
+              label: _nullableString(product['serving_size']) ?? '1 serving',
+              quantity: 1,
+              unit: 'serving',
+              gramsEquivalent: grams,
+            ),
+          ],
+      },
     );
   }
 
@@ -303,21 +270,13 @@ class OpenFoodFactsGateway implements NutritionGateway {
     'User-Agent': userAgent,
   };
 
-  static String? _firstNonEmpty(List<Object?> values) {
-    for (final value in values) {
-      final trimmed = _nullableString(value);
-      if (trimmed != null) return trimmed;
-    }
-    return null;
-  }
-
-  static String? _nullableString(dynamic value) {
+  static String? _nullableString(Object? value) {
     if (value is! String) return null;
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  static double? _nonNegativeDouble(dynamic value) {
+  static double? _nonNegativeDouble(Object? value) {
     if (value == null) return null;
     double? parsed;
     if (value is num) {
