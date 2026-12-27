@@ -71,8 +71,8 @@ class RunTrackingBridge(private val context: Context) :
                 mapOf(
                     "supported" to true,
                     "location_granted" to RunTrackingService.locationGranted(context),
-                    "notifications_granted" to notificationPermissionGranted(),
-                    "notifications_permission_required" to (Build.VERSION.SDK_INT >= 33),
+                    "notifications_granted" to !needsNotificationPermission(),
+                    "notifications_permission_required" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU),
                     // A run is started while the Activity is visible and then kept
                     // alive by a location foreground service. Background location
                     // is therefore neither declared nor requested.
@@ -341,16 +341,14 @@ class RunTrackingBridge(private val context: Context) :
         )
     }
 
-    private fun notificationPermissionGranted(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    @androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+    private fun needsNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
-        if (notificationPermissionGranted()) {
+        if (!needsNotificationPermission()) {
             result.success(true)
             return
         }
@@ -397,7 +395,7 @@ class RunTrackingBridge(private val context: Context) :
             }
             NOTIFICATION_PERMISSION_REQUEST_CODE -> {
                 val result = pendingNotificationPermission.getAndSet(null)
-                val granted = notificationPermissionGranted()
+                val granted = !needsNotificationPermission()
                 result?.success(granted)
                 return true
             }

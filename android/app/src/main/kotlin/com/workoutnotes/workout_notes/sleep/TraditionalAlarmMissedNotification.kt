@@ -1,6 +1,5 @@
 package com.workoutnotes.workout_notes.sleep
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -9,22 +8,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.workoutnotes.workout_notes.MainActivity
 import com.workoutnotes.workout_notes.R
-import com.workoutnotes.workout_notes.common.NotificationChannels
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
 
 /** "Missed alarm" notice left when a standalone alarm rang for its whole timeout unanswered. */
 object TraditionalAlarmMissedNotification {
-    private const val CHANNEL_ID = "traditional_alarm_missed"
-
     fun show(context: Context, snapshot: TraditionalAlarmScheduler.Snapshot) {
-        NotificationChannels.ensure(
-            context,
-            CHANNEL_ID,
-            context.getString(R.string.traditional_alarm_missed_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ) {
-            description = context.getString(R.string.traditional_alarm_missed_channel_description)
-        }
         val open = PendingIntent.getActivity(
             context,
             notificationId(snapshot.id),
@@ -34,7 +23,7 @@ object TraditionalAlarmMissedNotification {
             PendingIntentFlags.UPDATE_IMMUTABLE,
         )
         val time = SleepSnoozeNotification.clock(context, snapshot.alarmAtMillis)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = AppNotificationChannel.MISSED_ALARM.builder(context)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setColor(Color.rgb(91, 82, 171))
             .setContentTitle(context.getString(R.string.traditional_alarm_missed_title))

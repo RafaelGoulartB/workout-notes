@@ -21,6 +21,8 @@ import android.widget.TextClock
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import com.workoutnotes.workout_notes.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,11 +71,9 @@ class SleepAlarmActivity : ComponentActivity() {
         super.onPause()
     }
 
-    @Deprecated("Deprecated in Android SDK")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != SCAN_REQUEST) return
-        if (resultCode != BarcodeScannerActivity.RESULT_SUCCESS || data == null) {
+    private val scanner = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode != BarcodeScannerActivity.RESULT_SUCCESS || data == null) {
             SleepAlarmRingingService.resumeAfterBarcode(this)
             if (data?.getBooleanExtra(BarcodeScannerActivity.EXTRA_CAMERA_DENIED, false) == true) {
                 missionError = getString(R.string.sleep_alarm_mission_camera_denied)
@@ -81,7 +81,7 @@ class SleepAlarmActivity : ComponentActivity() {
             } else if (data?.getBooleanExtra(BarcodeScannerActivity.EXTRA_TIMEOUT, false) == true) {
                 missionError = getString(R.string.sleep_alarm_mission_timeout)
             }
-            return
+            return@registerForActivityResult
         }
         val raw = data.getStringExtra(BarcodeScannerActivity.EXTRA_RAW_VALUE)
         val format = data.getStringExtra(BarcodeScannerActivity.EXTRA_FORMAT)
@@ -179,7 +179,7 @@ class SleepAlarmActivity : ComponentActivity() {
                         startActivity(
                             Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:$packageName"),
+                                "package:$packageName".toUri(),
                             ),
                         )
                     },
@@ -195,7 +195,7 @@ class SleepAlarmActivity : ComponentActivity() {
             root.addView(
                 SleepAlarmUi.pillButton(
                     this,
-                    getString(R.string.sleep_alarm_snooze_left, left),
+                    resources.getQuantityString(R.plurals.sleep_alarm_snooze_left, left, left),
                     filled = false,
                 ) {
                     SleepAlarmRingingService.snooze(this)
@@ -337,13 +337,7 @@ class SleepAlarmActivity : ComponentActivity() {
         if (SleepAlarmScheduler.isBarcodePauseActive(this)) {
             SleepAlarmRingingService.pauseForBarcode(this)
         }
-        @Suppress("DEPRECATION")
-        startActivityForResult(
-            Intent(this, BarcodeScannerActivity::class.java).apply {
-                putExtra(BarcodeScannerActivity.EXTRA_ENROLLMENT, false)
-            },
-            SCAN_REQUEST,
-        )
+        scanner.launch(Intent(this, BarcodeScannerActivity::class.java))
     }
 
     private fun ObjectAnimator.repeating(): ObjectAnimator = apply {
@@ -365,7 +359,4 @@ class SleepAlarmActivity : ComponentActivity() {
 
     private fun dp(value: Int): Int = SleepAlarmUi.dp(this, value)
 
-    private companion object {
-        const val SCAN_REQUEST = BarcodeScannerActivity.RESULT_SUCCESS + 9000
-    }
 }

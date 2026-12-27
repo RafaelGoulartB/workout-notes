@@ -5,16 +5,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.workoutnotes.workout_notes.MainActivity
 import com.workoutnotes.workout_notes.common.AlarmRestorePolicy
 import com.workoutnotes.workout_notes.common.AlarmTimePolicy
+import com.workoutnotes.workout_notes.common.PendingIntentFlags
 import com.workoutnotes.workout_notes.sleep.SleepAlarmScheduler
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
-import com.workoutnotes.workout_notes.common.PendingIntentFlags
 
 /**
  * Durable medication reminders. Each slot is one medication at one time of
@@ -104,8 +105,8 @@ object MedicationReminderScheduler {
         if (slot?.state == MedicationReminderPolicy.STATE_RINGING) {
             MedicationAlarmService.stop(context, id)
         }
-        preferences(context, id).edit().clear().apply()
-        index(context).edit().putStringSet(KEY_IDS, (ids(context) - id).toMutableSet()).apply()
+        preferences(context, id).edit { clear() }
+        index(context).edit { putStringSet(KEY_IDS, (ids(context) - id).toMutableSet()) }
     }
 
     /** Reminder time reached: notify, arm the escalation and plan the next day. */
@@ -364,8 +365,7 @@ object MedicationReminderScheduler {
             val entry = entries.getJSONObject(index)
             if (!ids.contains(entry.getString("id"))) kept.put(entry)
         }
-        storage(context).getSharedPreferences(SPOOL_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_ENTRIES, kept.toString()).apply()
+        spoolPreferences(context).edit { putString(KEY_ENTRIES, kept.toString()) }
     }
 
     private fun appendSpool(context: Context, slot: Slot, doseKey: String, status: String) {
@@ -379,15 +379,14 @@ object MedicationReminderScheduler {
                 .put("status", status)
                 .put("recorded_at", System.currentTimeMillis()),
         )
-        storage(context).getSharedPreferences(SPOOL_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_ENTRIES, entries.toString()).commit()
+        spoolPreferences(context).edit(commit = true) { putString(KEY_ENTRIES, entries.toString()) }
     }
 
+    private fun spoolPreferences(context: Context) =
+        storage(context).getSharedPreferences(SPOOL_PREFS, Context.MODE_PRIVATE)
+
     private fun spoolEntries(context: Context): JSONArray = try {
-        JSONArray(
-            storage(context).getSharedPreferences(SPOOL_PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_ENTRIES, "[]") ?: "[]",
-        )
+        JSONArray(spoolPreferences(context).getString(KEY_ENTRIES, "[]") ?: "[]")
     } catch (_: Throwable) {
         JSONArray()
     }
@@ -418,23 +417,23 @@ object MedicationReminderScheduler {
     }
 
     private fun persist(context: Context, slot: Slot) {
-        preferences(context, slot.id).edit()
-            .putBoolean("exists", true)
-            .putString("medication_id", slot.medicationId)
-            .putString("name", slot.name)
-            .putString("dosage", slot.dosage)
-            .putInt("hour", slot.hour)
-            .putInt("minute", slot.minute)
-            .putStringSet("weekdays", slot.weekdays.map { it.toString() }.toMutableSet())
-            .putInt("escalation_minutes", slot.escalationMinutes)
-            .putLong("next_at", slot.nextAt)
-            .putString("state", slot.state)
-            .putString("pending_dose_key", slot.pendingDoseKey)
-            .putLong("pending_due_at", slot.pendingDueAt)
-            .putLong("escalation_at", slot.escalationAt)
-            .putStringSet("confirmed_keys", slot.confirmedKeys.toMutableSet())
-            .commit()
-        index(context).edit().putStringSet(KEY_IDS, (ids(context) + slot.id).toMutableSet()).apply()
+        preferences(context, slot.id).edit(commit = true) {
+            putBoolean("exists", true)
+            putString("medication_id", slot.medicationId)
+            putString("name", slot.name)
+            putString("dosage", slot.dosage)
+            putInt("hour", slot.hour)
+            putInt("minute", slot.minute)
+            putStringSet("weekdays", slot.weekdays.map { it.toString() }.toMutableSet())
+            putInt("escalation_minutes", slot.escalationMinutes)
+            putLong("next_at", slot.nextAt)
+            putString("state", slot.state)
+            putString("pending_dose_key", slot.pendingDoseKey)
+            putLong("pending_due_at", slot.pendingDueAt)
+            putLong("escalation_at", slot.escalationAt)
+            putStringSet("confirmed_keys", slot.confirmedKeys.toMutableSet())
+        }
+        index(context).edit { putStringSet(KEY_IDS, (ids(context) + slot.id).toMutableSet()) }
     }
 
     // --------------------------------------------------------------- alarms
@@ -472,7 +471,7 @@ object MedicationReminderScheduler {
         requestCode(id, 1),
         Intent(context, MedicationReminderReceiver::class.java).apply {
             action = ACTION_REMIND
-            data = Uri.parse("medication-reminder://$id")
+            data = "medication-reminder://$id".toUri()
             putExtra(EXTRA_SLOT_ID, id)
             putExtra(EXTRA_DUE_AT, dueAt)
         },
@@ -484,7 +483,7 @@ object MedicationReminderScheduler {
         requestCode(id, 2),
         Intent(context, MedicationReminderReceiver::class.java).apply {
             action = ACTION_ESCALATE
-            data = Uri.parse("medication-escalate://$id")
+            data = "medication-escalate://$id".toUri()
             putExtra(EXTRA_SLOT_ID, id)
             putExtra(EXTRA_DOSE_KEY, doseKey)
         },

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.workoutnotes.workout_notes.R
 import com.workoutnotes.workout_notes.common.AlarmRinger
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 
 /**
  * Rings (sound + vibration) for a medication dose that was not confirmed in
@@ -61,7 +62,6 @@ class MedicationAlarmService : Service() {
             return START_NOT_STICKY
         }
         val slot = id?.let { MedicationReminderScheduler.read(this, it) }
-        MedicationNotifications.ensureChannels(this)
         if (slot == null || slot.state != MedicationReminderPolicy.STATE_RINGING) {
             // A foreground start must always call startForeground once.
             startForeground(NOTIFICATION_ID, placeholder())
@@ -93,7 +93,7 @@ class MedicationAlarmService : Service() {
 
     private fun notification(slot: MedicationReminderScheduler.Slot): Notification {
         val open = MedicationNotifications.confirmIntent(this, slot, slot.pendingDoseKey)
-        return NotificationCompat.Builder(this, MedicationNotifications.ALARM_CHANNEL)
+        return AppNotificationChannel.MEDICATION_ALARM.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setColor(MedicationNotifications.ACCENT)
             .setContentTitle(getString(R.string.medication_alarm_title))
@@ -113,7 +113,7 @@ class MedicationAlarmService : Service() {
     }
 
     private fun placeholder(): Notification =
-        NotificationCompat.Builder(this, MedicationNotifications.ALARM_CHANNEL)
+        AppNotificationChannel.MEDICATION_ALARM.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(getString(R.string.medication_alarm_title))
             .setPriority(NotificationCompat.PRIORITY_MIN)

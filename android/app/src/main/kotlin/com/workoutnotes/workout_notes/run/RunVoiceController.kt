@@ -2,9 +2,6 @@ package com.workoutnotes.workout_notes.run
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Build
 import android.util.Log
 import org.json.JSONObject
 
@@ -1073,50 +1070,14 @@ class RunVoiceController(
 
     private fun speechAllowed(): Boolean {
         if (!settings.enabled) return false
-        if (settings.muteDuringCall && isInCall()) {
+        if (settings.muteDuringCall && context.isInCall()) {
             Log.d("RunVoice", "skipped in call")
             return false
         }
-        if (settings.headphonesOnly && !isHeadsetConnected()) {
+        if (settings.headphonesOnly && !context.isHeadsetConnected()) {
             Log.d("RunVoice", "skipped no headset")
             return false
         }
         return true
-    }
-
-    private fun isInCall(): Boolean {
-        return try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            when (am.mode) {
-                AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
-                else -> false
-            }
-        } catch (_: Throwable) { false }
-    }
-
-    private fun isHeadsetConnected(): Boolean {
-        return try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            for (device in devices) {
-                when (device.type) {
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                    AudioDeviceInfo.TYPE_USB_HEADSET,
-                    AudioDeviceInfo.TYPE_HEARING_AID,
-                    -> return true
-                    else -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            if (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                                device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-                            ) return true
-                        }
-                    }
-                }
-            }
-            false
-        } catch (_: Throwable) { false }
     }
 }

@@ -4,16 +4,15 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.workoutnotes.workout_notes.R
+import com.workoutnotes.workout_notes.common.showOverLockScreen
 
 /**
  * Confirmation screen for one medication dose. Opened by tapping the reminder
@@ -53,20 +52,6 @@ class MedicationConfirmActivity : ComponentActivity() {
     private fun readIntent(intent: Intent) {
         slotId = intent.getStringExtra(MedicationReminderScheduler.EXTRA_SLOT_ID)
         doseKey = intent.getStringExtra(MedicationReminderScheduler.EXTRA_DOSE_KEY)
-    }
-
-    private fun showOverLockScreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
-            )
-        }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun render() {
@@ -129,13 +114,13 @@ class MedicationConfirmActivity : ComponentActivity() {
         if (!alreadyLogged) {
             root.addView(
                 button(getString(R.string.medication_taken), filled = true) {
-                    answer(id, key!!, MedicationReminderScheduler.STATUS_TAKEN)
+                    answer(id, key, MedicationReminderScheduler.STATUS_TAKEN)
                 },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58)),
             )
             root.addView(
                 button(getString(R.string.medication_skip), filled = false) {
-                    answer(id, key!!, MedicationReminderScheduler.STATUS_SKIPPED)
+                    answer(id, key, MedicationReminderScheduler.STATUS_SKIPPED)
                 },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply {
                     topMargin = dp(12)

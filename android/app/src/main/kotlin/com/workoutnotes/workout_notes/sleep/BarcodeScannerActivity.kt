@@ -2,7 +2,6 @@ package com.workoutnotes.workout_notes.sleep
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -13,12 +12,14 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -38,7 +39,6 @@ class BarcodeScannerActivity : ComponentActivity() {
         const val EXTRA_TIMEOUT_MILLIS = "barcode_timeout_millis"
         const val RESULT_CANCELLED = 0
         const val RESULT_SUCCESS = 1
-        private const val CAMERA_REQUEST = 7654
     }
 
     private lateinit var previewView: PreviewView
@@ -50,7 +50,17 @@ class BarcodeScannerActivity : ComponentActivity() {
     private var timer: CountDownTimer? = null
     private var lastValue: String? = null
     private var stableReads = 0
-    private var completed = false
+    @Volatile private var completed = false
+
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (completed || isFinishing) return@registerForActivityResult
+        if (granted) {
+            startCamera()
+        } else {
+            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_CAMERA_DENIED, true))
+            finish()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,32 +83,7 @@ class BarcodeScannerActivity : ComponentActivity() {
         )
         render()
         startTimeoutTimer()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED) {
-            startCamera()
-        } else {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.CAMERA),
-                CAMERA_REQUEST,
-            )
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_REQUEST &&
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else if (requestCode == CAMERA_REQUEST) {
-            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_CAMERA_DENIED, true))
-            finish()
-        }
+        if (!completed) cameraPermission.launch(Manifest.permission.CAMERA)
     }
 
     private fun render() {
@@ -165,6 +150,7 @@ class BarcodeScannerActivity : ComponentActivity() {
         try {
             val providerFuture = ProcessCameraProvider.getInstance(this)
             providerFuture.addListener({
+                if (completed || isFinishing || isDestroyed) return@addListener
                 try {
                     val provider = providerFuture.get()
                     val preview = Preview.Builder().build().also {
@@ -173,33 +159,7 @@ class BarcodeScannerActivity : ComponentActivity() {
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
-                        .also { useCase ->
-                            useCase.setAnalyzer(cameraExecutor) { proxy ->
-                                val image = proxy.image
-                                if (image == null || completed) {
-                                    proxy.close()
-                                    return@setAnalyzer
-                                }
-                                scanner.process(
-                                    InputImage.fromMediaImage(
-                                        image,
-                                        proxy.imageInfo.rotationDegrees,
-                                    ),
-                                ).addOnSuccessListener { barcodes ->
-                                    val barcode = barcodes.firstOrNull { isSupported(it.format) }
-                                    val value = barcode?.rawValue
-                                    if (value.isNullOrBlank() || barcode == null) return@addOnSuccessListener
-                                    val detectedFormat =
-                                        formatName(barcode.format) ?: return@addOnSuccessListener
-                                    val key = "${barcode.format}:$value"
-                                    if (key == lastValue) stableReads++ else {
-                                        lastValue = key
-                                        stableReads = 1
-                                    }
-                                    if (stableReads >= 2) complete(value, detectedFormat)
-                                }.addOnCompleteListener { proxy.close() }
-                            }
-                        }
+                    analysis.setAnalyzer(cameraExecutor, ::analyzeFrame)
                     provider.unbindAll()
                     camera = provider.bindToLifecycle(
                         this,
@@ -218,6 +178,31 @@ class BarcodeScannerActivity : ComponentActivity() {
             setResult(RESULT_CANCELED)
             finish()
         }
+    }
+
+    @androidx.annotation.OptIn(ExperimentalGetImage::class)
+    private fun analyzeFrame(proxy: ImageProxy) {
+        val image = proxy.image
+        if (image == null || completed) return proxy.close()
+        try {
+            scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+                .addOnSuccessListener(::onBarcodes)
+                .addOnCompleteListener { proxy.close() }
+        } catch (_: RuntimeException) {
+            // A synchronous failure (e.g. a closing camera) has no completion callback.
+            proxy.close()
+        }
+    }
+
+    private fun onBarcodes(barcodes: List<Barcode>) {
+        if (completed || isFinishing || isDestroyed) return
+        val barcode = barcodes.firstOrNull { formatName(it.format) != null } ?: return
+        val value = barcode.rawValue?.takeIf { it.isNotBlank() } ?: return
+        val format = formatName(barcode.format) ?: return
+        val key = "${barcode.format}:$value"
+        stableReads = if (key == lastValue) stableReads + 1 else 1
+        lastValue = key
+        if (stableReads >= 2) complete(value, format)
     }
 
     private fun complete(rawValue: String, format: String) {
@@ -275,8 +260,6 @@ class BarcodeScannerActivity : ComponentActivity() {
         finish()
     }
 
-    private fun isSupported(format: Int): Boolean = formatName(format) != null
-
     private fun formatName(format: Int): String? = when (format) {
         Barcode.FORMAT_EAN_8 -> "EAN-8"
         Barcode.FORMAT_EAN_13 -> "EAN-13"
@@ -292,6 +275,7 @@ class BarcodeScannerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        completed = true
         timer?.cancel()
         cameraExecutor.shutdown()
         scanner.close()

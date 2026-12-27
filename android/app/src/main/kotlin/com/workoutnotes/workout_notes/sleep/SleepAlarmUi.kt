@@ -6,12 +6,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
+import com.workoutnotes.workout_notes.common.showOverLockScreen
 
 /** Colours, window set-up and buttons shared by the native sleep alarm screens. */
 internal object SleepAlarmUi {
@@ -33,17 +32,7 @@ internal object SleepAlarmUi {
     )
 
     fun configureWindow(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            activity.setShowWhenLocked(true)
-            activity.setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            activity.window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
-            )
-        }
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        activity.showOverLockScreen()
         activity.window.statusBarColor = night
         activity.window.navigationBarColor = night
     }
