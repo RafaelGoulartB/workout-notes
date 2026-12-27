@@ -1,5 +1,13 @@
 part of 'nutrition_repository.dart';
 
+typedef _MealCopy = ({String mealType, String? name, List<MealLogItem> items});
+
+List<_MealCopy> _copiesOf(Iterable<MealLogWithItems> source) => [
+  for (final meal in source)
+    if (meal.items.isNotEmpty)
+      (mealType: meal.log.mealType, name: meal.log.name, items: meal.items),
+];
+
 /// Meal logs and their items: creation, editing, copying and day reads.
 extension NutritionRepositoryMealLogs on NutritionRepository {
   /// Returns the [MealLog] for (date, mealType) or creates it lazily.
@@ -250,18 +258,22 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     required String mealType,
     required List<MealLogItem> items,
     String? name,
-  }) async {
-    if (items.isEmpty) return 0;
+  }) => _copyToDate(date, [
+    if (items.isNotEmpty) (mealType: mealType, name: name, items: items),
+  ]);
+
+  /// Append the selected snapshots as a single edit. Return the item count.
+  Future<int> copyMealsToDate({
+    required String date,
+    required Iterable<MealLogWithItems> meals,
+  }) => _copyToDate(date, _copiesOf(meals));
+
+  Future<int> _copyToDate(String date, List<_MealCopy> meals) async {
+    if (meals.isEmpty) return 0;
     _validateDate(date);
-    final db = await this.db;
-    await db.transaction(
-      (txn) => _copyMealsIn(
-        txn,
-        [date],
-        [(mealType: mealType, name: name, items: items)],
-      ),
-    );
-    return items.length;
+    final database = await db;
+    await database.transaction((txn) => _copyMealsIn(txn, [date], meals));
+    return meals.fold<int>(0, (sum, meal) => sum + meal.items.length);
   }
 
   /// Replicates every meal with items from [sourceDate] into each distinct
@@ -283,16 +295,7 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
 
     final db = await this.db;
     return db.transaction((txn) async {
-      final source = await _dayMealsIn(txn, sourceDate);
-      final meals = [
-        for (final meal in source)
-          if (meal.items.isNotEmpty)
-            (
-              mealType: meal.log.mealType,
-              name: meal.log.name,
-              items: meal.items,
-            ),
-      ];
+      final meals = _copiesOf(await _dayMealsIn(txn, sourceDate));
       if (meals.isEmpty) return 0;
       await _copyMealsIn(txn, dates.toList(), meals);
       return dates.length;
@@ -304,7 +307,7 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
   Future<void> _copyMealsIn(
     Transaction txn,
     List<String> dates,
-    List<({String mealType, String? name, List<MealLogItem> items})> meals,
+    List<_MealCopy> meals,
   ) async {
     final rows = await _selectIn(txn, 'meal_logs', 'date', dates);
     final existing = {
@@ -320,6 +323,7 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
         var logId = existing[(date, meal.mealType)];
         if (logId == null) {
           logId = _uuid.v4();
+          existing[(date, meal.mealType)] = logId;
           final log = MealLog(
             id: logId,
             date: date,

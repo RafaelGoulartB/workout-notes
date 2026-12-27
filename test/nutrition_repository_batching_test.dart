@@ -55,7 +55,7 @@ void main() {
       Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table')) ??
       0;
 
-  group('addSavedMealToDate is atomic', () {
+  group('logging and copying saved meals', () {
     late Food oats;
     late Food boom;
     late Food milk;
@@ -160,6 +160,44 @@ void main() {
         );
         expect((await db.query('meal_logs')).single['date'], '2026-08-01');
         expect(await count('meal_log_items'), 3);
+      },
+    );
+
+    test(
+      'selected meals roll back together and retry without duplicates',
+      () async {
+        for (final type in ['breakfast', 'lunch', 'dinner']) {
+          await repo.addSavedMealToDate(
+            date: '2026-08-01',
+            mealType: type,
+            savedMealId: mealId,
+          );
+        }
+        final source = await repo.getDayMeals('2026-08-01');
+        final selected = [
+          source.singleWhere((m) => m.log.mealType == 'breakfast'),
+          source.singleWhere((m) => m.log.mealType == 'dinner'),
+        ];
+        Future<int> copy() =>
+            repo.copyMealsToDate(date: '2026-08-02', meals: selected);
+
+        await db.execute('''
+        CREATE TRIGGER fail_dinner BEFORE INSERT ON meal_logs
+        WHEN NEW.date = '2026-08-02' AND NEW.meal_type = 'dinner'
+        BEGIN SELECT RAISE(ABORT, 'dinner'); END
+      ''');
+        await expectLater(copy(), throwsA(isA<DatabaseException>()));
+        expect(await repo.getDayMeals('2026-08-02'), isEmpty);
+
+        await db.execute('DROP TRIGGER fail_dinner');
+        sqlLog.clear();
+        expect(await copy(), 6);
+        expect(sqlLog.reads, 1);
+        final meals = await repo.getDayMeals('2026-08-02');
+        expect(
+          meals.map((m) => m.log.mealType),
+          unorderedEquals(['breakfast', 'dinner']),
+        );
       },
     );
 
