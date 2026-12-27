@@ -803,10 +803,8 @@ void main() {
       foodId: 'food',
       foodVariantId: 'variant',
       foodNameSnapshot: 'Iogurte',
-      quantity: 1,
-      unit: 'serving',
-      calories: 102,
-      snapshotJson: snapshot.encode(),
+      brandSnapshot: null,
+      snapshot: snapshot,
       createdAt: now,
     );
     await tester.pumpWidget(

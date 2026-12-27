@@ -133,7 +133,7 @@ class AiFoodLabelDraft {
     final weighable = unit == 'g' || unit == 'ml';
     if (weighable) {
       for (final entry in values.toMap().entries) {
-        final value = entry.value as double?;
+        final value = entry.value;
         if (value == null) continue;
         if (nutrientUnit(entry.key) == 'g' && value > referenceAmount) {
           out.add(

@@ -93,13 +93,14 @@ void main() {
       await log(999, variant: _variant.copyWith(id: 'other'));
       final batch = db.batch();
       for (var i = 0; i < 35; i++) {
-        batch.insert('meal_log_items', last.copyWith(id: 'copy-$i').toMap());
+        batch.insert('meal_log_items', {...last.toMap(), 'id': 'copy-$i'});
       }
       for (final raw in ['{', '{}']) {
-        batch.insert(
-          'meal_log_items',
-          last.copyWith(id: raw, snapshotJson: raw).toMap(),
-        );
+        batch.insert('meal_log_items', {
+          ...last.toMap(),
+          'id': raw,
+          'nutrition_snapshot_json': raw,
+        });
       }
       await batch.commit(noResult: true);
 

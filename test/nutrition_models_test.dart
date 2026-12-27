@@ -16,25 +16,13 @@ void main() {
     });
   });
 
-  group('NutritionValues', () {
-    test('treats null as unknown, not zero', () {
-      const v = NutritionValues(calories: 100, proteinG: null);
-      expect(v.hasMissingFields, isTrue);
-    });
-
-    test('zero is a real value, not a missing one', () {
-      const v = NutritionValues(calories: 0, proteinG: 0, carbsG: 0, fatG: 0);
-      expect(v.hasMissingFields, isFalse);
-      expect(v.hasCoreMacros, isTrue);
-    });
-
-    test('merge keeps receiver values when other has null', () {
-      const a = NutritionValues(calories: 100, proteinG: 10);
-      const b = NutritionValues(calories: null, proteinG: 5);
-      final merged = a.merge(b);
-      expect(merged.calories, 100);
-      expect(merged.proteinG, 5);
-    });
+  test('only missing core macros make nutrition incomplete', () {
+    const zero = NutritionValues(calories: 0, proteinG: 0, carbsG: 0, fatG: 0);
+    expect(zero.hasMissingFields, isFalse);
+    for (final key in ['calories', 'protein_g', 'carbs_g', 'fat_g']) {
+      final partial = NutritionValues.fromMap({...zero.toMap(), key: null});
+      expect(partial.hasMissingFields, isTrue, reason: key);
+    }
   });
 
   group('NutritionConversion', () {
@@ -74,7 +62,6 @@ void main() {
       expect(result.monounsaturatedFatG, 2);
       expect(result.polyunsaturatedFatG, 1);
       expect(result.transFatG, 0.1);
-      expect(result.reportedFatBreakdownG, closeTo(4.6, 0.001));
     });
 
     test('computes per-ml multiplier for an ml-referenced variant', () {

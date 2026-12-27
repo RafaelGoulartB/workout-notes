@@ -27,15 +27,16 @@ class FrequentMeal {
       referenceAmount: item.quantity,
       referenceUnit: item.unit,
     ).apply(item.values);
+    final nutrients = values.toMap();
     final snapshot = jsonDecode(item.snapshotJson) as Map<String, dynamic>;
     return MealLogItem.fromMap({
       ...item.toMap(),
-      ...values.toMap(),
+      ...nutrients,
       'quantity': quantity,
       'nutrition_snapshot_json': jsonEncode({
         ...snapshot,
         'quantity': quantity,
-        'consumed': values.toMap(),
+        'consumed': nutrients,
       }),
     });
   }

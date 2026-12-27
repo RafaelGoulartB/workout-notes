@@ -114,55 +114,32 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
       isEstimated: variant.isEstimated,
       hasMissingValues: consumed.hasMissingFields,
     );
-    final item = MealLogItem(
+    return MealLogItem(
       id: id ?? _uuid.v4(),
       mealLogId: log.id,
       foodId: food.id,
       foodVariantId: variant.id,
       foodNameSnapshot: food.name,
       brandSnapshot: food.brand,
-      quantity: conversion.quantity,
-      unit: conversion.unit,
-      calories: consumed.calories,
-      proteinG: consumed.proteinG,
-      carbsG: consumed.carbsG,
-      fatG: consumed.fatG,
-      saturatedFatG: consumed.saturatedFatG,
-      monounsaturatedFatG: consumed.monounsaturatedFatG,
-      polyunsaturatedFatG: consumed.polyunsaturatedFatG,
-      transFatG: consumed.transFatG,
-      fiberG: consumed.fiberG,
-      sugarsG: consumed.sugarsG,
-      sodiumMg: consumed.sodiumMg,
-      potassiumMg: consumed.potassiumMg,
-      calciumMg: consumed.calciumMg,
-      ironMg: consumed.ironMg,
-      magnesiumMg: consumed.magnesiumMg,
-      zincMg: consumed.zincMg,
-      vitaminAUg: consumed.vitaminAUg,
-      vitaminCMg: consumed.vitaminCMg,
-      vitaminDUg: consumed.vitaminDUg,
-      vitaminB12Ug: consumed.vitaminB12Ug,
-      snapshotJson: snapshot.encode(),
+      snapshot: snapshot,
       createdAt: DateTime.now(),
     );
-    return item;
   }
 
-  /// Marks foods as recently used with one statement. Empty ids (foods that
-  /// were never persisted) are ignored.
+  /// Refresh each distinct food once, respecting SQLite's parameter limit.
   Future<void> _touchFoods(
     DatabaseExecutor executor,
     Iterable<String> foodIds,
     DateTime usedAt,
   ) async {
-    final ids = foodIds.where((id) => id.isNotEmpty).toSet().toList();
-    if (ids.isEmpty) return;
-    await executor.rawUpdate(
-      'UPDATE foods SET last_used_at = ? '
-      'WHERE id IN (${List.filled(ids.length, '?').join(', ')})',
-      [usedAt.toIso8601String(), ...ids],
-    );
+    final ids = foodIds.where((id) => id.isNotEmpty).toSet();
+    for (final chunk in ids.slices(_batchSize)) {
+      await executor.rawUpdate(
+        'UPDATE foods SET last_used_at = ? '
+        'WHERE id IN (${List.filled(chunk.length, '?').join(', ')})',
+        [usedAt.toIso8601String(), ...chunk],
+      );
+    }
   }
 
   /// Updates the quantity/unit of an existing item, regenerating its
@@ -185,30 +162,6 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     final current = MealLogItem.fromMap(rows.first);
     final snapshot = current.snapshot;
     final consumed = conversion.apply(variant.values);
-    final updated = current.copyWith(
-      quantity: conversion.quantity,
-      unit: conversion.unit,
-      calories: consumed.calories,
-      proteinG: consumed.proteinG,
-      carbsG: consumed.carbsG,
-      fatG: consumed.fatG,
-      saturatedFatG: consumed.saturatedFatG,
-      monounsaturatedFatG: consumed.monounsaturatedFatG,
-      polyunsaturatedFatG: consumed.polyunsaturatedFatG,
-      transFatG: consumed.transFatG,
-      fiberG: consumed.fiberG,
-      sugarsG: consumed.sugarsG,
-      sodiumMg: consumed.sodiumMg,
-      potassiumMg: consumed.potassiumMg,
-      calciumMg: consumed.calciumMg,
-      ironMg: consumed.ironMg,
-      magnesiumMg: consumed.magnesiumMg,
-      zincMg: consumed.zincMg,
-      vitaminAUg: consumed.vitaminAUg,
-      vitaminCMg: consumed.vitaminCMg,
-      vitaminDUg: consumed.vitaminDUg,
-      vitaminB12Ug: consumed.vitaminB12Ug,
-    );
     final newSnapshot = NutritionSnapshot(
       version: NutritionSnapshot.currentVersion,
       source: snapshot.source,
@@ -227,45 +180,23 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
       isEstimated: snapshot.isEstimated,
       hasMissingValues: consumed.hasMissingFields,
     );
-    final updatedWithSnapshot = MealLogItem(
-      id: updated.id,
-      mealLogId: updated.mealLogId,
-      foodId: updated.foodId,
-      foodVariantId: updated.foodVariantId,
-      foodNameSnapshot: updated.foodNameSnapshot,
-      brandSnapshot: updated.brandSnapshot,
-      quantity: updated.quantity,
-      unit: updated.unit,
-      calories: updated.calories,
-      proteinG: updated.proteinG,
-      carbsG: updated.carbsG,
-      fatG: updated.fatG,
-      saturatedFatG: updated.saturatedFatG,
-      monounsaturatedFatG: updated.monounsaturatedFatG,
-      polyunsaturatedFatG: updated.polyunsaturatedFatG,
-      transFatG: updated.transFatG,
-      fiberG: updated.fiberG,
-      sugarsG: updated.sugarsG,
-      sodiumMg: updated.sodiumMg,
-      potassiumMg: updated.potassiumMg,
-      calciumMg: updated.calciumMg,
-      ironMg: updated.ironMg,
-      magnesiumMg: updated.magnesiumMg,
-      zincMg: updated.zincMg,
-      vitaminAUg: updated.vitaminAUg,
-      vitaminCMg: updated.vitaminCMg,
-      vitaminDUg: updated.vitaminDUg,
-      vitaminB12Ug: updated.vitaminB12Ug,
-      snapshotJson: newSnapshot.encode(),
-      createdAt: updated.createdAt,
+    final updated = MealLogItem(
+      id: current.id,
+      mealLogId: current.mealLogId,
+      foodId: current.foodId,
+      foodVariantId: current.foodVariantId,
+      foodNameSnapshot: current.foodNameSnapshot,
+      brandSnapshot: current.brandSnapshot,
+      snapshot: newSnapshot,
+      createdAt: current.createdAt,
     );
     await db.update(
       'meal_log_items',
-      updatedWithSnapshot.toMap(),
+      updated.toMap(),
       where: 'id = ?',
       whereArgs: [itemId],
     );
-    return updatedWithSnapshot;
+    return updated;
   }
 
   /// Deletes a single item from a meal log.
@@ -323,15 +254,11 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     if (items.isEmpty) return 0;
     _validateDate(date);
     final db = await this.db;
-    final now = DateTime.now();
     await db.transaction(
-      (txn) => _copyItemsToMealIn(
+      (txn) => _copyMealsIn(
         txn,
-        date: date,
-        mealType: mealType,
-        name: name,
-        items: items,
-        createdAt: now,
+        [date],
+        [(mealType: mealType, name: name, items: items)],
       ),
     );
     return items.length;
@@ -356,105 +283,81 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
 
     final db = await this.db;
     return db.transaction((txn) async {
-      final sourceLogs = await txn.query(
-        'meal_logs',
-        where: 'date = ?',
-        whereArgs: [sourceDate],
-        orderBy: 'created_at ASC',
-      );
-      final sourceMeals = <MealLogWithItems>[];
-      for (final row in sourceLogs) {
-        final log = MealLog.fromMap(row);
-        final itemRows = await txn.query(
-          'meal_log_items',
-          where: 'meal_log_id = ?',
-          whereArgs: [log.id],
-          orderBy: 'created_at ASC',
-        );
-        final items = itemRows.map(MealLogItem.fromMap).toList();
-        if (items.isNotEmpty) {
-          sourceMeals.add(MealLogWithItems(log: log, items: items));
-        }
-      }
-      if (sourceMeals.isEmpty) return 0;
-
-      final now = DateTime.now();
-      for (final date in dates) {
-        for (final meal in sourceMeals) {
-          await _copyItemsToMealIn(
-            txn,
-            date: date,
-            mealType: meal.log.mealType,
-            name: meal.log.name,
-            items: meal.items,
-            createdAt: now,
-          );
-        }
-      }
+      final source = await _dayMealsIn(txn, sourceDate);
+      final meals = [
+        for (final meal in source)
+          if (meal.items.isNotEmpty)
+            (
+              mealType: meal.log.mealType,
+              name: meal.log.name,
+              items: meal.items,
+            ),
+      ];
+      if (meals.isEmpty) return 0;
+      await _copyMealsIn(txn, dates.toList(), meals);
       return dates.length;
     });
   }
 
-  Future<int> _copyItemsToMealIn(
-    DatabaseExecutor executor, {
-    required String date,
-    required String mealType,
-    required List<MealLogItem> items,
-    required DateTime createdAt,
-    String? name,
-  }) async {
-    final log = await _ensureMealLogIn(
-      executor,
-      date: date,
-      mealType: mealType,
-      name: name,
-    );
-    final touchedFoods = <String>{};
-    for (final item in items) {
-      final clone = MealLogItem(
-        id: _uuid.v4(),
-        mealLogId: log.id,
-        foodId: item.foodId,
-        foodVariantId: item.foodVariantId,
-        foodNameSnapshot: item.foodNameSnapshot,
-        brandSnapshot: item.brandSnapshot,
-        quantity: item.quantity,
-        unit: item.unit,
-        calories: item.calories,
-        proteinG: item.proteinG,
-        carbsG: item.carbsG,
-        fatG: item.fatG,
-        saturatedFatG: item.saturatedFatG,
-        monounsaturatedFatG: item.monounsaturatedFatG,
-        polyunsaturatedFatG: item.polyunsaturatedFatG,
-        transFatG: item.transFatG,
-        fiberG: item.fiberG,
-        sugarsG: item.sugarsG,
-        sodiumMg: item.sodiumMg,
-        potassiumMg: item.potassiumMg,
-        calciumMg: item.calciumMg,
-        ironMg: item.ironMg,
-        magnesiumMg: item.magnesiumMg,
-        zincMg: item.zincMg,
-        vitaminAUg: item.vitaminAUg,
-        vitaminCMg: item.vitaminCMg,
-        vitaminDUg: item.vitaminDUg,
-        vitaminB12Ug: item.vitaminB12Ug,
-        snapshotJson: item.snapshotJson,
-        createdAt: createdAt,
-      );
-      await executor.insert('meal_log_items', clone.toMap());
-      if (item.foodId != null) touchedFoods.add(item.foodId!);
+  /// Read existing sections once. Each batch holds one day, so copying to
+  /// more dates doesn't retain every cloned snapshot until the final write.
+  Future<void> _copyMealsIn(
+    Transaction txn,
+    List<String> dates,
+    List<({String mealType, String? name, List<MealLogItem> items})> meals,
+  ) async {
+    final rows = await _selectIn(txn, 'meal_logs', 'date', dates);
+    final existing = {
+      for (final row in rows)
+        (row['date'] as String, row['meal_type'] as String):
+            row['id'] as String,
+    };
+    final now = DateTime.now();
+    final timestamp = now.toIso8601String();
+    for (final date in dates) {
+      final batch = txn.batch();
+      for (final meal in meals) {
+        var logId = existing[(date, meal.mealType)];
+        if (logId == null) {
+          logId = _uuid.v4();
+          final log = MealLog(
+            id: logId,
+            date: date,
+            mealType: meal.mealType,
+            name: meal.name,
+            createdAt: DateTime.now(),
+          );
+          batch.insert('meal_logs', log.toMap());
+        }
+        for (final item in meal.items) {
+          batch.insert('meal_log_items', {
+            ...item.toMap(),
+            'id': _uuid.v4(),
+            'meal_log_id': logId,
+            'created_at': timestamp,
+          });
+        }
+      }
+      await batch.commit(noResult: true);
     }
-    await _touchFoods(executor, touchedFoods, createdAt);
-    return items.length;
+    await _touchFoods(
+      txn,
+      meals.expand((m) => m.items).map((i) => i.foodId).nonNulls,
+      now,
+    );
   }
 
   /// Returns all meal logs and their items for the given day, with two
   /// queries however many sections the day has.
   Future<List<MealLogWithItems>> getDayMeals(String date) async {
     _validateDate(date);
-    final db = await this.db;
+    return _dayMealsIn(await db, date);
+  }
+
+  Future<List<MealLogWithItems>> _dayMealsIn(
+    DatabaseExecutor db,
+    String date,
+  ) async {
     final logs = (await db.query(
       'meal_logs',
       where: 'date = ?',
@@ -470,7 +373,7 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     if (logs.isEmpty) return const [];
     final itemRows = await _selectIn(db, 'meal_log_items', 'meal_log_id', [
       for (final log in logs) log.id,
-    ], orderBy: 'created_at ASC');
+    ], orderBy: 'created_at, rowid');
     final itemsByLog = <String, List<MealLogItem>>{};
     for (final row in itemRows) {
       final item = MealLogItem.fromMap(row);

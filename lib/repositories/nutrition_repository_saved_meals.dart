@@ -62,9 +62,10 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
           whereArgs: [id],
         );
       }
+      final batch = txn.batch();
       for (var i = 0; i < items.length; i++) {
         final item = items[i];
-        await txn.insert('saved_meal_items', {
+        batch.insert('saved_meal_items', {
           'id': _uuid.v4(),
           'saved_meal_id': meal.id,
           'food_id': item.foodId,
@@ -79,23 +80,15 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
           'order_index': i,
         });
       }
+      await batch.commit(noResult: true);
       return meal;
     });
   }
 
   /// Returns a saved meal with its items and live-computed totals, or
   /// null when it does not exist.
-  Future<SavedMealWithItems?> getSavedMeal(String id) async {
-    final db = await this.db;
-    final rows = await db.query(
-      'saved_meals',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return _savedMealWithItems(db, rows.first);
-  }
+  Future<SavedMealWithItems?> getSavedMeal(String id) async =>
+      getSavedMealIn(await db, id);
 
   /// All saved meals, alphabetically, with items and live totals. Items,
   /// variants and servings are loaded in batch for every meal at once.
@@ -144,7 +137,6 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
     String? mealName,
     required String savedMealId,
   }) async {
-    _validateDate(date);
     final db = await this.db;
     return db.transaction(
       (txn) => addSavedMealToDateIn(
@@ -169,19 +161,19 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
     String Function(int index)? itemIdFor,
   }) async {
     _validateDate(date);
-    final meal = await getSavedMealIn(executor, savedMealId);
-    if (meal == null) {
+    final saved = await _readSavedMeal(executor, savedMealId);
+    if (saved == null) {
       throw const NutritionValidationException('saved_meal_not_found');
     }
     final details = await _detailsByFoodId(executor, [
-      for (final item in meal.items)
+      for (final item in saved.items)
         if (item.foodId != null && item.foodVariantId != null) item.foodId!,
     ]);
 
     final planned = <MealLogEntryDraft>[];
     var skipped = 0;
-    for (final item in meal.items) {
-      final food = item.foodId == null ? null : details[item.foodId!];
+    for (final item in saved.items) {
+      final food = details[item.foodId];
       if (food == null || item.foodVariantId == null || food.variants.isEmpty) {
         skipped++;
         continue;
@@ -192,24 +184,15 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
         orElse: () => variants.first,
       );
       final servings = food.servings[variant.id] ?? const <FoodServing>[];
-      final serving = _resolveSavedMealServing(
-        servings: servings,
-        variantId: variant.id,
-        unit: item.unit,
-        servingLabel: item.servingLabel,
-        gramsEquivalent: item.servingGramsEquivalent,
-        mlEquivalent: item.servingMlEquivalent,
-      );
-      final conversion = NutritionConversion(
-        quantity: item.quantity * meal.meal.portions,
-        unit: item.unit,
-        referenceAmount: variant.referenceAmount,
-        referenceUnit: variant.referenceUnit,
-        serving: serving,
+      final conversion = _ingredientConversion(
+        item,
+        variant,
+        servings,
+        saved.meal.portions,
       );
       try {
         conversion.resolveMultiplier();
-      } catch (_) {
+      } on NutritionConversionException {
         skipped++;
         continue;
       }
@@ -237,49 +220,51 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
     DatabaseExecutor executor,
     String id,
   ) async {
+    final saved = await _readSavedMeal(executor, id);
+    if (saved == null) return null;
+    final context = await _loadVariantContext(executor, [
+      for (final item in saved.items) ?item.foodVariantId,
+    ]);
+    return _savedMealFrom(saved.meal, saved.items, context);
+  }
+
+  // Logging needs the ingredients, but already resolves food details in
+  // batch. Only readers that display totals need a separate variant lookup.
+  Future<({SavedMeal meal, List<SavedMealItem> items})?> _readSavedMeal(
+    DatabaseExecutor executor,
+    String id,
+  ) async {
     final rows = await executor.query(
       'saved_meals',
       where: 'id = ?',
       whereArgs: [id],
-      limit: 1,
     );
     if (rows.isEmpty) return null;
-    return _savedMealWithItems(executor, rows.first);
-  }
-
-  /// Loads a saved meal with its items and recomputes the nutrition
-  /// totals live from the current food cache.
-  Future<SavedMealWithItems> _savedMealWithItems(
-    DatabaseExecutor db,
-    Map<String, dynamic> mealRow,
-  ) async {
-    final meal = SavedMeal.fromMap(mealRow);
-    final itemRows = await db.query(
+    final items = await executor.query(
       'saved_meal_items',
       where: 'saved_meal_id = ?',
-      whereArgs: [meal.id],
+      whereArgs: [id],
       orderBy: 'order_index ASC',
     );
-    final items = itemRows.map(SavedMealItem.fromMap).toList();
-    final context = await _loadVariantContext(db, [
-      for (final item in items)
-        if (item.foodVariantId != null) item.foodVariantId!,
-    ]);
-    return _savedMealFrom(meal, items, context);
+    return (
+      meal: SavedMeal.fromMap(rows.single),
+      items: items.map(SavedMealItem.fromMap).toList(),
+    );
   }
 
-  /// A saved meal with live totals computed from already-loaded variants.
   SavedMealWithItems _savedMealFrom(
     SavedMeal meal,
     List<SavedMealItem> items,
     _VariantContext context,
   ) {
-    final computed = _computeSavedMealTotalsIn(context, items, meal.portions);
+    final computed = _ingredientTotals(context, items, meal.portions);
     return SavedMealWithItems(
       meal: meal,
       items: items,
       totals: computed.totals,
-      consumedByItem: computed.byItem,
+      consumedByItem: {
+        for (final (i, item) in items.indexed) item.id: ?computed.byItem[i],
+      },
     );
   }
 
@@ -289,257 +274,80 @@ extension NutritionRepositorySavedMeals on NutritionRepository {
     List<String> variantIds,
   ) async {
     final ids = variantIds.toSet().toList();
-    final variants = <String, FoodVariant>{};
-    final servingsByVariant = <String, List<FoodServing>>{};
-    if (ids.isNotEmpty) {
-      for (final row in await _selectIn(db, 'food_variants', 'id', ids)) {
-        final v = FoodVariant.fromMap(row);
-        variants[v.id] = v;
-      }
-      final servingRows = await _selectIn(
-        db,
-        'food_servings',
-        'food_variant_id',
-        ids,
-        orderBy: 'label ASC',
-      );
-      for (final row in servingRows) {
-        final s = FoodServing.fromMap(row);
-        servingsByVariant.putIfAbsent(s.foodVariantId, () => []).add(s);
-      }
-    }
-    return _VariantContext(variants, servingsByVariant);
+    final rows = await _selectIn(db, 'food_variants', 'id', ids);
+    return _VariantContext({
+      for (final row in rows) row['id'] as String: FoodVariant.fromMap(row),
+    }, await _loadServings(db, ids));
   }
 
-  /// Recomputes a saved meal's nutrition from the live food cache by
-  /// replaying each item's conversion (same rules as the quantity
-  /// sheet). [portions] scales every ingredient, mirroring
-  /// [addSavedMealToDate], so the displayed totals always match what
-  /// logging the template would add. Items whose food/variant was
-  /// deleted or whose unit can no longer be resolved contribute
-  /// nothing.
-  ({NutritionValues? totals, Map<String, NutritionValues> byItem})
-  _computeSavedMealTotalsIn(
-    _VariantContext context,
-    List<SavedMealItem> items,
-    double portions,
-  ) {
-    final records = [
-      for (final item in items)
-        (
-          foodVariantId: item.foodVariantId,
-          quantity: item.quantity,
-          unit: item.unit,
-          servingLabel: item.servingLabel,
-          servingGramsEquivalent: item.servingGramsEquivalent,
-          servingMlEquivalent: item.servingMlEquivalent,
-        ),
-    ];
-    final computed = _totalsFromRecords(context, records, portions);
-    final byItem = <String, NutritionValues>{};
-    for (var i = 0; i < items.length; i++) {
-      final v = computed.byIndex[i];
-      if (v != null) byItem[items[i].id] = v;
-    }
-    return (totals: computed.totals, byItem: byItem);
-  }
-
-  /// Public variant of [_computeSavedMealTotals] that operates on the
-  /// editor's in-memory [SavedMealItemDraft] list (the meal hasn't been
-  /// saved yet). Returns `totals == null` when no item could be
-  /// resolved.
-  Future<NutritionValues?> previewSavedMealTotals({
-    required List<SavedMealItemDraft> items,
-    required double portions,
-  }) async {
-    final preview = await previewSavedMealNutrition(
-      items: items,
-      portions: portions,
-    );
-    return preview.totals;
-  }
-
-  /// Returns both the aggregate and each ingredient's calculated values so
-  /// editor cards can mirror the nutrition shown in the final total.
+  /// Keep the preview aligned with the draft, even when an ingredient is
+  /// missing or its unit no longer converts.
   Future<({NutritionValues? totals, List<NutritionValues?> byItem})>
   previewSavedMealNutrition({
     required List<SavedMealItemDraft> items,
     required double portions,
   }) async {
-    final db = await this.db;
-    final records = [
-      for (final item in items)
-        (
-          foodVariantId: item.foodVariantId,
-          quantity: item.quantity,
-          unit: item.unit,
-          servingLabel: item.servingLabel,
-          servingGramsEquivalent: item.servingGramsEquivalent,
-          servingMlEquivalent: item.servingMlEquivalent,
-        ),
-    ];
-    final computed = await _computeSavedMealTotalsFromRecords(
-      db,
-      records,
-      portions,
-    );
-    return (
-      totals: computed.totals,
-      byItem: [for (var i = 0; i < records.length; i++) computed.byIndex[i]],
-    );
-  }
-
-  /// Inner computation for [previewSavedMealTotals] (editor drafts): loads the
-  /// variants the records point at, then replays each conversion. Each record
-  /// is the minimum shape needed to replay the conversion.
-  Future<({NutritionValues? totals, Map<int, NutritionValues> byIndex})>
-  _computeSavedMealTotalsFromRecords(
-    DatabaseExecutor db,
-    List<
-      ({
-        String? foodVariantId,
-        double quantity,
-        String unit,
-        String? servingLabel,
-        double? servingGramsEquivalent,
-        double? servingMlEquivalent,
-      })
-    >
-    records,
-    double portions,
-  ) async {
-    final context = await _loadVariantContext(db, [
-      for (final record in records)
-        if (record.foodVariantId != null) record.foodVariantId!,
+    final context = await _loadVariantContext(await db, [
+      for (final item in items) ?item.foodVariantId,
     ]);
-    return _totalsFromRecords(context, records, portions);
+    return _ingredientTotals(context, items, portions);
   }
 
-  /// Replays each record's conversion against already-loaded variants and sums
-  /// the result. Shared by saved meals and editor previews.
-  ({NutritionValues? totals, Map<int, NutritionValues> byIndex})
-  _totalsFromRecords(
+  ({NutritionValues? totals, List<NutritionValues?> byItem}) _ingredientTotals(
     _VariantContext context,
-    List<
-      ({
-        String? foodVariantId,
-        double quantity,
-        String unit,
-        String? servingLabel,
-        double? servingGramsEquivalent,
-        double? servingMlEquivalent,
-      })
-    >
-    records,
+    List<SavedMealItemDraft> items,
     double portions,
   ) {
-    if (records.isEmpty) {
-      return (totals: null, byIndex: <int, NutritionValues>{});
-    }
-    final variants = context.variants;
-    final servingsByVariant = context.servingsByVariant;
-    var calories = 0.0;
-    var proteinG = 0.0;
-    var carbsG = 0.0;
-    var fatG = 0.0;
-    var saturatedFatG = 0.0;
-    var monounsaturatedFatG = 0.0;
-    var polyunsaturatedFatG = 0.0;
-    var transFatG = 0.0;
-    var fiberG = 0.0;
-    var sugarsG = 0.0;
-    var sodiumMg = 0.0;
-    var potassiumMg = 0.0;
-    var calciumMg = 0.0;
-    var ironMg = 0.0;
-    var magnesiumMg = 0.0;
-    var zincMg = 0.0;
-    var vitaminAUg = 0.0;
-    var vitaminCMg = 0.0;
-    var vitaminDUg = 0.0;
-    var vitaminB12Ug = 0.0;
-    var hasAny = false;
-    final byIndex = <int, NutritionValues>{};
-    for (var i = 0; i < records.length; i++) {
-      final record = records[i];
-      final variant = record.foodVariantId == null
-          ? null
-          : variants[record.foodVariantId];
+    final byItem = List<NutritionValues?>.filled(items.length, null);
+    final totals = <String, double>{};
+    for (final (i, item) in items.indexed) {
+      final variant = context.variants[item.foodVariantId];
       if (variant == null) continue;
-      final servings = servingsByVariant[variant.id] ?? const <FoodServing>[];
-      final serving = _resolveSavedMealServing(
-        servings: servings,
-        variantId: variant.id,
-        unit: record.unit,
-        servingLabel: record.servingLabel,
-        gramsEquivalent: record.servingGramsEquivalent,
-        mlEquivalent: record.servingMlEquivalent,
+      final servings = context.servingsByVariant[variant.id] ?? const [];
+      final conversion = _ingredientConversion(
+        item,
+        variant,
+        servings,
+        portions,
       );
-      final conversion = NutritionConversion(
-        quantity: record.quantity * portions,
-        unit: record.unit,
-        referenceAmount: variant.referenceAmount,
-        referenceUnit: variant.referenceUnit,
-        serving: serving,
-      );
-      NutritionValues consumed;
       try {
-        conversion.resolveMultiplier();
-        consumed = conversion.apply(variant.values);
-      } catch (_) {
-        continue;
+        final consumed = conversion.apply(variant.values);
+        byItem[i] = consumed;
+        // Saved recipes historically sum missing nutrients as zero. Keep
+        // the individual unknowns for consumers that need the distinction.
+        consumed.toMap().forEach((key, value) {
+          totals[key] = (totals[key] ?? 0) + (value ?? 0);
+        });
+      } on NutritionConversionException {
+        // Unusable ingredients are skipped when the recipe is logged too.
       }
-      byIndex[i] = consumed;
-      calories += consumed.calories ?? 0;
-      proteinG += consumed.proteinG ?? 0;
-      carbsG += consumed.carbsG ?? 0;
-      fatG += consumed.fatG ?? 0;
-      saturatedFatG += consumed.saturatedFatG ?? 0;
-      monounsaturatedFatG += consumed.monounsaturatedFatG ?? 0;
-      polyunsaturatedFatG += consumed.polyunsaturatedFatG ?? 0;
-      transFatG += consumed.transFatG ?? 0;
-      fiberG += consumed.fiberG ?? 0;
-      sugarsG += consumed.sugarsG ?? 0;
-      sodiumMg += consumed.sodiumMg ?? 0;
-      potassiumMg += consumed.potassiumMg ?? 0;
-      calciumMg += consumed.calciumMg ?? 0;
-      ironMg += consumed.ironMg ?? 0;
-      magnesiumMg += consumed.magnesiumMg ?? 0;
-      zincMg += consumed.zincMg ?? 0;
-      vitaminAUg += consumed.vitaminAUg ?? 0;
-      vitaminCMg += consumed.vitaminCMg ?? 0;
-      vitaminDUg += consumed.vitaminDUg ?? 0;
-      vitaminB12Ug += consumed.vitaminB12Ug ?? 0;
-      hasAny = true;
     }
-    if (!hasAny) return (totals: null, byIndex: byIndex);
     return (
-      totals: NutritionValues(
-        calories: calories,
-        proteinG: proteinG,
-        carbsG: carbsG,
-        fatG: fatG,
-        saturatedFatG: saturatedFatG,
-        monounsaturatedFatG: monounsaturatedFatG,
-        polyunsaturatedFatG: polyunsaturatedFatG,
-        transFatG: transFatG,
-        fiberG: fiberG,
-        sugarsG: sugarsG,
-        sodiumMg: sodiumMg,
-        potassiumMg: potassiumMg,
-        calciumMg: calciumMg,
-        ironMg: ironMg,
-        magnesiumMg: magnesiumMg,
-        zincMg: zincMg,
-        vitaminAUg: vitaminAUg,
-        vitaminCMg: vitaminCMg,
-        vitaminDUg: vitaminDUg,
-        vitaminB12Ug: vitaminB12Ug,
-      ),
-      byIndex: byIndex,
+      totals: totals.isEmpty ? null : NutritionValues.fromMap(totals),
+      byItem: byItem,
     );
   }
 }
+
+NutritionConversion _ingredientConversion(
+  SavedMealItemDraft item,
+  FoodVariant variant,
+  List<FoodServing> servings,
+  double portions,
+) => NutritionConversion(
+  quantity: item.quantity * portions,
+  unit: item.unit,
+  referenceAmount: variant.referenceAmount,
+  referenceUnit: variant.referenceUnit,
+  serving: _resolveSavedMealServing(
+    servings: servings,
+    variantId: variant.id,
+    unit: item.unit,
+    servingLabel: item.servingLabel,
+    gramsEquivalent: item.servingGramsEquivalent,
+    mlEquivalent: item.servingMlEquivalent,
+  ),
+);
 
 /// Resolves the precise serving selected for a saved-meal ingredient.
 ///

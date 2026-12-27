@@ -441,7 +441,7 @@ class NutritionMealCard extends StatelessWidget {
     final colors = theme.colorScheme;
     double total(double? Function(MealLogItem) of) =>
         meal.items.fold<double>(0, (sum, item) => sum + (of(item) ?? 0));
-    final kcal = total((i) => i.calories);
+    final kcal = total((i) => i.values.calories);
     final itemCount = meal.items.length;
     final hasItems = itemCount > 0;
     final type = meal.log.mealType;
@@ -510,9 +510,9 @@ class NutritionMealCard extends StatelessWidget {
                           if (detailed && hasItems) ...[
                             const SizedBox(height: 6),
                             NutritionMacroLine(
-                              proteinG: total((i) => i.proteinG),
-                              carbsG: total((i) => i.carbsG),
-                              fatG: total((i) => i.fatG),
+                              proteinG: total((i) => i.values.proteinG),
+                              carbsG: total((i) => i.values.carbsG),
+                              fatG: total((i) => i.values.fatG),
                             ),
                           ],
                         ],
@@ -638,7 +638,7 @@ class NutritionFoodRow extends StatelessWidget {
       nutritionQuantity(AppLocalizations.of(context)!, item),
       if (detailed && brand != null && brand.isNotEmpty) brand,
     ].join(' · ');
-    final calories = item.calories;
+    final calories = item.values.calories;
     return InkWell(
       key: tapKey,
       onTap: onTap,
@@ -676,9 +676,9 @@ class NutritionFoodRow extends StatelessWidget {
             if (detailed) ...[
               const SizedBox(width: 10),
               NutritionMacroLine(
-                proteinG: item.proteinG ?? 0,
-                carbsG: item.carbsG ?? 0,
-                fatG: item.fatG ?? 0,
+                proteinG: item.values.proteinG ?? 0,
+                carbsG: item.values.carbsG ?? 0,
+                fatG: item.values.fatG ?? 0,
                 compact: true,
               ),
             ],
