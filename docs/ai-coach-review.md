@@ -313,7 +313,7 @@ Hoje diagnósticos e *reasoning effort* são campos do singleton e o `finally` d
 - Fazer checkpoint depois de cada rodada (assistente + tools).
 - Status do turno numa coluna, para que a recuperação marque `interrupted` de forma persistente, ao lado da mensagem correta, e trate propostas pendentes cuja tool não chegou a responder.
 
-### 4.5 Streaming — **Alto (UX)**, revisita uma decisão do CLAUDE.md
+### 4.5 Streaming — **Alto (UX)**
 
 A decisão "No streaming" simplificou o código, mas é o maior responsável pela sensação de lentidão. Uma resposta de raciocínio longa fica até 3 minutos sem nenhum texto na tela.
 
@@ -611,7 +611,7 @@ Sem medição, nenhuma das mudanças acima pode ser validada. Hoje não existe t
 
 ---
 
-## 11. Decisões do CLAUDE.md revisitadas
+## 11. Decisões de arquitetura revisitadas
 
 | Decisão atual | Recomendação | Por quê |
 |---|---|---|
@@ -701,7 +701,7 @@ Sem medição, nenhuma das mudanças acima pode ser validada. Hoje não existe t
 | 4.4 | Memória de longo prazo + tela de gerenciamento | M |
 | 4.5 | Eventos de resultado de proposta para o modelo (aplicada, rejeitada, obsoleta) sem chamada extra | P |
 
-Ao fim de cada fase, atualizar a seção "AI Coach" do `CLAUDE.md`: contagem de tools, layout do wire, decisões revisadas.
+Ao fim de cada fase, atualizar a documentação do AI Coach com a contagem de tools, o layout do wire e as decisões revisadas.
 
 ---
 
