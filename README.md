@@ -126,7 +126,7 @@ flutter test
 flutter build apk --release
 ```
 
-For native unit tests, run `./gradlew test` from `android/`. See [CLAUDE.md](CLAUDE.md) for architecture, migrations, localization, and contribution conventions. Issues and pull requests are welcome.
+For native unit tests, run `./gradlew test` from `android/`. See [AGENTS.md](AGENTS.md) for project conventions. Issues and pull requests are welcome.
 
 The Android release workflow validates app changes on `main` before building an APK. README and screenshot-only changes do not trigger it; manual runs are available in Actions.
 
