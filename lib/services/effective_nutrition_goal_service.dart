@@ -58,9 +58,23 @@ class EffectiveNutritionGoalService {
     final day = date ?? DateTime.now();
     final nutrition =
         nutritionRepository ?? DatabaseHelper.instance.nutritionRepo;
+    return applyPlan(
+      await nutrition.getActiveGoal(),
+      date: day,
+      periodizationRepository: periodizationRepository,
+    );
+  }
+
+  /// Apply a plan to an already loaded goal, including an explicit null.
+  /// The dashboard can show settings immediately while the plan loads.
+  static Future<EffectiveNutritionGoal> applyPlan(
+    NutritionGoal? base, {
+    required DateTime date,
+    PeriodizationRepository? periodizationRepository,
+  }) async {
+    final day = date;
     final periodization =
         periodizationRepository ?? DatabaseHelper.instance.periodizationRepo;
-    final base = await nutrition.getActiveGoal();
     final phase = await periodization.getEffectivePhase(day);
     if (phase == null) {
       return EffectiveNutritionGoal(goal: base);
