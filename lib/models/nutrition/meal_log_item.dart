@@ -1,6 +1,11 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
+import 'package:workout_notes/models/nutrition/food.dart';
+import 'package:workout_notes/models/nutrition/food_serving.dart';
+import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/models/nutrition/nutrition_values.dart';
+import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 /// Immutable snapshot of a [Food]/[FoodVariant] at the moment the user
 /// logged it. Stored as JSON on the [MealLogItem] row so that future
@@ -123,6 +128,54 @@ class MealLogItem {
        unit = snapshot.unit,
        values = snapshot.consumed,
        snapshotJson = snapshot.encode();
+
+  /// Capture both the converted amounts and the serving selected at log time.
+  factory MealLogItem.fromFood({
+    required String id,
+    required String mealLogId,
+    required DateTime createdAt,
+    required Food food,
+    required FoodVariant variant,
+    required NutritionConversion conversion,
+    List<FoodServing> availableServings = const [],
+  }) {
+    final consumed = conversion.apply(variant.values);
+    // The conversion already carries the exact serving chosen in the
+    // quantity sheet. Looking it up by the generic `serving` unit is
+    // ambiguous when a food defines more than one portion.
+    final serving =
+        conversion.serving ??
+        availableServings.firstWhereOrNull(
+          (s) => s.label == conversion.unit || s.unit == conversion.unit,
+        );
+    final snapshot = NutritionSnapshot(
+      version: NutritionSnapshot.currentVersion,
+      source: food.source,
+      externalId: food.externalId,
+      foodName: food.name,
+      foodBrand: food.brand,
+      variantLabel: variant.label,
+      referenceAmount: variant.referenceAmount,
+      referenceUnit: variant.referenceUnit,
+      quantity: conversion.quantity,
+      unit: conversion.unit,
+      gramsEquivalent: serving?.gramsEquivalent,
+      mlEquivalent: serving?.mlEquivalent,
+      consumed: consumed,
+      isEstimated: variant.isEstimated,
+      hasMissingValues: consumed.hasMissingFields,
+    );
+    return MealLogItem(
+      id: id,
+      mealLogId: mealLogId,
+      foodId: food.id,
+      foodVariantId: variant.id,
+      foodNameSnapshot: food.name,
+      brandSnapshot: food.brand,
+      snapshot: snapshot,
+      createdAt: createdAt,
+    );
+  }
 
   MealLogItem.fromMap(Map<String, dynamic> map)
     : id = map['id'] as String,

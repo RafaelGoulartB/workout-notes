@@ -129,6 +129,8 @@ Use the [Flutter version pinned for CI](.github/actions/setup/action.yml). From 
 
 Each command resolves dependencies against the committed lockfile. The Dart checks regenerate localizations and run the AI evaluation without contacting a provider. For a quick rerun, use `flutter test --no-pub test/food_search_controller_test.dart` with the test file you are editing.
 
+For an optional storage and query benchmark, run `flutter test tool/benchmark/long_term_storage_study.dart`. Add `--plain-name S1` for the one-year scenario. The full study also generates three, five and ten years of data, restores each backup and removes its temporary databases.
+
 See [AGENTS.md](AGENTS.md) for project conventions. Issues and pull requests are welcome.
 
 The Android release workflow validates app changes on `main` before building an APK. README and screenshot-only changes do not trigger it; manual runs are available in Actions.

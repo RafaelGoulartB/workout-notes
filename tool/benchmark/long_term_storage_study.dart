@@ -4,14 +4,13 @@
 // actually matters for the user:
 //   - database file size on disk (MB)
 //   - per-table row counts and space (via dbstat when available)
-//   - JSON backup export size and time (the exact pretty-printed format the
-//     app writes, plus compact JSON for comparison)
+//   - compact JSON size and export time for the portable database rows
+//     (preferences and photos excluded), plus indented JSON for comparison
 //   - JSON backup restore/import time (real restoreFromBackup path)
 //   - timing of the queries the app's screens actually run (calendar,
 //     progress charts, workout detail, sleep dashboard, nutrition, AI chat)
 //
-// Manual benchmark, not part of the regular suite (it can take ~45 minutes and
-// lives outside test/ so `flutter test` never runs it). Run it with:
+// Run outside the regular suite. Use --plain-name S1 for the light scenario.
 //
 //   flutter test tool/benchmark/long_term_storage_study.dart
 //
@@ -27,11 +26,13 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
-import 'package:workout_notes/repositories/analytics_repository.dart';
-import 'package:workout_notes/repositories/export_import_repository.dart';
-import 'package:workout_notes/repositories/sleep_repository.dart';
-import 'package:workout_notes/repositories/workout_repository.dart';
+import 'package:workout_notes/models/nutrition/food.dart';
+import 'package:workout_notes/models/nutrition/food_variant.dart';
+import 'package:workout_notes/models/nutrition/meal_log_item.dart';
+import 'package:workout_notes/models/nutrition/nutrition_values.dart';
+import 'package:workout_notes/repositories/nutrition_repository.dart';
+import 'package:workout_notes/utils/date_utils.dart';
+import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 class Scenario {
   final String name;
@@ -69,55 +70,10 @@ class Scenario {
     required this.chatMessagesPerConv,
     required this.periodizationPlansPerYear,
   });
-
-  @override
-  String toString() => name;
-}
-
-class Timed {
-  final Duration duration;
-  Timed(this.duration);
-}
-
-class ScenarioResult {
-  final Scenario scenario;
-  final Database db;
-  final File dbFile;
-  final int dbBytes;
-  final int restoreDbBytes;
-  final Map<String, int> rowCounts;
-  final Map<String, int> tableBytes;
-  final Timed exportPretty;
-  final Timed exportCompact;
-  final int exportPrettyBytes;
-  final int exportCompactBytes;
-  final Timed restore;
-  final int restoreRows;
-  final Map<String, Timed> queryTimes;
-
-  ScenarioResult({
-    required this.scenario,
-    required this.db,
-    required this.dbFile,
-    required this.dbBytes,
-    required this.restoreDbBytes,
-    required this.rowCounts,
-    required this.tableBytes,
-    required this.exportPretty,
-    required this.exportCompact,
-    required this.exportPrettyBytes,
-    required this.exportCompactBytes,
-    required this.restore,
-    required this.restoreRows,
-    required this.queryTimes,
-  });
 }
 
 const _uuid = Uuid();
 const _mealTypes = ['breakfast', 'lunch', 'dinner', 'snacks'];
-
-String _dateStr(DateTime d) =>
-    DateTime(d.year, d.month, d.day).toIso8601String().substring(0, 10);
 
 String _iso(DateTime d) => d.toIso8601String();
 
@@ -125,81 +81,22 @@ double _round2(double v) => (v * 100).roundToDouble() / 100;
 
 int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
 
-/// Creates a fresh on-disk database with the real production schema.
-Future<Database> _openFreshDb(String dir, String name) {
-  return databaseFactoryFfi.openDatabase(
-    p.join(dir, name),
-    options: OpenDatabaseOptions(
-      version: 51,
-      onCreate: DatabaseSchema.onCreate,
-    ),
-  );
-}
-
-class _ExercisePool {
+/// Use a fresh batch per chunk so the benchmark never retains committed rows.
+class _Writer {
   final Database db;
-  final math.Random random;
-  final List<String> ids = [];
-  final List<String> categoryIds = [];
+  late Batch _batch = db.batch();
 
-  _ExercisePool(this.db, this.random);
-
-  Future<void> init() async {
-    final rows = await db.query(
-      'exercises',
-      columns: ['id', 'category_id'],
-      orderBy: 'created_at ASC',
-    );
-    ids
-      ..clear()
-      ..addAll(rows.map((r) => r['id'] as String));
-    categoryIds
-      ..clear()
-      ..addAll(rows.map((r) => r['category_id'] as String));
-  }
-
-  String randomId() => ids[random.nextInt(ids.length)];
-}
-
-/// Sequential row writer backed by chunked transactions (the same code path
-/// the real app uses via `restoreFromBackup`). Avoids `db.batch()` entirely:
-/// sqflite_common_ffi batches keep their operations after commit and are
-/// timing-sensitive in this environment.
-class _TxnWriter {
-  final Database db;
-  final int chunkSize;
-  final List<(String, Map<String, Object?>)> _pending = [];
-
-  _TxnWriter(this.db, {this.chunkSize = 800});
+  _Writer(this.db);
 
   Future<void> insert(String table, Map<String, Object?> row) async {
-    _pending.add((table, row));
-    if (_pending.length >= chunkSize) {
-      await flush();
-    }
-  }
-
-  /// Bulk insert of pre-built rows. The rows must be fully built before this
-  /// call — never build rows with awaits inside a hot loop, see
-  /// `_generateSleep` for details.
-  Future<void> insertAll(String table, List<Map<String, Object?>> rows) async {
-    for (final row in rows) {
-      _pending.add((table, row));
-    }
-    if (_pending.length >= chunkSize) {
-      await flush();
-    }
+    _batch.insert(table, row);
+    if (_batch.length >= 800) await flush();
   }
 
   Future<void> flush() async {
-    if (_pending.isEmpty) return;
-    final rows = List<(String, Map<String, Object?>)>.from(_pending);
-    _pending.clear();
-    await db.transaction((txn) async {
-      for (final (table, row) in rows) {
-        await txn.insert(table, row);
-      }
-    });
+    if (_batch.length == 0) return;
+    await _batch.commit(noResult: true);
+    _batch = db.batch();
   }
 }
 
@@ -207,20 +104,30 @@ class _Generator {
   final Database db;
   final Scenario s;
   final math.Random random;
-  late final _ExercisePool pool;
-  final DateTime endDate;
-  late final DateTime startDate;
-  final List<String> foodIds = [];
-  final List<String> foodVariantIds = [];
+  final DateTime endDate = DateTime.now();
+  late final startDate = DateTime(
+    endDate.year - s.years,
+    endDate.month,
+    endDate.day,
+  );
+  late final days = daysBetween(startDate, endDate);
+  late final List<String> exerciseIds;
   final List<String> routineIds = [];
 
-  _Generator(this.db, this.s, this.random) : endDate = DateTime.now() {
-    startDate = DateTime(endDate.year - s.years, endDate.month, endDate.day);
-    pool = _ExercisePool(db, random);
-  }
+  _Generator(this.db, this.s, this.random);
+
+  String _exerciseId() => exerciseIds[random.nextInt(exerciseIds.length)];
+
+  DateTime _spreadDate(int index, int count) =>
+      addDays(startDate, (days * index / count).floor());
 
   Future<void> run() async {
-    await pool.init();
+    final exercises = await db.query(
+      'exercises',
+      columns: ['id'],
+      orderBy: 'id',
+    );
+    exerciseIds = [for (final row in exercises) row['id'] as String];
     await _seedRoutines();
     await _generateWorkouts();
     await _generateSleep();
@@ -235,7 +142,7 @@ class _Generator {
   // -- routines -------------------------------------------------------------
 
   Future<void> _seedRoutines() async {
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
     const routines = [
       'Treino A - Empurrar',
       'Treino B - Puxar',
@@ -263,7 +170,7 @@ class _Generator {
         await w.insert('routine_exercises', {
           'id': reId,
           'routine_day_id': dayId,
-          'exercise_id': pool.randomId(),
+          'exercise_id': _exerciseId(),
           'order_index': order,
           'superset_group_id': null,
           'rest_time_seconds': 90,
@@ -291,7 +198,7 @@ class _Generator {
   Future<void> _generateWorkouts() async {
     final targetPerYear = s.workoutsPerWeek * 52;
     final totalTarget = (targetPerYear * s.years).round();
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
 
     var day = startDate;
     final end = endDate;
@@ -312,27 +219,27 @@ class _Generator {
           wd = random.nextInt(7);
         } while (used.contains(wd));
         used.add(wd);
-        final date = day.add(Duration(days: wd));
+        final date = addDays(day, wd);
         if (date.isAfter(end)) break;
         await _insertWorkout(w, date, generated);
         generated++;
       }
-      day = day.add(const Duration(days: 7));
+      day = addDays(day, 7);
     }
     await w.flush();
   }
 
-  Future<void> _insertWorkout(_TxnWriter w, DateTime date, int idx) async {
+  Future<void> _insertWorkout(_Writer w, DateTime date, int idx) async {
     final workoutId = _uuid.v4();
     final startTime = DateTime(date.year, date.month, date.day, 18, 0);
     final duration = 45 + random.nextInt(40);
     final endTime = startTime.add(Duration(minutes: duration));
-    final ageYears = date.difference(startDate).inDays / 365.25;
+    final ageYears = daysBetween(startDate, date) / 365.25;
     final progressFactor = 1 + 0.12 * ageYears;
 
     await w.insert('workouts', {
       'id': workoutId,
-      'date': _dateStr(date),
+      'date': dateKey(date),
       'start_time': _iso(startTime),
       'end_time': _iso(endTime),
       'duration_seconds': duration * 60,
@@ -356,7 +263,7 @@ class _Generator {
     for (var e = 0; e < nExercises; e++) {
       String exId;
       do {
-        exId = pool.randomId();
+        exId = _exerciseId();
       } while (usedExercises.contains(exId) && usedExercises.length < 10);
       usedExercises.add(exId);
 
@@ -410,13 +317,10 @@ class _Generator {
   // aggregates the analysis used to produce).
 
   Future<void> _generateSleep() async {
-    final w = _TxnWriter(db, chunkSize: 600);
-    final days = DateTime(endDate.year, endDate.month, endDate.day)
-        .difference(DateTime(startDate.year, startDate.month, startDate.day))
-        .inDays;
+    final w = _Writer(db);
 
     for (var i = 0; i < days; i++) {
-      final date = startDate.add(Duration(days: i));
+      final date = addDays(startDate, i);
       if (random.nextDouble() >= s.sleepManualShare) continue;
 
       final sleepMinutes = 360 + random.nextInt(150);
@@ -425,7 +329,7 @@ class _Generator {
       final entryId = _uuid.v4();
       await w.insert('sleep_entries', {
         'id': entryId,
-        'date': _dateStr(date),
+        'date': dateKey(date),
         'sleep_minutes': sleepMinutes,
         'actual_sleep_minutes': (sleepMinutes * 0.9).round(),
         'bedtime_minutes': bedtime % 1440,
@@ -494,13 +398,10 @@ class _Generator {
   // -- nutrition ------------------------------------------------------------
 
   Future<void> _generateNutrition() async {
-    final w = _TxnWriter(db);
-    final days = DateTime(endDate.year, endDate.month, endDate.day)
-        .difference(DateTime(startDate.year, startDate.month, startDate.day))
-        .inDays;
-    var foodCounter = 0;
+    final w = _Writer(db);
+    final catalog = <(Food, FoodVariant)>[];
     const catalogCount = 120;
-    final foodNames = <String>[
+    const foodNames = <String>[
       'Arroz branco',
       'Feijão preto',
       'Frango grelhado',
@@ -539,59 +440,55 @@ class _Generator {
     ];
 
     Future<void> addFood() async {
-      final name = foodNames[foodCounter % foodNames.length];
-      foodCounter++;
-      final foodId = _uuid.v4();
-      await w.insert('foods', {
-        'id': foodId,
-        'source': 'off',
-        'external_id': 'off_$foodCounter',
-        'name': name,
-        'search_name': name.toLowerCase(),
-        'brand': random.nextDouble() < 0.3 ? 'Marca genérica' : null,
-        'barcode': random.nextDouble() < 0.5
-            ? '789${1000000000 + foodCounter}'
-            : null,
-        'source_url': null,
-        'fetched_at': _iso(startDate),
-        'last_used_at': null,
-        'is_favorite': random.nextDouble() < 0.1 ? 1 : 0,
-      });
-      final variantId = _uuid.v4();
-      await w.insert('food_variants', {
-        'id': variantId,
-        'food_id': foodId,
-        'label': 'Padrão',
-        'reference_amount': 100,
-        'reference_unit': 'g',
-        'calories': (50 + random.nextInt(300)).toDouble(),
-        'protein_g': _round2(random.nextDouble() * 25),
-        'carbs_g': _round2(random.nextDouble() * 60),
-        'fat_g': _round2(random.nextDouble() * 25),
-        'saturated_fat_g': _round2(random.nextDouble() * 8),
-        'monounsaturated_fat_g': _round2(random.nextDouble() * 6),
-        'polyunsaturated_fat_g': _round2(random.nextDouble() * 6),
-        'trans_fat_g': _round2(random.nextDouble()),
-        'fiber_g': _round2(random.nextDouble() * 8),
-        'sugars_g': _round2(random.nextDouble() * 12),
-        'sodium_mg': (100 + random.nextInt(800)).toDouble(),
-        'potassium_mg': (50 + random.nextInt(600)).toDouble(),
-        'calcium_mg': (10 + random.nextInt(200)).toDouble(),
-        'iron_mg': _round2(random.nextDouble() * 5),
-        'magnesium_mg': (5 + random.nextInt(80)).toDouble(),
-        'zinc_mg': _round2(random.nextDouble() * 4),
-        'vitamin_a_ug': (0 + random.nextInt(300)).toDouble(),
-        'vitamin_c_mg': _round2(random.nextDouble() * 40),
-        'vitamin_d_ug': _round2(random.nextDouble()),
-        'vitamin_b12_ug': _round2(random.nextDouble() * 2),
-        'extra_nutrients_json': null,
-        'is_estimated': random.nextDouble() < 0.2 ? 1 : 0,
-      });
-      foodIds.add(foodId);
-      foodVariantIds.add(variantId);
+      final name = foodNames[catalog.length % foodNames.length];
+      final number = catalog.length + 1;
+      final food = Food(
+        id: _uuid.v4(),
+        source: FoodSource.openFoodFacts,
+        externalId: 'off_$number',
+        name: name,
+        searchName: name.toLowerCase(),
+        brand: random.nextDouble() < 0.3 ? 'Marca genérica' : null,
+        barcode: random.nextDouble() < 0.5 ? '789${1000000000 + number}' : null,
+        fetchedAt: startDate,
+        isFavorite: random.nextDouble() < 0.1,
+      );
+      final variant = FoodVariant(
+        id: _uuid.v4(),
+        foodId: food.id,
+        label: 'Padrão',
+        referenceAmount: 100,
+        referenceUnit: 'g',
+        values: NutritionValues(
+          calories: (50 + random.nextInt(300)).toDouble(),
+          proteinG: _round2(random.nextDouble() * 25),
+          carbsG: _round2(random.nextDouble() * 60),
+          fatG: _round2(random.nextDouble() * 25),
+          saturatedFatG: _round2(random.nextDouble() * 8),
+          monounsaturatedFatG: _round2(random.nextDouble() * 6),
+          polyunsaturatedFatG: _round2(random.nextDouble() * 6),
+          transFatG: _round2(random.nextDouble()),
+          fiberG: _round2(random.nextDouble() * 8),
+          sugarsG: _round2(random.nextDouble() * 12),
+          sodiumMg: (100 + random.nextInt(800)).toDouble(),
+          potassiumMg: (50 + random.nextInt(600)).toDouble(),
+          calciumMg: (10 + random.nextInt(200)).toDouble(),
+          ironMg: _round2(random.nextDouble() * 5),
+          magnesiumMg: (5 + random.nextInt(80)).toDouble(),
+          zincMg: _round2(random.nextDouble() * 4),
+          vitaminAUg: (0 + random.nextInt(300)).toDouble(),
+          vitaminCMg: _round2(random.nextDouble() * 40),
+          vitaminDUg: _round2(random.nextDouble()),
+          vitaminB12Ug: _round2(random.nextDouble() * 2),
+        ),
+        isEstimated: random.nextDouble() < 0.2,
+      );
+      catalog.add((food, variant));
+      await w.insert('foods', food.toMap());
+      await w.insert('food_variants', variant.toMap());
       await w.insert('food_servings', {
         'id': _uuid.v4(),
-        'food_variant_id': variantId,
+        'food_variant_id': variant.id,
         'label': '100 g',
         'quantity': 1,
         'unit': 'g',
@@ -600,7 +497,7 @@ class _Generator {
       });
       await w.insert('food_servings', {
         'id': _uuid.v4(),
-        'food_variant_id': variantId,
+        'food_variant_id': variant.id,
         'label': '1 porção',
         'quantity': 1,
         'unit': 'porção',
@@ -609,18 +506,18 @@ class _Generator {
       });
     }
 
-    while (foodIds.length < catalogCount) {
+    while (catalog.length < catalogCount) {
       await addFood();
     }
 
     var loggedDays = 0;
     for (var i = 0; i < days; i++) {
-      final date = startDate.add(Duration(days: i));
+      final date = addDays(startDate, i);
       if (random.nextDouble() > s.nutritionDaysPerWeek / 7) continue;
       loggedDays++;
       final neededFoods =
           catalogCount + (loggedDays * s.newFoodsPerDay).round();
-      while (foodIds.length < neededFoods) {
+      while (catalog.length < neededFoods) {
         await addFood();
       }
 
@@ -629,7 +526,7 @@ class _Generator {
         final mealLogId = _uuid.v4();
         await w.insert('meal_logs', {
           'id': mealLogId,
-          'date': _dateStr(date),
+          'date': dateKey(date),
           'meal_type': _mealTypes[m],
           'name': null,
           'notes': null,
@@ -637,70 +534,21 @@ class _Generator {
         });
         final nItems = _clampInt(s.itemsPerMeal.round(), 1, 5);
         for (var it = 0; it < nItems; it++) {
-          final idx = random.nextInt(foodVariantIds.length);
-          final variantId = foodVariantIds[idx];
-          final foodId = foodIds[idx];
-          final calories = 40 + random.nextInt(350);
-          final protein = _round2(random.nextDouble() * 30);
-          final carbs = _round2(random.nextDouble() * 50);
-          final fat = _round2(random.nextDouble() * 20);
-          final snapshot = jsonEncode({
-            'calories': calories,
-            'protein_g': protein,
-            'carbs_g': carbs,
-            'fat_g': fat,
-            'saturated_fat_g': _round2(fat * 0.3),
-            'monounsaturated_fat_g': _round2(fat * 0.4),
-            'polyunsaturated_fat_g': _round2(fat * 0.3),
-            'trans_fat_g': 0,
-            'fiber_g': _round2(random.nextDouble() * 5),
-            'sugars_g': _round2(random.nextDouble() * 8),
-            'sodium_mg': (100 + random.nextInt(600)).toDouble(),
-            'potassium_mg': (50 + random.nextInt(400)).toDouble(),
-            'calcium_mg': (10 + random.nextInt(150)).toDouble(),
-            'iron_mg': _round2(random.nextDouble() * 3),
-            'magnesium_mg': (5 + random.nextInt(60)).toDouble(),
-            'zinc_mg': _round2(random.nextDouble() * 2),
-            'vitamin_a_ug': (0 + random.nextInt(200)).toDouble(),
-            'vitamin_c_mg': _round2(random.nextDouble() * 30),
-            'vitamin_d_ug': _round2(random.nextDouble()),
-            'vitamin_b12_ug': _round2(random.nextDouble()),
-            'quantity': _round2(0.5 + random.nextDouble() * 3),
-            'unit': 'g',
-            'has_missing_values': false,
-          });
-          await w.insert('meal_log_items', {
-            'id': _uuid.v4(),
-            'meal_log_id': mealLogId,
-            'food_id': foodId,
-            'food_variant_id': variantId,
-            'food_name_snapshot': 'Alimento ${idx + 1}',
-            'brand_snapshot': null,
-            'quantity': _round2(0.5 + random.nextDouble() * 3),
-            'unit': 'g',
-            'calories': calories.toDouble(),
-            'protein_g': protein,
-            'carbs_g': carbs,
-            'fat_g': fat,
-            'saturated_fat_g': _round2(fat * 0.3),
-            'monounsaturated_fat_g': _round2(fat * 0.4),
-            'polyunsaturated_fat_g': _round2(fat * 0.3),
-            'trans_fat_g': 0,
-            'fiber_g': _round2(random.nextDouble() * 5),
-            'sugars_g': _round2(random.nextDouble() * 8),
-            'sodium_mg': (100 + random.nextInt(600)).toDouble(),
-            'potassium_mg': (50 + random.nextInt(400)).toDouble(),
-            'calcium_mg': (10 + random.nextInt(150)).toDouble(),
-            'iron_mg': _round2(random.nextDouble() * 3),
-            'magnesium_mg': (5 + random.nextInt(60)).toDouble(),
-            'zinc_mg': _round2(random.nextDouble() * 2),
-            'vitamin_a_ug': (0 + random.nextInt(200)).toDouble(),
-            'vitamin_c_mg': _round2(random.nextDouble() * 30),
-            'vitamin_d_ug': _round2(random.nextDouble()),
-            'vitamin_b12_ug': _round2(random.nextDouble()),
-            'nutrition_snapshot_json': snapshot,
-            'created_at': _iso(date),
-          });
+          final (food, variant) = catalog[random.nextInt(catalog.length)];
+          final item = MealLogItem.fromFood(
+            id: _uuid.v4(),
+            mealLogId: mealLogId,
+            createdAt: date,
+            food: food,
+            variant: variant,
+            conversion: NutritionConversion(
+              quantity: _round2(50 + random.nextDouble() * 300),
+              unit: 'g',
+              referenceAmount: variant.referenceAmount,
+              referenceUnit: variant.referenceUnit,
+            ),
+          );
+          await w.insert('meal_log_items', item.toMap());
         }
       }
     }
@@ -710,16 +558,12 @@ class _Generator {
   // -- body measurements -----------------------------------------------------
 
   Future<void> _generateMeasurements() async {
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
     final total = (s.measurementsPerMonth * 12 * s.years).round();
     final types = ['weight', 'waist', 'chest', 'arm_left', 'arm_right'];
     var weight = 92.0;
     for (var i = 0; i < total; i++) {
-      final date = DateTime(
-        startDate.year,
-        startDate.month,
-        startDate.day,
-      ).add(Duration(days: ((i / total) * s.years * 365.25).round()));
+      final date = _spreadDate(i, total);
       final type = types[i % types.length];
       if (type == 'weight') {
         weight = math.max(78.0, weight - 0.45 + (random.nextDouble() - 0.5));
@@ -732,12 +576,12 @@ class _Generator {
         'type': type,
         'value': value,
         'unit': type == 'weight' ? 'kg' : 'cm',
-        'date': _dateStr(date),
+        'date': dateKey(date),
         'comment': null,
         'time_of_day': 'morning',
         'is_fasted': random.nextDouble() < 0.7 ? 1 : 0,
         'photos_paths': null,
-        'side': type.contains('arm') ? 'left' : null,
+        'side': type.startsWith('arm_') ? type.substring(4) : null,
         'created_at': _iso(date),
       });
     }
@@ -747,7 +591,7 @@ class _Generator {
   // -- goals ----------------------------------------------------------------
 
   Future<void> _generateGoals() async {
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
     final nowIso = _iso(endDate);
     await w.insert('user_goals', {
       'id': _uuid.v4(),
@@ -788,16 +632,12 @@ class _Generator {
   // -- AI chat ---------------------------------------------------------------
 
   Future<void> _generateAiChats() async {
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
     final weeks = s.years * 52;
     final totalChats = (s.aiChatsPerWeek * weeks).round();
     for (var c = 0; c < totalChats; c++) {
       final threadId = _uuid.v4();
-      final threadDate = DateTime(
-        startDate.year,
-        startDate.month,
-        startDate.day,
-      ).add(Duration(days: ((c / totalChats) * s.years * 365.25).round()));
+      final threadDate = _spreadDate(c, totalChats);
       final nMessages = s.chatMessagesPerConv;
       await w.insert('ai_chat_threads', {
         'id': threadId,
@@ -858,22 +698,18 @@ class _Generator {
   // -- periodization ---------------------------------------------------------
 
   Future<void> _generatePeriodization() async {
-    final w = _TxnWriter(db);
+    final w = _Writer(db);
     final totalPlans = s.periodizationPlansPerYear * s.years;
     for (var p = 0; p < totalPlans; p++) {
       final planId = _uuid.v4();
-      final planStart = DateTime(
-        startDate.year,
-        startDate.month,
-        startDate.day,
-      ).add(Duration(days: (p / totalPlans * s.years * 365.25).round()));
-      final planEnd = planStart.add(const Duration(days: 120));
+      final planStart = _spreadDate(p, totalPlans);
+      final planEnd = addDays(planStart, 120);
       final nowIso = _iso(planStart);
       await w.insert('periodization_plans', {
         'id': planId,
         'name': 'Plano ${p + 1} - Hipertrofia',
-        'start_date': _dateStr(planStart),
-        'end_date': _dateStr(planEnd),
+        'start_date': dateKey(planStart),
+        'end_date': dateKey(planEnd),
         'status': p == totalPlans - 1 ? 'active' : 'completed',
         'notes': 'Foco em volume',
         'created_at': nowIso,
@@ -881,16 +717,16 @@ class _Generator {
       });
       for (var ph = 0; ph < 4; ph++) {
         final phaseId = _uuid.v4();
-        final phaseStart = planStart.add(Duration(days: ph * 30));
-        final phaseEnd = phaseStart.add(const Duration(days: 30));
+        final phaseStart = addDays(planStart, ph * 30);
+        final phaseEnd = addDays(phaseStart, 30);
         await w.insert('periodization_phases', {
           'id': phaseId,
           'plan_id': planId,
           'name': 'Fase ${ph + 1}',
           'template_key': 'hypertrophy',
           'color': 4280391411 + ph,
-          'start_date': _dateStr(phaseStart),
-          'end_date': _dateStr(phaseEnd),
+          'start_date': dateKey(phaseStart),
+          'end_date': dateKey(phaseEnd),
           'intent': 'volume',
           'order_index': ph,
           'created_at': _iso(phaseStart),
@@ -907,16 +743,16 @@ class _Generator {
           'body_json': jsonEncode({'weight': 84}),
           'sleep_json': jsonEncode({'sleep_minutes': 480}),
           'version': 1,
-          'valid_from': _dateStr(phaseStart),
+          'valid_from': dateKey(phaseStart),
           'created_at': _iso(phaseStart),
         });
         for (var wk = 0; wk < 4; wk++) {
-          final weekStart = phaseStart.add(Duration(days: wk * 7));
+          final weekStart = addDays(phaseStart, wk * 7);
           if (weekStart.isAfter(endDate)) break;
           await w.insert('periodization_checkins', {
             'id': _uuid.v4(),
             'phase_id': phaseId,
-            'week_start': _dateStr(weekStart),
+            'week_start': dateKey(weekStart),
             'energy': 3 + random.nextInt(3),
             'hunger': 3 + random.nextInt(3),
             'recovery': 3 + random.nextInt(3),
@@ -989,14 +825,14 @@ String _fmtBytes(int bytes) {
 String _fmtMs(Duration d) {
   final ms = d.inMicroseconds / 1000;
   if (ms >= 10000) return '${(ms / 1000).toStringAsFixed(1)} s';
-  return '${ms.toStringAsFixed(0)} ms';
+  return '${ms.toStringAsFixed(ms < 10 ? 2 : 0)} ms';
 }
 
-Future<Timed> _timed(Future<void> Function() fn) async {
+Future<Duration> _timed(Future<void> Function() fn) async {
   final sw = Stopwatch()..start();
   await fn();
   sw.stop();
-  return Timed(sw.elapsed);
+  return sw.elapsed;
 }
 
 Future<String?> _mostUsedExercise(Database db) async {
@@ -1029,8 +865,8 @@ Future<String?> _biggestThread(Database db) async {
 void main() {
   sqfliteFfiInit();
 
-  final scenarios = <Scenario>[
-    const Scenario(
+  const scenarios = <Scenario>[
+    Scenario(
       name: 'S1 Leve (1 ano)',
       years: 1,
       workoutsPerWeek: 2,
@@ -1048,7 +884,7 @@ void main() {
       chatMessagesPerConv: 5,
       periodizationPlansPerYear: 1,
     ),
-    const Scenario(
+    Scenario(
       name: 'S2 Moderado (3 anos)',
       years: 3,
       workoutsPerWeek: 3,
@@ -1066,7 +902,7 @@ void main() {
       chatMessagesPerConv: 6,
       periodizationPlansPerYear: 2,
     ),
-    const Scenario(
+    Scenario(
       name: 'S3 Pesado (5 anos)',
       years: 5,
       workoutsPerWeek: 4.5,
@@ -1084,7 +920,7 @@ void main() {
       chatMessagesPerConv: 8,
       periodizationPlansPerYear: 2,
     ),
-    const Scenario(
+    Scenario(
       name: 'S4 Extremo (10 anos)',
       years: 10,
       workoutsPerWeek: 6,
@@ -1104,251 +940,149 @@ void main() {
     ),
   ];
 
-  test('Long-term storage study (multi-year simulation)', () async {
-    final dir = Directory.systemTemp.createTempSync('wn_storage_study');
-    final results = <ScenarioResult>[];
+  for (final scenario in scenarios) {
+    test(
+      scenario.name,
+      () => _runScenario(scenario),
+      timeout: const Timeout(Duration(minutes: 45)),
+    );
+  }
+}
 
-    for (final scenario in scenarios) {
-      // ignore: avoid_print
-      print(
-        '\n═══════════════════════════════════════════════════════════\n'
-        'GEN: ${scenario.name}',
-      );
+Future<void> _runScenario(Scenario scenario) async {
+  final dir = await Directory.systemTemp.createTemp('wn_storage_study');
+  addTearDown(() async {
+    DatabaseHelper.overrideDatabase = null;
+    await dir.delete(recursive: true);
+  });
 
-      final dbName = '${scenario.name.replaceAll(' ', '_')}.db';
-      final db = await _openFreshDb(dir.path, dbName);
-      DatabaseHelper.overrideDatabase = db;
-      final generator = _Generator(
-        db,
-        scenario,
-        math.Random(42 + scenario.years * 7),
-      );
-      final genSw = Stopwatch()..start();
-      await generator.run();
-      genSw.stop();
-      final dbFile = File(p.join(dir.path, dbName));
-      // ignore: avoid_print
-      print(
-        'GEN: done in ${_fmtMs(genSw.elapsed)} | '
-        'size=${_fmtBytes(dbFile.lengthSync())}',
-      );
+  Future<Database> open(String name) async {
+    final db = await databaseFactoryFfi.openDatabase(
+      p.join(dir.path, name),
+      options: DatabaseHelper.openOptions,
+    );
+    addTearDown(db.close);
+    DatabaseHelper.overrideDatabase = db;
+    return db;
+  }
 
-      // ---- row counts & table bytes ----
-      final counts = await _rowCounts(db);
-      final bytes = await _tableBytes(db);
+  final db = await open('study.db');
+  final generator = _Generator(
+    db,
+    scenario,
+    math.Random(42 + scenario.years * 7),
+  );
+  final generation = await _timed(generator.run);
+  final counts = await _rowCounts(db);
+  final bytes = await _tableBytes(db);
+  final dbSize = await File(db.path).length();
+  final app = DatabaseHelper.instance;
+  final queries = await _measureQueries(db, generator.endDate);
 
-      // ---- representative queries (warm run first, then timed) ----
-      final now = DateTime.now();
-      final workoutRepo = WorkoutRepository();
-      final analyticsRepo = AnalyticsRepository();
-      final sleepRepo = SleepRepository();
+  final export = Stopwatch()..start();
+  final data = await app.exportImportRepo.exportAllData();
+  final compact = utf8.encode(jsonEncode(data)).length;
+  export.stop();
+  final indented = utf8
+      .encode(const JsonEncoder.withIndent('  ').convert(data))
+      .length;
 
-      final mostUsedExercise = await _mostUsedExercise(db);
-      final recentWorkout = await _recentWorkout(db);
-      final biggestThread = await _biggestThread(db);
-      final recentDay = _dateStr(now);
+  final restored = await open('restore.db');
+  final restore = Stopwatch()..start();
+  final rows = await app.exportImportRepo.restoreFromBackup(data);
+  restore.stop();
+  final expected = (data['record_counts'] as Map).values.cast<int>().reduce(
+    (a, b) => a + b,
+  );
+  expect(rows, expected);
+  expect(await restored.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+  final restoredSize = await File(restored.path).length();
 
-      Future<void> warmup() async {
-        await workoutRepo.getWorkoutsByMonth(now.year, now.month);
-        await workoutRepo.getWorkoutCategoriesByDate(now.year, now.month);
-        if (mostUsedExercise != null) {
-          await analyticsRepo.getExerciseHistory(mostUsedExercise);
-        }
-        await analyticsRepo.getWorkoutOverviewStats();
-        if (recentWorkout != null) {
-          await workoutRepo.getWorkout(recentWorkout);
-          await workoutRepo.getExercisesWithSets(recentWorkout);
-        }
-        await sleepRepo.getDashboardStats();
-      }
+  final report = StringBuffer()
+    ..writeln('RESULT: ${scenario.name}')
+    ..writeln(
+      'Banco: ${_fmtBytes(dbSize)}, ${counts.values.reduce((a, b) => a + b)} linhas, gerado em ${_fmtMs(generation)}',
+    )
+    ..writeln(
+      'Backup JSON compacto: ${_fmtBytes(compact)} (${_fmtMs(export.elapsed)})',
+    )
+    ..writeln(
+      'JSON indentado: ${_fmtBytes(indented)} (${(indented / compact).toStringAsFixed(2)}x)',
+    )
+    ..writeln(
+      'Restore: ${_fmtMs(restore.elapsed)} para $rows linhas, banco de ${_fmtBytes(restoredSize)}',
+    )
+    ..writeln('Maiores tabelas e índices (top 12):');
+  final entries = (bytes.isEmpty ? counts : bytes).entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  for (final entry in entries.take(12)) {
+    final size = bytes.isEmpty
+        ? ''
+        : '${_fmtBytes(entry.value)}  ${(entry.value * 100 / dbSize).toStringAsFixed(1)}%  ';
+    final count = counts[entry.key];
+    report.writeln(
+      '  ${entry.key.padRight(32)} $size${count == null ? '' : '$count linhas'}',
+    );
+  }
+  report.writeln('Consultas (segunda execução, cache quente):');
+  for (final entry in queries.entries) {
+    report.writeln('  ${entry.key.padRight(36)} ${_fmtMs(entry.value)}');
+  }
+  // ignore: avoid_print
+  print(report);
+}
 
-      await warmup();
+Future<Map<String, Duration>> _measureQueries(Database db, DateTime now) async {
+  final app = DatabaseHelper.instance;
+  final workout = app.workoutRepo;
+  final analytics = app.analyticsRepo;
+  final nutrition = app.nutritionRepo;
+  final exerciseId = await _mostUsedExercise(db);
+  final workoutId = await _recentWorkout(db);
+  final threadId = await _biggestThread(db);
+  // The generator ends before today. Measure an actual diary day.
+  final lastMeal = (await db.query(
+    'meal_logs',
+    columns: ['date'],
+    orderBy: 'date DESC',
+    limit: 1,
+  )).single;
+  final day = lastMeal['date'] as String;
+  final end = DateTime.parse(day);
 
-      final queryTimes = <String, Timed>{};
-      queryTimes['calendario (mes)'] = await _timed(() async {
-        await workoutRepo.getWorkoutsByMonth(now.year, now.month);
-      });
-      queryTimes['calendario categorias (mes)'] = await _timed(() async {
-        await workoutRepo.getWorkoutCategoriesByDate(now.year, now.month);
-      });
-      if (mostUsedExercise != null) {
-        queryTimes['historico exercicio (todo periodo)'] = await _timed(
-          () async {
-            await analyticsRepo.getExerciseHistory(mostUsedExercise);
-          },
-        );
-      }
-      queryTimes['visao geral treinos (totais)'] = await _timed(() async {
-        await analyticsRepo.getWorkoutOverviewStats();
-      });
-      if (recentWorkout != null) {
-        queryTimes['detalhe treino + sets'] = await _timed(() async {
-          await workoutRepo.getWorkout(recentWorkout);
-          await workoutRepo.getExercisesWithSets(recentWorkout);
-        });
-      }
-      queryTimes['dashboard sono (30d)'] = await _timed(() async {
-        await sleepRepo.getDashboardStats();
-      });
-      queryTimes['sessoes monitoradas recentes (20)'] = await _timed(() async {
-        await db.query(
-          'sleep_monitor_sessions',
-          where: "status = 'completed'",
-          orderBy: 'started_at DESC',
-          limit: 20,
-        );
-      });
-      queryTimes['nutricao: diario completo'] = await _timed(() async {
-        final logs = await db.query(
-          'meal_logs',
-          where: 'date = ?',
-          whereArgs: [recentDay],
-        );
-        for (final log in logs) {
-          await db.query(
-            'meal_log_items',
-            where: 'meal_log_id = ?',
-            whereArgs: [log['id']],
-          );
-        }
-      });
-      queryTimes['nutricao: resumo 30d macros'] = await _timed(() async {
-        await db.rawQuery(
-          '''
-            SELECT SUM(calories) cals, SUM(protein_g) protein,
-                   SUM(carbs_g) carbs, SUM(fat_g) fat
-            FROM meal_log_items
-            WHERE meal_log_id IN (
-              SELECT id FROM meal_logs WHERE date >= ? AND date <= ?
-            )
-            ''',
-          [_dateStr(now.subtract(const Duration(days: 30))), _dateStr(now)],
-        );
-      });
-      if (biggestThread != null) {
-        queryTimes['carregar thread IA'] = await _timed(() async {
-          await db.query(
-            'ai_chat_messages',
-            where: 'thread_id = ?',
-            whereArgs: [biggestThread],
-            orderBy: 'created_at ASC',
-          );
-        });
-      }
-
-      // ---- export (exact app path: pretty-printed JSON) ----
-      final exportRepo = ExportImportRepository();
-      Map<String, dynamic> backupData = {};
-      final exportDump = await _timed(() async {
-        backupData = await exportRepo.exportAllData();
-      });
-      final prettySw = Stopwatch()..start();
-      final prettyStr = const JsonEncoder.withIndent('  ').convert(backupData);
-      final prettySize = utf8.encode(prettyStr).length;
-      prettySw.stop();
-      final compactSw = Stopwatch()..start();
-      final compactSize = utf8.encode(jsonEncode(backupData)).length;
-      compactSw.stop();
-
-      // ---- restore into a fresh DB (real restoreFromBackup path) ----
-      final restoreDbName = 'restore_${scenario.name.replaceAll(' ', '_')}.db';
-      final restoreDb = await _openFreshDb(dir.path, restoreDbName);
-      DatabaseHelper.overrideDatabase = restoreDb;
-      final restoreRepo = ExportImportRepository();
-      var restoreRows = 0;
-      final restoreTimed = await _timed(() async {
-        restoreRows = await restoreRepo.restoreFromBackup(backupData);
-      });
-      final restoreDbFile = File(p.join(dir.path, restoreDbName));
-      final restoreBytes = restoreDbFile.lengthSync();
-      await restoreDb.close();
-      DatabaseHelper.overrideDatabase = db;
-
-      results.add(
-        ScenarioResult(
-          scenario: scenario,
-          db: db,
-          dbFile: dbFile,
-          dbBytes: dbFile.lengthSync(),
-          restoreDbBytes: restoreBytes,
-          rowCounts: counts,
-          tableBytes: bytes,
-          exportPretty: Timed(exportDump.duration + prettySw.elapsed),
-          exportCompact: Timed(compactSw.elapsed),
-          exportPrettyBytes: prettySize,
-          exportCompactBytes: compactSize,
-          restore: restoreTimed,
-          restoreRows: restoreRows,
-          queryTimes: queryTimes,
-        ),
-      );
-    }
-
-    // -----------------------------------------------------------------
-    // REPORT
-    // -----------------------------------------------------------------
-    for (final r in results) {
-      final dbSize = r.dbBytes;
-      final totalRows = r.rowCounts.values.fold(0, (a, b) => a + b);
-      // ignore: avoid_print
-      print(
-        '\n'
-        '──────────────────────────────────────────────────────────────\n'
-        'RESULT: ${r.scenario.name} (${r.scenario.years} ano(s))\n'
-        '──────────────────────────────────────────────────────────────\n'
-        'Tamanho do arquivo .db ............ ${_fmtBytes(dbSize)}\n'
-        'Linhas no banco ................... $totalRows\n'
-        'Backup JSON pretty (formato do app) ${_fmtBytes(r.exportPrettyBytes)} '
-        '(${_fmtMs(r.exportPretty.duration)})\n'
-        'Backup JSON compacto .............. ${_fmtBytes(r.exportCompactBytes)} '
-        '(${_fmtMs(r.exportCompact.duration)})\n'
-        'Restore (import) .................. ${_fmtMs(r.restore.duration)} '
-        'para ${r.restoreRows} linhas | db resultante=${_fmtBytes(r.restoreDbBytes)}\n'
-        'Proporcao pretty/compacto ......... '
-        '${(r.exportPrettyBytes / r.exportCompactBytes).toStringAsFixed(2)}x\n'
-        'Proporcao json/db ................. '
-        '${(r.exportPrettyBytes / dbSize).toStringAsFixed(2)}x\n',
-      );
-
-      final entries = r.tableBytes.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      if (r.tableBytes.isNotEmpty) {
-        // ignore: avoid_print
-        print('  Espaco por tabela (top 12, dbstat):');
-        for (final e in entries.take(12)) {
-          final pct = dbSize == 0 ? 0 : e.value * 100.0 / dbSize;
-          // ignore: avoid_print
-          print(
-            '    ${e.key.padRight(28)} ${_fmtBytes(e.value).padLeft(10)}  '
-            '${pct.toStringAsFixed(1).padLeft(5)}%  '
-            '(${r.rowCounts[e.key] ?? 0} linhas)',
-          );
-        }
-      } else {
-        // ignore: avoid_print
-        print('  (dbstat indisponivel; apenas contagem de linhas)');
-        final countEntries = r.rowCounts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        for (final e in countEntries.take(12)) {
-          // ignore: avoid_print
-          print(
-            '    ${e.key.padRight(28)} ${e.value.toString().padLeft(9)} linhas',
-          );
-        }
-      }
-
-      // ignore: avoid_print
-      print('\n  Queries representativas (2a execucao, cache quente):');
-      for (final q in r.queryTimes.entries) {
-        // ignore: avoid_print
-        print('    ${q.key.padRight(36)} ${_fmtMs(q.value.duration)}');
-      }
-      // ignore: avoid_print
-      print('');
-    }
-
-    for (final r in results) {
-      await r.db.close();
-    }
-  }, timeout: const Timeout(Duration(minutes: 45)));
+  final queries = <String, Future<void> Function()>{
+    'calendário (mês)': () => workout.getWorkoutsByMonth(now.year, now.month),
+    'categorias (mês)': () =>
+        workout.getWorkoutCategoriesByDate(now.year, now.month),
+    if (exerciseId != null)
+      'histórico do exercício': () => analytics.getExerciseHistory(exerciseId),
+    'peso e volume': analytics.getBodyWeightWithVolume,
+    'treinos recentes (3)': () =>
+        app.strengthRepo.loadFinishedWorkouts(limit: 3),
+    'treinos de força (todos)': () => app.strengthRepo.loadFinishedWorkouts(),
+    'frequência de treinos': () => app.strengthRepo.loadWorkoutStamps(),
+    if (workoutId != null)
+      'treino e séries': () async {
+        await workout.getWorkout(workoutId);
+        await workout.getExercisesWithSets(workoutId);
+      },
+    'painel do sono': () => app.sleepRepo.getDashboardStats(),
+    'noites recentes (20)': () =>
+        app.sleepMonitorRepo.getNightSummaries(limit: 20),
+    'diário de refeições': () => nutrition.getDayMeals(day),
+    'resumo nutricional do dia': () => nutrition.getDailySummary(day),
+    'nutrição (30 dias)': () => nutrition.getDailyNutritionHistoryForRange(
+      startDate: addDays(end, -29),
+      endDate: end,
+    ),
+    if (threadId != null)
+      'mensagens de IA': () =>
+          app.aiChatRepo.getAiChatMessagesPage(threadId, limit: 50),
+  };
+  for (final query in queries.values) {
+    await query();
+  }
+  return {
+    for (final entry in queries.entries) entry.key: await _timed(entry.value),
+  };
 }

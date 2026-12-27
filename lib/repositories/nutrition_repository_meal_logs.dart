@@ -73,8 +73,10 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
         mealType: mealType,
         name: name,
       );
-      final item = _buildMealLogItem(
-        log: log,
+      final item = MealLogItem.fromFood(
+        id: _uuid.v4(),
+        mealLogId: log.id,
+        createdAt: DateTime.now(),
         food: food,
         variant: variant,
         conversion: conversion,
@@ -84,54 +86,6 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
       await _touchFoods(txn, [food.id], item.createdAt);
       return item;
     });
-  }
-
-  /// Builds the meal-log row (with its nutrition snapshot) for logging
-  /// [conversion] of [variant] into [log]. Pure: nothing is written.
-  MealLogItem _buildMealLogItem({
-    required MealLog log,
-    required Food food,
-    required FoodVariant variant,
-    required NutritionConversion conversion,
-    required List<FoodServing> availableServings,
-    String? id,
-  }) {
-    final consumed = conversion.apply(variant.values);
-    // The conversion already carries the exact serving chosen in the
-    // quantity sheet. Looking it up by the generic `serving` unit is
-    // ambiguous when a food defines more than one portion.
-    final serving =
-        conversion.serving ??
-        availableServings.firstWhereOrNull(
-          (s) => s.label == conversion.unit || s.unit == conversion.unit,
-        );
-    final snapshot = NutritionSnapshot(
-      version: NutritionSnapshot.currentVersion,
-      source: food.source,
-      externalId: food.externalId,
-      foodName: food.name,
-      foodBrand: food.brand,
-      variantLabel: variant.label,
-      referenceAmount: variant.referenceAmount,
-      referenceUnit: variant.referenceUnit,
-      quantity: conversion.quantity,
-      unit: conversion.unit,
-      gramsEquivalent: serving?.gramsEquivalent,
-      mlEquivalent: serving?.mlEquivalent,
-      consumed: consumed,
-      isEstimated: variant.isEstimated,
-      hasMissingValues: consumed.hasMissingFields,
-    );
-    return MealLogItem(
-      id: id ?? _uuid.v4(),
-      mealLogId: log.id,
-      foodId: food.id,
-      foodVariantId: variant.id,
-      foodNameSnapshot: food.name,
-      brandSnapshot: food.brand,
-      snapshot: snapshot,
-      createdAt: DateTime.now(),
-    );
   }
 
   /// Refresh each distinct food once, respecting SQLite's parameter limit.
@@ -419,13 +373,14 @@ extension NutritionRepositoryMealLogs on NutritionRepository {
     final batch = executor.batch();
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
-      final item = _buildMealLogItem(
-        log: section,
+      final item = MealLogItem.fromFood(
+        id: itemIdFor?.call(i) ?? _uuid.v4(),
+        mealLogId: section.id,
+        createdAt: DateTime.now(),
         food: entry.food,
         variant: entry.variant,
         conversion: entry.conversion,
         availableServings: entry.servings,
-        id: itemIdFor?.call(i),
       );
       batch.insert('meal_log_items', item.toMap());
       items.add(item);

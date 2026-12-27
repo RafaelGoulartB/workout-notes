@@ -31,7 +31,7 @@ class DatabaseHelper {
   static const _dbName = 'workout_notes.db';
   static const _dbVersion = 61;
 
-  static DatabaseHelper? _instance;
+  static final instance = DatabaseHelper._();
   static Database? _database;
   static Future<Database>? _openingDatabase;
   static Database? _overrideDatabase;
@@ -71,11 +71,6 @@ class DatabaseHelper {
 
   DatabaseHelper._();
 
-  static DatabaseHelper get instance {
-    _instance ??= DatabaseHelper._();
-    return _instance!;
-  }
-
   Future<Database> get database async {
     if (_overrideDatabase != null) return _overrideDatabase!;
     final existing = _database;
@@ -102,19 +97,21 @@ class DatabaseHelper {
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = p.join(dbPath, _dbName);
-    return openDatabase(
-      path,
-      version: _dbVersion,
-      onConfigure: (db) async {
-        await db.execute('PRAGMA foreign_keys = ON');
-        // Effective for newly-created databases. Existing databases keep
-        // their current mode until a user-approved full compaction, but can
-        // still reuse pages released by compact-route migration.
-        await db.execute('PRAGMA auto_vacuum = INCREMENTAL');
-      },
-      onCreate: DatabaseSchema.onCreate,
-      onUpgrade: DatabaseSchema.onUpgrade,
-      singleInstance: true,
-    );
+    return databaseFactory.openDatabase(path, options: openOptions);
   }
+
+  /// Keep the on-disk storage study on the same schema and pragmas as the app.
+  static OpenDatabaseOptions get openOptions => OpenDatabaseOptions(
+    version: _dbVersion,
+    onConfigure: (db) async {
+      await db.execute('PRAGMA foreign_keys = ON');
+      // Effective for newly-created databases. Existing databases keep
+      // their current mode until a user-approved full compaction, but can
+      // still reuse pages released by compact-route migration.
+      await db.execute('PRAGMA auto_vacuum = INCREMENTAL');
+    },
+    onCreate: DatabaseSchema.onCreate,
+    onUpgrade: DatabaseSchema.onUpgrade,
+    singleInstance: true,
+  );
 }
