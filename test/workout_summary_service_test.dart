@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations_en.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
+import 'package:workout_notes/models/workout_summary.dart';
 import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/services/workout_summary_service.dart';
 
+import 'support/sql_capture.dart';
 import 'support/strength_workout_seed.dart';
 import 'support/test_db.dart';
 
@@ -90,7 +92,6 @@ void main() {
       expect(totals.totalCardioTime, 2100);
       final run = totals.cardioByExercise['run']!;
       expect(run.distance, 7);
-      expect(run.timeSeconds, 2100);
       expect(run.name, 'Ex run');
     });
   });
@@ -113,24 +114,14 @@ void main() {
         now: now,
       );
       final byType = {for (final pr in prs) pr.type: pr};
-      expect(byType.keys, containsAll(['e1rm', 'weight']));
-      expect(byType['e1rm']!.exerciseName, 'Ex bench');
-      expect(byType['e1rm']!.previous, isNotEmpty);
-      // 105 x 5 is one set against two of 100 x 5: not a volume record.
-      expect(byType.containsKey('volume'), isFalse);
-    });
-
-    test('a first session is a baseline, never a volume record', () {
-      final prs = WorkoutSummaryService.strengthRecords(
-        loc: _loc,
-        workoutId: 'today',
-        exercises: [
-          _exercise('bench', [_set(100, 5)]),
-        ],
-        history: const [],
-        now: now,
+      expect(
+        byType.keys,
+        containsAll([PersonalRecordKind.e1rm, PersonalRecordKind.weight]),
       );
-      expect(prs.where((p) => p.type == 'volume'), isEmpty);
+      expect(byType[PersonalRecordKind.e1rm]!.exerciseName, 'Ex bench');
+      expect(byType[PersonalRecordKind.e1rm]!.previous, isNotEmpty);
+      // 105 x 5 is one set against two of 100 x 5: not a volume record.
+      expect(byType.containsKey(PersonalRecordKind.volume), isFalse);
     });
 
     test(
@@ -150,83 +141,86 @@ void main() {
       },
     );
 
-    test('the session being finished is not compared with itself', () {
-      final prs = WorkoutSummaryService.strengthRecords(
-        loc: _loc,
-        workoutId: 'today',
-        exercises: [
-          _exercise('bench', [_set(100, 5)]),
-        ],
-        // Already saved rows of this very workout must be ignored.
-        history: [_past('today', earlier, 'bench', 100, 5)],
-        now: now,
-      );
-      expect(prs.where((p) => p.type == 'volume'), isEmpty);
-    });
+    test(
+      'a saved copy of the current session cannot turn a baseline into a record',
+      () {
+        final prs = WorkoutSummaryService.strengthRecords(
+          loc: _loc,
+          workoutId: 'today',
+          exercises: [
+            _exercise('bench', [_set(100, 5)]),
+          ],
+          // Already saved rows of this very workout must be ignored.
+          history: [_past('today', earlier, 'bench', 60, 5)],
+          now: now,
+        );
+        expect(prs, isEmpty);
+      },
+    );
   });
 
   group('WorkoutSummaryService.compute', () {
     late Database db;
+    late SqlLog sql;
 
     setUp(() async {
-      db = await installTestDb();
+      (db, sql) = await installCountingTestDb();
       await seedStrengthBasics(db);
     });
 
     tearDown(uninstallTestDb);
 
-    test('duration, calories and a longest-distance record', () async {
-      await seedWorkout(db, 'old', date: '2026-09-01', exercises: const []);
-      await db.insert('exercise_entries', {
-        'id': 'old-run',
-        'workout_id': 'old',
-        'exercise_id': 'treadmill',
-        'order_index': 0,
-      });
-      await db.insert('sets', {
-        'id': 'old-run-s0',
-        'exercise_entry_id': 'old-run',
-        'distance': 4.0,
-        'time_seconds': 1500,
-        'is_complete': 1,
-        'is_warmup': 0,
-        'order_index': 0,
-      });
-      await db.insert('body_measurements', {
-        'id': 'weight-1',
-        'type': 'weight',
-        'value': 75.0,
-        'unit': 'kg',
-        'date': '2026-09-14',
-        'created_at': '2026-09-14T08:00:00.000',
-      });
-      await db.insert('workouts', {
-        'id': 'today',
-        'date': '2026-09-15',
-        'created_at': '2026-09-15T10:00:00.000',
-      });
+    test(
+      'a cardio-only summary reads weight and previous distances once',
+      () async {
+        await seedWorkout(
+          db,
+          'old',
+          date: '2026-09-01',
+          exercises: [
+            ('treadmill', [seedSet(0, 1), seedSet(0, 1, warmup: true)]),
+          ],
+        );
+        await db.update('sets', {'distance': 4.0, 'time_seconds': 1500});
+        await db.update('sets', {'distance': 10.0}, where: 'is_warmup = 1');
+        await db.insert('body_measurements', {
+          'id': 'weight-1',
+          'type': 'weight',
+          'value': 75.0,
+          'unit': 'kg',
+          'date': '2026-09-14',
+          'created_at': '2026-09-14T08:00:00.000',
+        });
+        await seedWorkout(db, 'today', date: '2026-09-15', finished: false);
 
-      final start = DateTime(2026, 9, 15, 10);
-      final summary = await WorkoutSummaryService().compute(
-        loc: _loc,
-        workoutId: 'today',
-        exercises: [
-          _exercise('treadmill', [
-            _set(null, null, distance: 5, time: 1500),
-          ], category: 'cardio'),
-        ],
-        timerStart: start,
-        timerEnd: start.add(const Duration(minutes: 40)),
-        now: DateTime(2026, 9, 15, 11),
-      );
+        final start = DateTime(2026, 9, 15, 10);
+        final summary = await WorkoutSummaryService().compute(
+          loc: _loc,
+          workoutId: 'today',
+          exercises: [
+            _exercise('bike', [
+              _set(null, null, distance: 8, time: 1600),
+            ], category: 'cardio'),
+            _exercise('treadmill', [
+              _set(null, null, distance: 5, time: 1500),
+            ], category: 'cardio'),
+          ],
+          timerStart: start,
+          timerEnd: start.add(const Duration(minutes: 40)),
+          now: DateTime(2026, 9, 15, 11),
+        );
 
-      expect(summary.durationSeconds, 2400);
-      expect(summary.totalDistance, 5);
-      expect(summary.estimatedCalories, isNotNull);
-      final distance = summary.prs.singleWhere((p) => p.type == 'distance');
-      expect(distance.value, '5.0 km');
-      expect(distance.previous, '4.0 km');
-    });
+        expect(summary.durationSeconds, 2400);
+        expect(summary.totalDistance, 13);
+        expect(sql.reads, 2);
+        expect(summary.estimatedCalories, isNotNull);
+        final distance = summary.prs.single;
+        expect(distance.type, PersonalRecordKind.distance);
+        expect(distance.exerciseName, 'Ex treadmill');
+        expect(distance.value, '5.0 km');
+        expect(distance.previous, '4.0 km');
+      },
+    );
 
     test('without a timer the planned duration feeds the calories', () async {
       final summary = await WorkoutSummaryService().compute(

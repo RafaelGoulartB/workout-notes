@@ -1303,26 +1303,31 @@ class WorkoutRepository extends BaseRepository {
     return rows.isEmpty ? null : rows.first;
   }
 
-  /// The longest distance completed for [exerciseId] in any workout other
-  /// than [excludeWorkoutId]; 0 when there is none.
-  Future<double> getBestPreviousDistance(
-    String exerciseId, {
+  /// Best completed distance per exercise, excluding the current workout.
+  Future<Map<String, double>> getBestPreviousDistances(
+    Iterable<String> exerciseIds, {
     required String excludeWorkoutId,
   }) async {
-    final db = await this.db;
-    final rows = await db.rawQuery(
-      '''
-      SELECT COALESCE(MAX(s.distance), 0) AS best_distance
-      FROM sets s
-      JOIN exercise_entries ee ON s.exercise_entry_id = ee.id
-      WHERE ee.exercise_id = ? AND ee.workout_id != ?
-        AND s.is_warmup = 0 AND s.is_complete = 1
-        AND s.distance IS NOT NULL AND s.distance > 0
-    ''',
-      [exerciseId, excludeWorkoutId],
-    );
-    if (rows.isEmpty) return 0;
-    return (rows.first['best_distance'] as num?)?.toDouble() ?? 0;
+    final best = <String, double>{};
+    for (final ids in exerciseIds.toSet().slices(500)) {
+      final rows = await (await db).rawQuery(
+        '''
+        SELECT ee.exercise_id, MAX(s.distance) AS distance
+        FROM sets s
+        JOIN exercise_entries ee ON s.exercise_entry_id = ee.id
+        WHERE ee.exercise_id IN (${List.filled(ids.length, '?').join(',')})
+          AND ee.workout_id != ? AND s.is_warmup = 0 AND s.is_complete = 1
+          AND s.distance > 0
+        GROUP BY ee.exercise_id
+        ''',
+        [...ids, excludeWorkoutId],
+      );
+      for (final row in rows) {
+        best[row['exercise_id'] as String] = (row['distance'] as num)
+            .toDouble();
+      }
+    }
+    return best;
   }
 
   // ===================================================================

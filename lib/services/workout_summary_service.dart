@@ -1,6 +1,8 @@
+import 'package:collection/collection.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
+import 'package:workout_notes/models/workout_summary.dart';
 import 'package:workout_notes/repositories/body_measurement_repository.dart';
 import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
@@ -8,7 +10,6 @@ import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/strength_workout_format.dart';
 import 'package:workout_notes/utils/strength_workout_records.dart';
 import 'package:workout_notes/utils/workout_estimator.dart';
-import 'package:workout_notes/widgets/workout/finish_workout_sheet.dart';
 
 /// Builds the summary shown when finishing a workout: duration, volume, sets,
 /// cardio totals, estimated calories and the personal records the session
@@ -57,11 +58,18 @@ class WorkoutSummaryService {
 
     final totals = WorkoutSummaryService.totals(exercises, loc);
 
-    final prs = <PR>[];
+    final prs = <PersonalRecord>[];
     if (workoutId != null) {
-      // Strength records: compare this session's sets with every earlier
-      // finished workout (best e1RM, heaviest load, session volume).
-      final history = await _recordsRepo.loadSets();
+      // Each exercise competes only with its own history. Stay below the
+      // SQLite parameter limit even for unusually large imported workouts.
+      final ids = {
+        for (final ex in exercises)
+          if (!ex.isAerobic) ex.exerciseId,
+      };
+      final history = <StrengthSetSample>[
+        for (final chunk in ids.slices(500))
+          ...await _recordsRepo.loadSets(exerciseIds: chunk),
+      ];
       prs.addAll(
         strengthRecords(
           loc: loc,
@@ -115,7 +123,7 @@ class WorkoutSummaryService {
     var completedSets = 0;
     var totalDistance = 0.0;
     var totalCardioTime = 0;
-    final cardio = <String, CardioBests>{};
+    final cardio = <String, _CardioDistance>{};
 
     for (final ex in exercises) {
       var exerciseDistance = 0.0;
@@ -145,17 +153,15 @@ class WorkoutSummaryService {
         }
       }
 
-      // Track cardio bests (longest distance, best pace).
       if (exerciseDistance > 0 && exerciseTime > 0) {
-        cardio[ex.exerciseId] = CardioBests(
+        cardio[ex.exerciseId] = (
           name: ex.localizedName(loc),
           distance: exerciseDistance,
-          timeSeconds: exerciseTime,
         );
       }
     }
 
-    return WorkoutSummaryTotals(
+    return (
       totalVolume: totalVolume,
       totalSets: totalSets,
       completedSets: completedSets,
@@ -168,7 +174,7 @@ class WorkoutSummaryService {
   /// Records set by the running workout, computed with the same rules as the
   /// records screen (completed, non-warm-up, weighted strength sets) against
   /// the [history] of finished workouts.
-  static List<PR> strengthRecords({
+  static List<PersonalRecord> strengthRecords({
     required AppLocalizations loc,
     required String workoutId,
     required List<ExerciseWithSets> exercises,
@@ -212,15 +218,17 @@ class WorkoutSummaryService {
       workoutId: workoutId,
     );
 
-    final prs = <PR>[];
+    final prs = <PersonalRecord>[];
     for (final ex in exercises) {
       final name = ex.localizedName(loc);
       for (final e in events.where((e) => e.exerciseId == ex.exerciseId)) {
         final set = StrengthWorkoutFormat.setLabel(e.weight, e.reps);
         prs.add(
-          PR(
+          PersonalRecord(
             exerciseName: name,
-            type: e.kind == StrengthRecordKind.e1rm ? 'e1rm' : 'weight',
+            type: e.kind == StrengthRecordKind.e1rm
+                ? PersonalRecordKind.e1rm
+                : PersonalRecordKind.weight,
             value: e.kind == StrengthRecordKind.e1rm
                 ? '${StrengthWorkoutFormat.weightKg(e.value)} ($set)'
                 : set,
@@ -233,9 +241,9 @@ class WorkoutSummaryService {
       final volume = volumes[ex.exerciseId];
       if (volume != null) {
         prs.add(
-          PR(
+          PersonalRecord(
             exerciseName: name,
-            type: 'volume',
+            type: PersonalRecordKind.volume,
             value: StrengthWorkoutFormat.volume(volume.volume),
             previous: StrengthWorkoutFormat.volume(volume.previous),
           ),
@@ -247,49 +255,35 @@ class WorkoutSummaryService {
 
   /// Longest-distance records of the cardio exercises: only beating an
   /// earlier best counts (a first session is a baseline).
-  Future<List<PR>> _cardioRecords(
+  Future<List<PersonalRecord>> _cardioRecords(
     String workoutId,
-    Map<String, CardioBests> current,
+    Map<String, _CardioDistance> current,
   ) async {
-    final prs = <PR>[];
-    for (final entry in current.entries) {
-      final bests = entry.value;
-      final bestDistance = await _workoutRepo.getBestPreviousDistance(
-        entry.key,
-        excludeWorkoutId: workoutId,
-      );
-      if (bestDistance > 0 && bests.distance > bestDistance) {
-        prs.add(
-          PR(
-            exerciseName: bests.name,
-            type: 'distance',
-            value: '${AppNumberFormat.decimal(bests.distance, 1)} km',
-            previous: '${AppNumberFormat.decimal(bestDistance, 1)} km',
+    final previous = await _workoutRepo.getBestPreviousDistances(
+      current.keys,
+      excludeWorkoutId: workoutId,
+    );
+    return [
+      for (final MapEntry(key: id, value: best) in current.entries)
+        if (previous[id] case final distance? when best.distance > distance)
+          PersonalRecord(
+            exerciseName: best.name,
+            type: PersonalRecordKind.distance,
+            value: '${AppNumberFormat.decimal(best.distance, 1)} km',
+            previous: '${AppNumberFormat.decimal(distance, 1)} km',
           ),
-        );
-      }
-    }
-    return prs;
+    ];
   }
 }
 
-/// Working-set totals of a workout (see [WorkoutSummaryService.totals]).
-class WorkoutSummaryTotals {
-  final double totalVolume;
-  final int totalSets;
-  final int completedSets;
-  final double totalDistance;
-  final int totalCardioTime;
+typedef _CardioDistance = ({String name, double distance});
 
-  /// Distance and time per cardio exercise id.
-  final Map<String, CardioBests> cardioByExercise;
-
-  const WorkoutSummaryTotals({
-    required this.totalVolume,
-    required this.totalSets,
-    required this.completedSets,
-    required this.totalDistance,
-    required this.totalCardioTime,
-    required this.cardioByExercise,
-  });
-}
+/// Working-set totals for the finish screen.
+typedef WorkoutSummaryTotals = ({
+  double totalVolume,
+  int totalSets,
+  int completedSets,
+  double totalDistance,
+  int totalCardioTime,
+  Map<String, _CardioDistance> cardioByExercise,
+});

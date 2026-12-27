@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
+import 'package:workout_notes/models/workout_summary.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/widgets/strength/workout/active_workout_header.dart';
@@ -45,15 +46,15 @@ void main() {
               totalSets: 10,
               completedSets: 9,
               prs: [
-                PR(
+                PersonalRecord(
                   exerciseName: 'Bench Press',
-                  type: 'e1rm',
+                  type: PersonalRecordKind.e1rm,
                   value: '120 kg (105 kg × 5)',
                   previous: '116.7 kg',
                 ),
-                PR(
+                PersonalRecord(
                   exerciseName: 'Bench Press',
-                  type: 'volume',
+                  type: PersonalRecordKind.volume,
                   value: '1.1 t',
                   previous: '1 t',
                 ),
@@ -73,15 +74,18 @@ void main() {
       expect(find.text('9/10'), findsOneWidget);
     });
 
-    testWidgets('without records shows the plain subtitle', (tester) async {
+    testWidgets('shows density and calories without a record banner', (
+      tester,
+    ) async {
       await tester.binding.setSurfaceSize(const Size(360, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         _app(
           const FinishWorkoutSheet(
             summary: WorkoutSummary(
-              durationSeconds: 600,
+              durationSeconds: 300,
               totalVolume: 500,
+              estimatedCalories: 367.5,
               totalSets: 2,
               completedSets: 2,
             ),
@@ -91,6 +95,10 @@ void main() {
       expect(find.text('NEW PERSONAL RECORDS'), findsNothing);
       expect(find.text('Great job! Here\'s the summary:'), findsOneWidget);
       expect(find.text('500 kg'), findsOneWidget);
+      expect(find.text('Density'), findsOneWidget);
+      expect(find.text('100 kg/min'), findsOneWidget);
+      expect(find.text('Estimated calories'), findsOneWidget);
+      expect(find.text('368 kcal'), findsOneWidget);
     });
   });
 
