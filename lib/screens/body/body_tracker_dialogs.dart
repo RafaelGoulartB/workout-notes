@@ -419,28 +419,12 @@ Future<void> showQuickMeasureSheet(
   required Map<String, Map<String, dynamic>?> latestByType,
   required VoidCallback onSaved,
 }) async {
-  final controllers = <String, TextEditingController>{};
-  final hasValue = <String, bool>{};
-  for (final t in types) {
-    if (t.id == 'bloodPressure') {
-      controllers['${t.id}_systolic'] = TextEditingController();
-      controllers['${t.id}_diastolic'] = TextEditingController();
-      hasValue['${t.id}_systolic'] = false;
-      hasValue['${t.id}_diastolic'] = false;
-    } else if (t.isBilateral) {
-      controllers['${t.id}_left'] = TextEditingController();
-      controllers['${t.id}_right'] = TextEditingController();
-      hasValue['${t.id}_left'] = false;
-      hasValue['${t.id}_right'] = false;
-    } else {
-      controllers[t.id] = TextEditingController();
-      hasValue[t.id] = false;
-    }
-  }
+  final values = <String, String>{};
   var date = DateTime.now();
   String? timeOfDay;
-  bool isFasted = false;
-  final commentCtl = TextEditingController();
+  var isFasted = false;
+  var comment = '';
+  var saving = false;
 
   await showModalBottomSheet(
     context: context,
@@ -452,9 +436,56 @@ Future<void> showQuickMeasureSheet(
     builder: (ctx) {
       final theme = Theme.of(ctx);
       final loc = AppLocalizations.of(ctx)!;
+      final fields = [
+        for (final type in types)
+          for (final (key, label) in _quickFields(ctx, type))
+            (type, key, label),
+      ];
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
-          final anyFilled = hasValue.values.any((v) => v);
+          void changeValue(String key, String text) {
+            final wasFilled = values.containsKey(key);
+            if (text.isEmpty) {
+              values.remove(key);
+            } else {
+              values[key] = text;
+            }
+            // Only the filled state affects the row style and save button.
+            if (wasFilled != text.isNotEmpty) setSheetState(() {});
+          }
+
+          Future<void> save() async {
+            if (saving) return;
+            final batch = _quickMeasurements(
+              types,
+              values,
+              date: dateKey(date),
+              comment: comment.isEmpty ? null : comment,
+              timeOfDay: timeOfDay,
+              isFasted: isFasted,
+            );
+            if (batch.isEmpty) {
+              showAppSnack(ctx, loc.bodyTrackerInvalidValue);
+              return;
+            }
+            setSheetState(() => saving = true);
+            try {
+              await repo.addBodyMeasurementsBatch(batch);
+            } catch (error) {
+              debugPrint('Saving body measurements failed: $error');
+              if (ctx.mounted) {
+                setSheetState(() => saving = false);
+                showAppSnack(ctx, loc.commonSomethingWentWrong);
+              }
+              return;
+            }
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (context.mounted) {
+              showAppSnack(context, loc.bodyTrackerSavedBatch(batch.length));
+              onSaved();
+            }
+          }
+
           return DraggableScrollableSheet(
             initialChildSize: 0.85,
             minChildSize: 0.5,
@@ -527,7 +558,7 @@ Future<void> showQuickMeasureSheet(
                                 firstDate: DateTime(2020),
                                 lastDate: DateTime.now(),
                               );
-                              if (picked != null) {
+                              if (picked != null && ctx.mounted) {
                                 setSheetState(() => date = picked);
                               }
                             },
@@ -596,23 +627,27 @@ Future<void> showQuickMeasureSheet(
                     ),
                     const SizedBox(height: 12),
                     Expanded(
-                      child: ListView(
+                      child: ListView.builder(
                         controller: scrollController,
                         padding: EdgeInsets.zero,
-                        children: _buildQuickMeasureFields(
-                          ctx,
-                          theme,
-                          controllers,
-                          hasValue,
-                          setSheetState,
-                          types,
-                          latestByType,
-                        ),
+                        itemCount: fields.length,
+                        itemBuilder: (context, index) {
+                          final (type, key, label) = fields[index];
+                          return _buildQuickMeasureField(
+                            theme: theme,
+                            loc: loc,
+                            type: type,
+                            label: label,
+                            value: values[key],
+                            latest: latestByType[type.id],
+                            onChanged: (text) => changeValue(key, text),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
-                      controller: commentCtl,
+                      onChanged: (text) => comment = text,
                       maxLines: 2,
                       decoration: InputDecoration(
                         hintText: loc.bodyTrackerQuickCommentHint,
@@ -636,112 +671,15 @@ Future<void> showQuickMeasureSheet(
                       width: double.infinity,
                       height: 52,
                       child: FilledButton.icon(
-                        onPressed: anyFilled
-                            ? () async {
-                                final batch = <Map<String, dynamic>>[];
-                                for (final t in types) {
-                                  if (t.id == 'bloodPressure') {
-                                    final systolic = double.tryParse(
-                                      controllers['${t.id}_systolic']!.text
-                                          .replaceAll(',', '.'),
-                                    );
-                                    final diastolic = double.tryParse(
-                                      controllers['${t.id}_diastolic']!.text
-                                          .replaceAll(',', '.'),
-                                    );
-                                    if (systolic == null ||
-                                        systolic <= 0 ||
-                                        diastolic == null ||
-                                        diastolic <= 0) {
-                                      continue;
-                                    }
-                                    batch.add({
-                                      'type': t.id,
-                                      'value': systolic,
-                                      'secondary_value': diastolic,
-                                      'unit': t.unit,
-                                      'date': dateKey(date),
-                                      'comment': commentCtl.text.isNotEmpty
-                                          ? commentCtl.text
-                                          : null,
-                                      'time_of_day': timeOfDay,
-                                      'is_fasted': isFasted,
-                                    });
-                                  } else if (t.isBilateral) {
-                                    for (final side in ['left', 'right']) {
-                                      final key = '${t.id}_$side';
-                                      final txt = controllers[key]!.text;
-                                      if (txt.isEmpty) continue;
-                                      final val = double.tryParse(
-                                        txt.replaceAll(',', '.'),
-                                      );
-                                      if (val == null || val <= 0) continue;
-                                      batch.add({
-                                        'type': t.id,
-                                        'value': val,
-                                        'unit': t.unit,
-                                        'date': dateKey(date),
-                                        'comment': commentCtl.text.isNotEmpty
-                                            ? commentCtl.text
-                                            : null,
-                                        'time_of_day': timeOfDay,
-                                        'is_fasted': isFasted,
-                                        'side': side,
-                                      });
-                                    }
-                                  } else {
-                                    final txt = controllers[t.id]!.text;
-                                    if (txt.isEmpty) continue;
-                                    final val = double.tryParse(
-                                      txt.replaceAll(',', '.'),
-                                    );
-                                    if (val == null || val <= 0) continue;
-                                    batch.add({
-                                      'type': t.id,
-                                      'value': val,
-                                      'unit': t.unit,
-                                      'date': dateKey(date),
-                                      'comment': commentCtl.text.isNotEmpty
-                                          ? commentCtl.text
-                                          : null,
-                                      'time_of_day': timeOfDay,
-                                      'is_fasted': isFasted,
-                                    });
-                                  }
-                                }
-                                if (batch.isNotEmpty) {
-                                  await repo.addBodyMeasurementsBatch(batch);
-                                  if (ctx.mounted) {
-                                    Navigator.pop(ctx);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          loc.bodyTrackerSavedBatch(
-                                            batch.length,
-                                          ),
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                  onSaved();
-                                } else if (ctx.mounted) {
-                                  // Something was typed but nothing is a
-                                  // complete, positive value (for example
-                                  // only the systolic pressure).
-                                  showAppSnack(
-                                    ctx,
-                                    loc.bodyTrackerInvalidValue,
-                                  );
-                                }
-                              }
-                            : null,
-                        icon: const Icon(Icons.save),
+                        onPressed: values.isEmpty || saving ? null : save,
+                        icon: saving
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.save),
                         label: Text(
                           loc.bodyTrackerSaveAll,
                           style: const TextStyle(
@@ -767,73 +705,63 @@ Future<void> showQuickMeasureSheet(
   );
 }
 
-/// Builds the list of quick-measure fields for all measurement types.
-List<Widget> _buildQuickMeasureFields(
+Iterable<(String, String)> _quickFields(
   BuildContext context,
-  ThemeData theme,
-  Map<String, TextEditingController> controllers,
-  Map<String, bool> hasValue,
-  void Function(VoidCallback) setSheetState,
-  List<MeasureType> types,
-  Map<String, Map<String, dynamic>?> latestByType,
-) {
+  MeasureType type,
+) sync* {
   final loc = AppLocalizations.of(context)!;
-  final items = <Widget>[];
-  for (final t in types) {
-    if (t.id == 'bloodPressure') {
-      for (final part in ['systolic', 'diastolic']) {
-        final key = '${t.id}_$part';
-        final ctl = controllers[key]!;
-        items.add(
-          _buildQuickMeasureField(
-            theme: theme,
-            loc: loc,
-            type: t,
-            label: part == 'systolic'
-                ? loc.bodyTrackerSystolic
-                : loc.bodyTrackerDiastolic,
-            controller: ctl,
-            isFilled: hasValue[key] == true,
-            latest: latestByType[t.id],
-            onChanged: (v) => setSheetState(() => hasValue[key] = v),
-          ),
-        );
-      }
-    } else if (t.isBilateral) {
-      for (final side in ['left', 'right']) {
-        final key = '${t.id}_$side';
-        final ctl = controllers[key]!;
-        items.add(
-          _buildQuickMeasureField(
-            theme: theme,
-            loc: loc,
-            type: t,
-            label:
-                '${_typeLabel(t.id, context)} ${side == 'left' ? loc.bodyTrackerLeftAbbr : loc.bodyTrackerRightAbbr}.',
-            controller: ctl,
-            isFilled: hasValue[key] == true,
-            latest: latestByType[t.id],
-            onChanged: (v) => setSheetState(() => hasValue[key] = v),
-          ),
-        );
+  final id = type.id;
+  final name = typeName(id, context);
+  if (id == 'bloodPressure') {
+    yield ('${id}_systolic', loc.bodyTrackerSystolic);
+    yield ('${id}_diastolic', loc.bodyTrackerDiastolic);
+  } else if (type.isBilateral) {
+    yield ('${id}_left', '$name ${loc.bodyTrackerLeftAbbr}.');
+    yield ('${id}_right', '$name ${loc.bodyTrackerRightAbbr}.');
+  } else {
+    yield (id, name);
+  }
+}
+
+List<Map<String, dynamic>> _quickMeasurements(
+  List<MeasureType> types,
+  Map<String, String> values, {
+  required String date,
+  required String? comment,
+  required String? timeOfDay,
+  required bool isFasted,
+}) {
+  final batch = <Map<String, dynamic>>[];
+  for (final type in types) {
+    final id = type.id;
+    void add(String key, {String? side, double? secondary}) {
+      final value = _parseValue(values[key]);
+      if (value == null) return;
+      batch.add({
+        'type': id,
+        'unit': type.unit,
+        'value': value,
+        'secondary_value': ?secondary,
+        'side': ?side,
+        'date': date,
+        'comment': comment,
+        'time_of_day': timeOfDay,
+        'is_fasted': isFasted,
+      });
+    }
+
+    if (id == 'bloodPressure') {
+      final diastolic = _parseValue(values['${id}_diastolic']);
+      if (diastolic != null) add('${id}_systolic', secondary: diastolic);
+    } else if (type.isBilateral) {
+      for (final side in const ['left', 'right']) {
+        add('${id}_$side', side: side);
       }
     } else {
-      final ctl = controllers[t.id]!;
-      items.add(
-        _buildQuickMeasureField(
-          theme: theme,
-          loc: loc,
-          type: t,
-          label: _typeLabel(t.id, context),
-          controller: ctl,
-          isFilled: hasValue[t.id] == true,
-          latest: latestByType[t.id],
-          onChanged: (v) => setSheetState(() => hasValue[t.id] = v),
-        ),
-      );
+      add(id);
     }
   }
-  return items;
+  return batch;
 }
 
 /// Builds a single quick-measure field row.
@@ -842,11 +770,11 @@ Widget _buildQuickMeasureField({
   required AppLocalizations loc,
   required MeasureType type,
   required String label,
-  required TextEditingController controller,
-  required bool isFilled,
+  required String? value,
   required Map<String, dynamic>? latest,
-  required ValueChanged<bool> onChanged,
+  required ValueChanged<String> onChanged,
 }) {
+  final isFilled = value != null;
   final latestVal = latest != null
       ? formatMeasurementValue(latest, type)
       : null;
@@ -891,7 +819,7 @@ Widget _buildQuickMeasureField({
         trailing: SizedBox(
           width: 80,
           child: TextFormField(
-            controller: controller,
+            initialValue: value,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.end,
             style: theme.textTheme.titleSmall?.copyWith(
@@ -909,17 +837,12 @@ Widget _buildQuickMeasureField({
               isDense: true,
               contentPadding: EdgeInsets.zero,
             ),
-            onChanged: (v) => onChanged(v.isNotEmpty),
+            onChanged: onChanged,
           ),
         ),
       ),
     ),
   );
-}
-
-/// Convenience wrapper for accessing typeName with a local context.
-String _typeLabel(String typeId, BuildContext context) {
-  return typeName(typeId, context);
 }
 
 // ═══════════════════════════════════════════════════════════════════════

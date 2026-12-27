@@ -3,6 +3,8 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/body_measurement_types.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
+import 'package:workout_notes/widgets/body_tracker/body_tracker_badges.dart';
+import 'package:workout_notes/widgets/body_tracker/summary_card.dart';
 
 /// Hero card showing current values for both left and right sides.
 class BodyBilateralSummaryCard extends StatelessWidget {
@@ -11,7 +13,6 @@ class BodyBilateralSummaryCard extends StatelessWidget {
   final double? rightValue;
   final double? leftDelta;
   final double? rightDelta;
-  final bool isDecreasingGood;
   final List<Map<String, dynamic>> leftMeasurements;
   final List<Map<String, dynamic>> rightMeasurements;
 
@@ -22,120 +23,74 @@ class BodyBilateralSummaryCard extends StatelessWidget {
     required this.rightValue,
     required this.leftDelta,
     required this.rightDelta,
-    required this.isDecreasingGood,
     required this.leftMeasurements,
     required this.rightMeasurements,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          color: theme.colorScheme.surface,
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withAlpha(80),
-          ),
-        ),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final loc = AppLocalizations.of(context)!;
+    return MeasurementSummaryFrame(
+      type: type,
+      children: [
+        const SizedBox(height: 16),
+        Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: type.color.withAlpha(20),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(type.icon, size: 18, color: type.color),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  typeName(type.id, context),
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _BilateralSidePanel(
-                    theme: theme,
-                    sideLabel: AppLocalizations.of(context)!.bodyTrackerLeft,
-                    sideAbbr: 'L',
-                    value: leftValue,
-                    delta: leftDelta,
-                    unit: type.unit,
-                    isDecreasingGood: isDecreasingGood,
-                    color: Colors.blue,
-                    measurements: leftMeasurements,
-                    icon: Icons.arrow_back,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _BilateralSidePanel(
-                    theme: theme,
-                    sideLabel: AppLocalizations.of(context)!.bodyTrackerRight,
-                    sideAbbr: 'R',
-                    value: rightValue,
-                    delta: rightDelta,
-                    unit: type.unit,
-                    isDecreasingGood: isDecreasingGood,
-                    color: Colors.red,
-                    measurements: rightMeasurements,
-                    icon: Icons.arrow_forward,
-                  ),
-                ),
-              ],
-            ),
-            if (leftValue != null && rightValue != null) ...[
-              const SizedBox(height: 12),
-              _AsymmetryIndicator(
-                theme: theme,
-                leftValue: leftValue!,
-                rightValue: rightValue!,
-                unit: type.unit,
+            Expanded(
+              child: _BilateralSidePanel(
+                sideLabel: loc.bodyTrackerLeft,
+                value: leftValue,
+                delta: leftDelta,
+                type: type,
+                color: Colors.blue,
+                measurements: leftMeasurements,
+                icon: Icons.arrow_back,
               ),
-            ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _BilateralSidePanel(
+                sideLabel: loc.bodyTrackerRight,
+                value: rightValue,
+                delta: rightDelta,
+                type: type,
+                color: Colors.red,
+                measurements: rightMeasurements,
+                icon: Icons.arrow_forward,
+              ),
+            ),
           ],
         ),
-      ),
+        if (leftValue != null &&
+            rightValue != null &&
+            leftValue != rightValue) ...[
+          const SizedBox(height: 12),
+          _AsymmetryIndicator(
+            leftValue: leftValue!,
+            rightValue: rightValue!,
+            unit: type.unit,
+          ),
+        ],
+      ],
     );
   }
 }
 
 /// Panel showing one side's value in the bilateral summary card.
 class _BilateralSidePanel extends StatelessWidget {
-  final ThemeData theme;
   final String sideLabel;
-  final String sideAbbr;
   final double? value;
   final double? delta;
-  final String unit;
-  final bool isDecreasingGood;
+  final MeasureType type;
   final Color color;
   final List<Map<String, dynamic>> measurements;
   final IconData icon;
 
   const _BilateralSidePanel({
-    required this.theme,
     required this.sideLabel,
-    required this.sideAbbr,
     required this.value,
     required this.delta,
-    required this.unit,
-    required this.isDecreasingGood,
+    required this.type,
     required this.color,
     required this.measurements,
     required this.icon,
@@ -143,16 +98,7 @@ class _BilateralSidePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGood = delta != null
-        ? (isDecreasingGood ? delta! < 0 : delta! > 0)
-        : null;
-    final deltaColor = delta == null
-        ? Colors.transparent
-        : (isGood == true
-              ? Colors.green
-              : (isGood == false
-                    ? Colors.red
-                    : theme.colorScheme.onSurfaceVariant));
+    final theme = Theme.of(context);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -195,7 +141,7 @@ class _BilateralSidePanel extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  unit,
+                  type.unit,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -206,23 +152,10 @@ class _BilateralSidePanel extends StatelessWidget {
           ),
           if (delta != null && delta != 0) ...[
             const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(
-                  delta! > 0 ? Icons.trending_up : Icons.trending_down,
-                  size: 14,
-                  color: deltaColor,
-                ),
-                const SizedBox(width: 2),
-                Text(
-                  '${delta! > 0 ? '+' : ''}${AppNumberFormat.decimal(delta!, 1)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: deltaColor,
-                  ),
-                ),
-              ],
+            MeasurementDelta(
+              delta: delta!,
+              typeId: type.id,
+              style: MeasurementDeltaStyle.inline,
             ),
           ],
           if (measurements.isNotEmpty) ...[
@@ -243,13 +176,11 @@ class _BilateralSidePanel extends StatelessWidget {
 
 /// Shows the difference between left and right, highlighting asymmetry.
 class _AsymmetryIndicator extends StatelessWidget {
-  final ThemeData theme;
   final double leftValue;
   final double rightValue;
   final String unit;
 
   const _AsymmetryIndicator({
-    required this.theme,
     required this.leftValue,
     required this.rightValue,
     required this.unit,
@@ -258,8 +189,11 @@ class _AsymmetryIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diff = (leftValue - rightValue).abs();
-    final larger = leftValue > rightValue ? 'L' : 'R';
+    final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
+    final larger = leftValue > rightValue
+        ? loc.bodyTrackerLeftAbbr
+        : loc.bodyTrackerRightAbbr;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

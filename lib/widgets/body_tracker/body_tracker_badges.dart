@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -250,6 +251,64 @@ class SpeedDialOption extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+enum MeasurementDeltaStyle { summary, history, inline }
+
+/// Use one direction and color rule for summaries, paired readings and history.
+class MeasurementDelta extends StatelessWidget {
+  final double delta;
+  final String typeId;
+  final MeasurementDeltaStyle style;
+
+  const MeasurementDelta({
+    super.key,
+    required this.delta,
+    required this.typeId,
+    required this.style,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final up = delta > 0;
+    final color = up != isDecreasingGoodFor(typeId) ? Colors.green : Colors.red;
+    final history = style == MeasurementDeltaStyle.history;
+    final inline = style == MeasurementDeltaStyle.inline;
+    final icon = history
+        ? (up ? Icons.arrow_upward : Icons.arrow_downward)
+        : (up ? Icons.trending_up : Icons.trending_down);
+    final text = history
+        ? AppNumberFormat.decimal(delta.abs(), 1)
+        : '${up ? '+' : ''}${AppNumberFormat.decimal(delta, 1)}';
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: history ? 10 : 14, color: color),
+        const SizedBox(width: 2),
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: history ? 12 : (inline ? 13 : null),
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
+    );
+    if (inline) return label;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: history ? 8 : 10,
+        vertical: history ? 5 : 6,
+      ),
+      decoration: BoxDecoration(
+        color: color.withAlpha(18),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withAlpha(60)),
+      ),
+      child: label,
     );
   }
 }

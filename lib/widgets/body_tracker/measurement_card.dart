@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:workout_notes/models/body_measurement_types.dart';
-import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
 import 'package:workout_notes/widgets/body_tracker/body_tracker_badges.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
@@ -11,7 +10,6 @@ class BodyMeasurementCard extends StatelessWidget {
   final Map<String, dynamic> measurement;
   final MeasureType type;
   final double? delta;
-  final bool isDecreasingGood;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -20,7 +18,6 @@ class BodyMeasurementCard extends StatelessWidget {
     required this.measurement,
     required this.type,
     required this.delta,
-    required this.isDecreasingGood,
     this.onTap,
     this.onLongPress,
   });
@@ -34,10 +31,6 @@ class BodyMeasurementCard extends StatelessWidget {
     final timeOfDay = measurement['time_of_day'] as String?;
     final isFasted = (measurement['is_fasted'] as int?) == 1;
     final side = measurement['side'] as String?;
-
-    final isGood = delta != null && delta != 0
-        ? (isDecreasingGood ? delta! < 0 : delta! > 0)
-        : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
@@ -124,41 +117,10 @@ class BodyMeasurementCard extends StatelessWidget {
 
                 // Delta badge
                 if (delta != null && delta != 0) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (isGood == true ? Colors.green : Colors.red)
-                          .withAlpha(18),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: (isGood == true ? Colors.green : Colors.red)
-                            .withAlpha(60),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          delta! > 0
-                              ? Icons.arrow_upward
-                              : Icons.arrow_downward,
-                          size: 10,
-                          color: isGood == true ? Colors.green : Colors.red,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          AppNumberFormat.decimal(delta!.abs(), 1),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: isGood == true ? Colors.green : Colors.red,
-                          ),
-                        ),
-                      ],
-                    ),
+                  MeasurementDelta(
+                    delta: delta!,
+                    typeId: type.id,
+                    style: MeasurementDeltaStyle.history,
                   ),
                   const SizedBox(width: 4),
                 ],
