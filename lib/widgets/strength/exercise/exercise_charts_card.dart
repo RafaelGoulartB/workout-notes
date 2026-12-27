@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/strength_insights_format.dart';
 import 'package:workout_notes/widgets/run/insights/run_insight_card.dart';
@@ -63,16 +64,17 @@ class _ExerciseChartsCardState extends State<ExerciseChartsCard> {
       ExerciseChartMetric.reps => RunFormatters.decimal(v, 0),
     };
 
+    final dateFormat = DateFormat.yMMMd(locale);
     final points = <StrengthTrendPoint>[
       for (final s in widget.sessions)
-        if (metric.valueOf(s) != null)
+        if (metric.valueOf(s) case final value?)
           StrengthTrendPoint(
             date: s.date,
-            value: metric.valueOf(s)!,
+            value: value,
             tooltip: [
-              DateFormat.yMMMd(locale).format(s.date),
-              format(metric, metric.valueOf(s)!),
-              ExerciseSession.setLabel(loc, s.bestSetWeight, s.bestSetReps),
+              dateFormat.format(s.date),
+              format(metric, value),
+              s.bestSet.label(loc),
               loc.exerciseDetailSessionSets(s.sets.length),
             ].join('\n'),
           ),

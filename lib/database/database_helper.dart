@@ -5,7 +5,6 @@ import 'package:workout_notes/repositories/ai_chat_repository.dart';
 import 'package:workout_notes/repositories/ai_memory_repository.dart';
 import 'package:workout_notes/repositories/ai_proposal_repository.dart';
 import 'package:workout_notes/repositories/ai_routine_mutation_repository.dart';
-import 'package:workout_notes/repositories/analytics_repository.dart';
 import 'package:workout_notes/repositories/body_measurement_repository.dart';
 import 'package:workout_notes/repositories/exercise_repository.dart';
 import 'package:workout_notes/repositories/export_import_repository.dart';
@@ -43,7 +42,6 @@ class DatabaseHelper {
   late final RoutineRepository routineRepo = RoutineRepository();
   late final BodyMeasurementRepository bodyMeasurementRepo =
       BodyMeasurementRepository();
-  late final AnalyticsRepository analyticsRepo = AnalyticsRepository();
   late final ExportImportRepository exportImportRepo = ExportImportRepository();
   late final GoalRepository goalRepo = GoalRepository();
   late final SleepRepository sleepRepo = SleepRepository();

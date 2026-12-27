@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
+import 'package:workout_notes/repositories/workout_sql.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
 /// Repository for body measurements CRUD and analytics operations.
@@ -192,7 +193,7 @@ class BodyMeasurementRepository extends BaseRepository {
     ''');
   }
 
-  /// Returns body composition data (weight + body fat) for trend analysis.
+  /// One row per weigh-in for both composition and strength-volume charts.
   Future<List<Map<String, dynamic>>> getBodyCompositionTrend({
     int months = 6,
   }) async {
@@ -200,14 +201,19 @@ class BodyMeasurementRepository extends BaseRepository {
     final start = dateKey(addDays(DateTime.now(), -(months * 30)));
     return db.rawQuery(
       '''
-      SELECT w.date, w.value as weight,
-        (SELECT value FROM body_measurements WHERE type = 'bodyFat' AND date = w.date ORDER BY created_at DESC, rowid DESC LIMIT 1) as body_fat,
-        (SELECT value FROM body_measurements WHERE type = 'waist' AND date = w.date ORDER BY created_at DESC, rowid DESC LIMIT 1) as waist,
-        (SELECT value FROM body_measurements WHERE type = 'chest' AND date = w.date ORDER BY created_at DESC, rowid DESC LIMIT 1) as chest,
-        (SELECT value FROM body_measurements WHERE type = 'hip' AND date = w.date ORDER BY created_at DESC, rowid DESC LIMIT 1) as hip
-      FROM body_measurements w
-      WHERE w.type = 'weight' AND w.date >= ?
-      ORDER BY w.date ASC, w.created_at ASC, w.rowid ASC
+      SELECT bm.date, bm.value AS weight,
+        (SELECT COALESCE(SUM(s.weight * s.reps), 0)
+         FROM workouts w
+         JOIN exercise_entries ee ON w.id = ee.workout_id
+         JOIN sets s ON s.exercise_entry_id = ee.id
+         WHERE w.date = bm.date AND ${WorkoutSql.countedSet}) AS volume,
+        (SELECT value FROM body_measurements WHERE type = 'bodyFat' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS body_fat,
+        (SELECT value FROM body_measurements WHERE type = 'waist' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS waist,
+        (SELECT value FROM body_measurements WHERE type = 'chest' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS chest,
+        (SELECT value FROM body_measurements WHERE type = 'hip' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS hip
+      FROM body_measurements bm
+      WHERE bm.type = 'weight' AND bm.date >= ?
+      ORDER BY bm.date ASC, bm.created_at ASC, bm.rowid ASC
     ''',
       [start],
     );

@@ -12,13 +12,11 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 class BodySectionCharts extends StatelessWidget {
   final List<Map<String, dynamic>> bodySummary;
   final List<Map<String, dynamic>> bodyComposition;
-  final List<Map<String, dynamic>> bodyData;
 
   const BodySectionCharts({
     super.key,
     required this.bodySummary,
     required this.bodyComposition,
-    required this.bodyData,
   });
 
   @override
@@ -39,7 +37,7 @@ class BodySectionCharts extends StatelessWidget {
         ],
 
         // === Body composition chart ===
-        if (bodyComposition.isNotEmpty && bodyComposition.length >= 2) ...[
+        if (bodyComposition.length >= 2) ...[
           Text(
             loc.progressBodyComposition,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -52,7 +50,7 @@ class BodySectionCharts extends StatelessWidget {
         ],
 
         // === Weight vs Volume chart ===
-        if (bodyData.isNotEmpty) ...[
+        if (bodyComposition.isNotEmpty) ...[
           Text(
             loc.progressBodyWeightVsVolume,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -60,7 +58,7 @@ class BodySectionCharts extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          _BodyWeightChart(data: bodyData),
+          _BodyWeightChart(data: bodyComposition),
         ],
 
         // === Body measurements link ===

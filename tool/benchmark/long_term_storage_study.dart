@@ -1035,7 +1035,6 @@ Future<void> _runScenario(Scenario scenario) async {
 Future<Map<String, Duration>> _measureQueries(Database db, DateTime now) async {
   final app = DatabaseHelper.instance;
   final workout = app.workoutRepo;
-  final analytics = app.analyticsRepo;
   final nutrition = app.nutritionRepo;
   final exerciseId = await _mostUsedExercise(db);
   final workoutId = await _recentWorkout(db);
@@ -1055,8 +1054,9 @@ Future<Map<String, Duration>> _measureQueries(Database db, DateTime now) async {
     'categorias (mês)': () =>
         workout.getWorkoutCategoriesByDate(now.year, now.month),
     if (exerciseId != null)
-      'histórico do exercício': () => analytics.getExerciseHistory(exerciseId),
-    'peso e volume': analytics.getBodyWeightWithVolume,
+      'histórico do exercício': () =>
+          app.strengthRecordsRepo.loadExerciseHistory(exerciseId),
+    'peso e volume': app.bodyMeasurementRepo.getBodyCompositionTrend,
     'treinos recentes (3)': () =>
         app.strengthRepo.loadFinishedWorkouts(limit: 3),
     'treinos de força (todos)': () => app.strengthRepo.loadFinishedWorkouts(),

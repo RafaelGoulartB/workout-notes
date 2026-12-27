@@ -34,7 +34,6 @@ class ExerciseDetailTabsScreen extends StatefulWidget {
 
 class _ExerciseDetailTabsScreenState extends State<ExerciseDetailTabsScreen> {
   final _exerciseRepo = DatabaseHelper.instance.exerciseRepo;
-  final _analyticsRepo = DatabaseHelper.instance.analyticsRepo;
   final _recordsRepo = DatabaseHelper.instance.strengthRecordsRepo;
 
   bool _loading = true;
@@ -55,25 +54,16 @@ class _ExerciseDetailTabsScreenState extends State<ExerciseDetailTabsScreen> {
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([
+      final (exercise, history) = await (
         _exerciseRepo.getExercise(widget.exerciseId),
-        _analyticsRepo.getExerciseHistory(widget.exerciseId),
-        _recordsRepo.loadSets(exerciseId: widget.exerciseId),
-      ]);
+        _recordsRepo.loadExerciseHistory(widget.exerciseId),
+      ).wait;
       if (!mounted) return;
-      final history = results[1] as Map<String, dynamic>;
-      final sets = results[2] as List<StrengthSetSample>;
-      final records = StrengthRecordsCalculator.records(sets);
       setState(() {
-        _exercise = results[0] as Map<String, dynamic>?;
-        _sessions = [
-          for (final row in (history['history'] as List))
-            ExerciseSession.fromRow(row as Map<String, dynamic>),
-        ];
-        _record = records.isEmpty ? null : records.first;
-        _recordWorkoutIds = {
-          for (final e in StrengthRecordsCalculator.events(sets)) e.workoutId,
-        };
+        _exercise = exercise;
+        _sessions = history.sessions;
+        _record = history.record;
+        _recordWorkoutIds = history.recordWorkoutIds;
         _failed = false;
         _loading = false;
       });

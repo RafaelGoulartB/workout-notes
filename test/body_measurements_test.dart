@@ -6,8 +6,10 @@ import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/body_measurement_types.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/body_tracker/chart_cards.dart';
 
+import 'support/strength_workout_seed.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -70,6 +72,53 @@ void main() {
       expect(await repo.getLatestWeightKg(), 73);
       final summary = await repo.getBodyMeasurementsSummary();
       expect(summary.singleWhere((m) => m['type'] == 'weight')['value'], 73);
+    },
+  );
+
+  test(
+    'composition and completed volume share one ordered row per weigh-in',
+    () async {
+      final db = await installTestDb();
+      addTearDown(uninstallTestDb);
+      await seedStrengthBasics(db);
+      final today = DateTime.now();
+      final day = dateKey(today);
+      await repo.addBodyMeasurementsBatch([
+        {...weight, 'date': dateKey(addDays(today, -1)), 'value': 71.0},
+        {...weight, 'date': day},
+        {...weight, 'date': day, 'value': 73.0},
+        {'type': 'waist', 'value': 86.0, 'unit': 'cm', 'date': day},
+        {'type': 'waist', 'value': 84.0, 'unit': 'cm', 'date': day},
+      ]);
+      await seedWorkout(
+        db,
+        'done',
+        date: day,
+        exercises: [
+          (
+            'bench',
+            [
+              seedSet(100, 10),
+              seedSet(50, 10, done: false),
+              seedSet(60, 5, warmup: true),
+            ],
+          ),
+        ],
+      );
+      await seedWorkout(
+        db,
+        'open',
+        date: day,
+        finished: false,
+        exercises: [
+          ('bench', [seedSet(120, 10)]),
+        ],
+      );
+
+      final trend = await repo.getBodyCompositionTrend();
+      expect(trend.map((r) => r['weight']), [71, 72, 73]);
+      expect(trend.map((r) => r['volume']), [0, 1000, 1000]);
+      expect(trend.map((r) => r['waist']), [null, 84, 84]);
     },
   );
 

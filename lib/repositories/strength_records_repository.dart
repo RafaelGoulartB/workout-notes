@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
 import 'package:workout_notes/repositories/workout_sql.dart';
 import 'package:workout_notes/utils/date_utils.dart';
@@ -33,6 +34,24 @@ class StrengthSetSample {
     required this.reps,
   });
 
+  factory StrengthSetSample._fromRow(
+    Map<String, Object?> row, {
+    bool useWorkoutDate = false,
+  }) => StrengthSetSample(
+    workoutId: row['workout_id'] as String,
+    // A workout moved in the calendar may retain its original start.
+    date: useWorkoutDate
+        ? DateTime.parse(row['date'] as String)
+        : DateTime.tryParse(row['start_time'] as String? ?? '') ??
+              DateTime.parse(row['date'] as String),
+    exerciseId: row['exercise_id'] as String,
+    exerciseName: row['exercise_name'] as String? ?? '',
+    exerciseLocaleKey: row['locale_key'] as String?,
+    categoryId: row['category_id'] as String? ?? '',
+    weight: (row['weight'] as num?)?.toDouble() ?? 0,
+    reps: (row['reps'] as num?)?.toInt() ?? 0,
+  );
+
   double? get e1rm => strengthE1rm(weight, reps);
 
   double get volume => weight * reps;
@@ -44,6 +63,33 @@ class StrengthSetSample {
     'category_id': categoryId,
   };
 }
+
+/// One exercise in one workout. Keep the calendar date for charts even if
+/// the original start time used for records belongs to a different day.
+class ExerciseSession {
+  final DateTime date;
+  final List<StrengthSetSample> sets;
+
+  ExerciseSession._(this.date, this.sets);
+
+  String get workoutId => sets.first.workoutId;
+  late final maxWeight = sets.map((s) => s.weight).max;
+  late final volume = sets.map((s) => s.volume).sum;
+  late final totalReps = sets.map((s) => s.reps).sum;
+  late final e1rm = sets.map((s) => s.e1rm).nonNulls.maxOrNull;
+
+  // Prefer the highest estimate, then heaviest load, then most reps.
+  late final bestSet = maxBy(
+    sets,
+    (s) => s.e1rm ?? (s.weight > 0 ? s.weight / 1000 : s.reps / 1000000),
+  )!;
+}
+
+typedef ExerciseHistory = ({
+  List<ExerciseSession> sessions,
+  StrengthRecord? record,
+  Set<String> recordWorkoutIds,
+});
 
 /// A finished workout that had strength work.
 class StrengthWorkoutInfo {
@@ -173,65 +219,85 @@ class StrengthRecordEvent {
 /// Strength records computed from completed, non-warm-up, weighted sets of
 /// finished workouts only (planned or abandoned sessions never count).
 class StrengthRecordsRepository extends BaseRepository {
-  /// All qualifying sets, oldest first. [from]/[to] bound the workout date
-  /// (inclusive, `yyyy-MM-dd`). With [includeUnweighted] bodyweight and timed
-  /// sets (no load) are returned too, for set counts and frequency; records
-  /// leave them out. [exerciseId] / [exerciseIds] restrict the exercises.
-  /// [useWorkoutDate] groups by calendar date even after a workout was moved.
-  Future<List<StrengthSetSample>> loadSets({
-    DateTime? from,
-    DateTime? to,
-    String? exerciseId,
-    Iterable<String>? exerciseIds,
-    bool includeUnweighted = false,
-    bool useWorkoutDate = false,
-  }) async {
-    final database = await db;
-    final ids = exerciseIds?.toList();
-    final rows = await database.rawQuery(
+  static const _setColumns = '''
+      w.id AS workout_id, w.date, w.start_time,
+      e.id AS exercise_id, e.name AS exercise_name,
+      e.locale_key, e.category_id, s.weight, s.reps
+  ''';
+  static const _workingSets =
       '''
-      SELECT w.id AS workout_id, w.date AS date, w.start_time AS start_time,
-        e.id AS exercise_id, e.name AS exercise_name,
-        e.locale_key AS locale_key, e.category_id AS category_id,
-        s.weight AS weight, s.reps AS reps
       FROM sets s
       JOIN exercise_entries ee ON ee.id = s.exercise_entry_id
       JOIN workouts w ON w.id = ee.workout_id
       JOIN exercises e ON e.id = ee.exercise_id
       LEFT JOIN exercise_categories c ON c.id = e.category_id
       WHERE ${WorkoutSql.countedSet}
-        AND ${includeUnweighted ? '(s.reps > 0 OR s.time_seconds > 0)' : 's.weight > 0 AND s.reps > 0'}
+  ''';
+  static const _setOrder =
+      'ORDER BY w.date, w.start_time, w.id, ee.order_index, s.order_index';
+  static const _weighted = 's.weight > 0 AND s.reps > 0';
+
+  /// All qualifying sets, oldest first. [from]/[to] bound the workout date
+  /// inclusively. Records exclude unweighted sets. Frequency counts can
+  /// include bodyweight and timed sets with [includeUnweighted].
+  Future<List<StrengthSetSample>> loadSets({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String>? exerciseIds,
+    bool includeUnweighted = false,
+    bool useWorkoutDate = false,
+  }) async {
+    final ids = exerciseIds?.toSet();
+    if (ids != null && ids.isEmpty) return const [];
+    final rows = await (await db).rawQuery(
+      '''
+      SELECT $_setColumns $_workingSets
         AND ${WorkoutSql.anaerobic}
+        AND ${includeUnweighted ? '(s.reps > 0 OR s.time_seconds > 0)' : _weighted}
         ${from == null ? '' : 'AND w.date >= ?'}
         ${to == null ? '' : 'AND w.date <= ?'}
-        ${exerciseId == null ? '' : 'AND e.id = ?'}
         ${ids == null ? '' : 'AND e.id IN (${List.filled(ids.length, '?').join(',')})'}
-      ORDER BY w.date ASC, w.start_time ASC, ee.order_index ASC, s.order_index ASC
+      $_setOrder
       ''',
-      [
-        if (from != null) dateKey(from),
-        if (to != null) dateKey(to),
-        ?exerciseId,
-        ...?ids,
-      ],
+      [if (from != null) dateKey(from), if (to != null) dateKey(to), ...?ids],
     );
     return [
-      for (final r in rows)
-        StrengthSetSample(
-          workoutId: r['workout_id'] as String,
-          // A workout moved in the calendar may retain its original start.
-          date: useWorkoutDate
-              ? DateTime.parse(r['date'] as String)
-              : DateTime.tryParse(r['start_time'] as String? ?? '') ??
-                    DateTime.parse(r['date'] as String),
-          exerciseId: r['exercise_id'] as String,
-          exerciseName: r['exercise_name'] as String? ?? '',
-          exerciseLocaleKey: r['locale_key'] as String?,
-          categoryId: r['category_id'] as String? ?? '',
-          weight: (r['weight'] as num?)?.toDouble() ?? 0,
-          reps: (r['reps'] as num?)?.toInt() ?? 0,
-        ),
+      for (final row in rows)
+        StrengthSetSample._fromRow(row, useWorkoutDate: useWorkoutDate),
     ];
+  }
+
+  /// History includes all completed working sets. Only weighted strength
+  /// sets can earn records. Both views use the same database snapshot.
+  Future<ExerciseHistory> loadExerciseHistory(String exerciseId) async {
+    final rows = await (await db).rawQuery(
+      '''
+      SELECT $_setColumns, (${WorkoutSql.anaerobic} AND $_weighted) AS eligible
+      $_workingSets AND e.id = ? $_setOrder
+      ''',
+      [exerciseId],
+    );
+    final sessions = <String, ExerciseSession>{};
+    final weighted = <StrengthSetSample>[];
+    for (final row in rows) {
+      final set = StrengthSetSample._fromRow(row);
+      final session = sessions.putIfAbsent(
+        set.workoutId,
+        () => ExerciseSession._(DateTime.parse(row['date'] as String), []),
+      );
+      session.sets.add(set);
+      if (row['eligible'] == 1) {
+        weighted.add(set);
+      }
+    }
+    return (
+      sessions: sessions.values.toList(),
+      record: StrengthRecordsCalculator.records(weighted).firstOrNull,
+      recordWorkoutIds: {
+        for (final event in StrengthRecordsCalculator.events(weighted))
+          event.workoutId,
+      },
+    );
   }
 
   /// Finished workouts with at least one strength working set, oldest first.
@@ -310,10 +376,7 @@ class StrengthRecordsRepository extends BaseRepository {
 /// Pure calculations over [StrengthSetSample]s, unit-tested separately.
 abstract final class StrengthRecordsCalculator {
   static List<StrengthRecord> records(List<StrengthSetSample> sets) {
-    final byExercise = <String, List<StrengthSetSample>>{};
-    for (final s in sets) {
-      byExercise.putIfAbsent(s.exerciseId, () => []).add(s);
-    }
+    final byExercise = sets.groupListsBy((set) => set.exerciseId);
     final result = <StrengthRecord>[];
     byExercise.forEach((id, list) {
       StrengthSetSample? bestE1rmSet;
@@ -376,25 +439,15 @@ abstract final class StrengthRecordsCalculator {
   static List<StrengthRecordEvent> events(List<StrengthSetSample> sets) {
     final bestE1rm = <String, double>{};
     final bestWeight = <String, double>{};
-    final seenSessions = <String, Set<String>>{};
+    final seenExercises = <String>{};
     final events = <StrengthRecordEvent>[];
 
-    // Group per (workout, exercise) so one session yields at most one event
-    // per kind, with its best set.
-    final sessions = <String, List<StrengthSetSample>>{};
-    final order = <String>[];
-    for (final s in sets) {
-      final key = '${s.workoutId}|${s.exerciseId}';
-      if (!sessions.containsKey(key)) order.add(key);
-      sessions.putIfAbsent(key, () => []).add(s);
-    }
-
-    for (final key in order) {
-      final list = sessions[key]!;
+    // Group per workout and exercise so each session can set one record per kind.
+    final sessions = sets.groupListsBy((s) => (s.workoutId, s.exerciseId));
+    for (final list in sessions.values) {
       final first = list.first;
       final id = first.exerciseId;
-      final isBaseline = (seenSessions[id] ?? const {}).isEmpty;
-      seenSessions.putIfAbsent(id, () => {}).add(first.workoutId);
+      final isBaseline = seenExercises.add(id);
 
       StrengthSetSample? topE1rm;
       var topE1rmValue = 0.0;
