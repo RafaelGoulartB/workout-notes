@@ -8,6 +8,7 @@ import 'package:workout_notes/models/body_measurement_types.dart';
 import 'package:workout_notes/utils/body_tracker_utils.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/widgets/body_tracker/chart_cards.dart';
+import 'package:workout_notes/widgets/progress/body_section_charts.dart';
 
 import 'support/strength_workout_seed.dart';
 import 'support/test_db.dart';
@@ -84,6 +85,7 @@ void main() {
       final today = DateTime.now();
       final day = dateKey(today);
       await repo.addBodyMeasurementsBatch([
+        {...weight, 'date': dateKey(addDays(today, -2)), 'value': 66.0},
         {...weight, 'date': dateKey(addDays(today, -1)), 'value': 71.0},
         {...weight, 'date': day},
         {...weight, 'date': day, 'value': 73.0},
@@ -116,11 +118,65 @@ void main() {
       );
 
       final trend = await repo.getBodyCompositionTrend();
-      expect(trend.map((r) => r['weight']), [71, 72, 73]);
-      expect(trend.map((r) => r['volume']), [0, 1000, 1000]);
-      expect(trend.map((r) => r['waist']), [null, 84, 84]);
+      expect(trend.map((r) => r['weight']), [66, 71, 72, 73]);
+      expect(trend.map((r) => r['volume']), [0, 0, 1000, 1000]);
+      expect(trend.map((r) => r['waist']), [null, null, 84, 84]);
+      final summary = await repo.getBodyMeasurementsSummary();
+      expect(
+        summary.singleWhere((r) => r['type'] == 'weight')['previous_value'],
+        71,
+      );
     },
   );
+
+  testWidgets('sparse chart lines retain their own labels, units and dates', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: Locale('en'),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: BodySectionCharts(
+              bodySummary: [],
+              bodyComposition: [
+                {'date': '2026-05-01', 'weight': 70, 'volume': 0},
+                {
+                  'date': '2026-05-02',
+                  'weight': 71,
+                  'volume': 1000,
+                  'waist': 88,
+                  'chest': 101,
+                },
+                {
+                  'date': '2026-05-03',
+                  'weight': 72,
+                  'volume': 0,
+                  'waist': 87,
+                  'chest': 102,
+                },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final chart = tester.widget<LineChart>(find.byType(LineChart).first).data;
+    String tooltip(int i) {
+      final line = chart.lineBarsData[i];
+      return chart.lineTouchData.touchTooltipData
+          .getTooltipItems([LineBarSpot(line, i, line.spots.last)])
+          .single!
+          .text;
+    }
+
+    expect(tooltip(1), contains('5/3/2026\nWaist: 87.0cm'));
+    expect(tooltip(2), contains('Chest: 102.0cm'));
+    expect(chart.maxY, greaterThan(102));
+  });
 
   testWidgets(
     'both sides use the same date axis without dropping repeat measurements',

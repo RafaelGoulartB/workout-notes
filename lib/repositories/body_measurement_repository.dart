@@ -178,11 +178,15 @@ class BodyMeasurementRepository extends BaseRepository {
     await db.delete('body_measurements', where: 'id = ?', whereArgs: [id]);
   }
 
-  /// Returns the latest measurement for each type.
+  /// Latest measurement per type and the most recent comparable day.
+  /// Compare the same side and unit, even on days without a weigh-in.
   Future<List<Map<String, dynamic>>> getBodyMeasurementsSummary() async {
     final db = await this.db;
     return db.rawQuery('''
-      SELECT bm.*
+      SELECT bm.*,
+        (SELECT value FROM body_measurements
+         WHERE type = bm.type AND side IS bm.side AND unit = bm.unit AND date < bm.date
+         ORDER BY $_newestFirst LIMIT 1) AS previous_value
       FROM (SELECT DISTINCT type FROM body_measurements) types
       JOIN body_measurements bm ON bm.rowid = (
         SELECT rowid FROM body_measurements
@@ -192,6 +196,16 @@ class BodyMeasurementRepository extends BaseRepository {
       ORDER BY bm.type
     ''');
   }
+
+  static final _compositionColumns = ['bodyFat', 'waist', 'chest']
+      .map(
+        (type) =>
+            '''
+        (SELECT value FROM body_measurements
+         WHERE type = '$type' AND date = bm.date
+         ORDER BY created_at DESC, rowid DESC LIMIT 1) AS $type''',
+      )
+      .join(', ');
 
   /// One row per weigh-in for both composition and strength-volume charts.
   Future<List<Map<String, dynamic>>> getBodyCompositionTrend({
@@ -207,10 +221,7 @@ class BodyMeasurementRepository extends BaseRepository {
          JOIN exercise_entries ee ON w.id = ee.workout_id
          JOIN sets s ON s.exercise_entry_id = ee.id
          WHERE w.date = bm.date AND ${WorkoutSql.countedSet}) AS volume,
-        (SELECT value FROM body_measurements WHERE type = 'bodyFat' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS body_fat,
-        (SELECT value FROM body_measurements WHERE type = 'waist' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS waist,
-        (SELECT value FROM body_measurements WHERE type = 'chest' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS chest,
-        (SELECT value FROM body_measurements WHERE type = 'hip' AND date = bm.date ORDER BY created_at DESC, rowid DESC LIMIT 1) AS hip
+        $_compositionColumns
       FROM body_measurements bm
       WHERE bm.type = 'weight' AND bm.date >= ?
       ORDER BY bm.date ASC, bm.created_at ASC, bm.rowid ASC
