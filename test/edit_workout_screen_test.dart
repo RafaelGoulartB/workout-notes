@@ -34,18 +34,15 @@ void main() {
   Future<void> openEditor(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale('pt'),
-          home: EditWorkoutScreen(workoutId: 'w1'),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await tester.pump();
-    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: Locale('pt'),
+        home: EditWorkoutScreen(workoutId: 'w1'),
+      ),
+    );
+    await tester.pumpAndSettle();
   }
 
   testWidgets('shows date, feedback and exercise sections and edits a set', (
@@ -69,31 +66,22 @@ void main() {
     await openEditor(tester);
     await tester.enterText(find.byType(TextField), 'Treino leve');
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    final before = await tester.runAsync(() => db.query('sets'));
+    final before = await db.query('sets');
     expect(before, hasLength(2));
 
     expect(find.byTooltip('Excluir série'), findsNWidgets(2));
     expect(tester.getSize(find.byTooltip('Excluir série').first).height, 40);
-    await tester.runAsync(() async {
-      await tester.tap(find.byTooltip('Excluir série').first);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-    });
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('Excluir série').first);
+    await tester.pumpAndSettle();
 
-    expect(await tester.runAsync(() => db.query('sets')), hasLength(1));
+    expect(await db.query('sets'), hasLength(1));
     expect(find.text('Série excluída'), findsOneWidget);
 
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Desfazer'));
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-    });
-    await tester.pump();
+    await tester.tap(find.text('Desfazer'));
+    await tester.pumpAndSettle();
 
-    final after = await tester.runAsync(
-      () => db.query('sets', orderBy: 'order_index'),
-    );
-    expect(after, unorderedEquals(before!));
+    final after = await db.query('sets', orderBy: 'order_index');
+    expect(after, unorderedEquals(before));
     expect(find.text('Treino leve'), findsOneWidget);
   });
 }
