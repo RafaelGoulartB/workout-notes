@@ -16,10 +16,7 @@ import 'support/test_db.dart';
 void main() {
   late DatabaseHelper helper;
 
-  setUpAll(() async {
-    initSqfliteFfiForTests();
-    await initDateSymbolsForTests();
-  });
+  setUpAll(initDateSymbolsForTests);
 
   setUp(() async {
     await installTestDb();
@@ -28,7 +25,6 @@ void main() {
   tearDown(uninstallTestDb);
 
   Future<void> add(
-    WidgetTester tester,
     String type,
     double value,
     DateTime date, {
@@ -40,27 +36,21 @@ void main() {
     String? side,
   }) async {
     final measureType = kBodyMeasureTypes.firstWhere((t) => t.id == type);
-    await tester.runAsync(
-      () => helper.bodyMeasurementRepo.addBodyMeasurement(
-        type,
-        value,
-        unit ?? measureType.unit,
-        secondaryValue: secondary,
-        date: date,
-        comment: comment,
-        timeOfDay: timeOfDay,
-        isFasted: fasted,
-        side: side,
-      ),
+    await helper.bodyMeasurementRepo.addBodyMeasurement(
+      type,
+      value,
+      unit ?? measureType.unit,
+      secondaryValue: secondary,
+      date: date,
+      comment: comment,
+      timeOfDay: timeOfDay,
+      isFasted: fasted,
+      side: side,
     );
   }
 
-  Future<List<Map<String, dynamic>>> stored(
-    WidgetTester tester, {
-    String? type,
-  }) async => (await tester.runAsync(
-    () => helper.bodyMeasurementRepo.getBodyMeasurements(type: type),
-  ))!;
+  Future<List<Map<String, dynamic>>> stored({String? type}) =>
+      helper.bodyMeasurementRepo.getBodyMeasurements(type: type);
 
   Future<void> pumpScreen(
     WidgetTester tester, {
@@ -70,7 +60,7 @@ void main() {
     await tester.pumpWidget(
       goalsApp(const BodyTrackerScreen(), locale: locale),
     );
-    await settleDb(tester);
+    await tester.pumpAndSettle();
   }
 
   /// Opens the speed dial and taps the round button of one option. Only the
@@ -83,7 +73,7 @@ void main() {
     await tester.tap(
       find.byIcon(quick ? Icons.bolt : Icons.add_circle_outline),
     );
-    await settleDb(tester);
+    await tester.pumpAndSettle();
   }
 
   /// Picks a type in the measurement picker, whose grid shows the first word
@@ -97,7 +87,7 @@ void main() {
         matching: find.text(typeLabel),
       ),
     );
-    await settleDb(tester);
+    await tester.pumpAndSettle();
   }
 
   /// The text field in the quick-measure row titled [label].
@@ -121,7 +111,7 @@ void main() {
       expect(find.textContaining('Start tracking'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Quick Measure'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(
         find.text(
@@ -132,9 +122,9 @@ void main() {
     });
 
     testWidgets('shows summary, quick stats and the history', (tester) async {
-      await add(tester, 'weight', 80, sep1);
-      await add(tester, 'weight', 79, sep8, comment: 'Morning check');
-      await add(tester, 'weight', 78.5, sep15, fasted: true);
+      await add('weight', 80, sep1);
+      await add('weight', 79, sep8, comment: 'Morning check');
+      await add('weight', 78.5, sep15, fasted: true);
       await pumpScreen(tester);
 
       // Type selector with the latest value.
@@ -159,7 +149,7 @@ void main() {
 
     testWidgets('history is paginated five entries at a time', (tester) async {
       for (var i = 0; i < 12; i++) {
-        await add(tester, 'weight', 80 + i * 0.1, DateTime(2026, 8, 1 + i));
+        await add('weight', 80 + i * 0.1, DateTime(2026, 8, 1 + i));
       }
       await pumpScreen(tester);
 
@@ -179,9 +169,9 @@ void main() {
     });
 
     testWidgets('switching the type shows that type\'s data', (tester) async {
-      await add(tester, 'weight', 80, sep1);
-      await add(tester, 'waist', 90.5, sep1);
-      await add(tester, 'waist', 89, sep8);
+      await add('weight', 80, sep1);
+      await add('waist', 90.5, sep1);
+      await add('waist', 89, sep8);
       await pumpScreen(tester);
 
       await pickType(tester, 'Waist');
@@ -196,9 +186,9 @@ void main() {
     });
 
     testWidgets('bilateral types filter the history by side', (tester) async {
-      await add(tester, 'arm', 35, sep1, side: 'left');
-      await add(tester, 'arm', 34, sep8, side: 'left');
-      await add(tester, 'arm', 36, sep8, side: 'right');
+      await add('arm', 35, sep1, side: 'left');
+      await add('arm', 34, sep8, side: 'left');
+      await add('arm', 36, sep8, side: 'right');
       await pumpScreen(tester);
       await pickType(tester, 'Arm');
 
@@ -225,9 +215,9 @@ void main() {
     testWidgets('the delta compares entries of the same side only', (
       tester,
     ) async {
-      await add(tester, 'arm', 35, sep1, side: 'left');
-      await add(tester, 'arm', 40, sep8, side: 'right');
-      await add(tester, 'arm', 36, sep15, side: 'left');
+      await add('arm', 35, sep1, side: 'left');
+      await add('arm', 40, sep8, side: 'right');
+      await add('arm', 36, sep15, side: 'left');
       await pumpScreen(tester);
       await pickType(tester, 'Arm');
 
@@ -240,51 +230,45 @@ void main() {
       expect(deltas, [1.0, null, null]);
     });
 
-    testWidgets('long press deletes an entry after confirmation', (
-      tester,
-    ) async {
-      await add(tester, 'weight', 80, sep1);
-      await add(tester, 'weight', 79, sep8);
-      await pumpScreen(tester);
+    testWidgets(
+      'long press respects cancellation and returns to empty after the last deletion',
+      (tester) async {
+        await add('weight', 80, sep1);
+        await add('weight', 79, sep8);
+        await pumpScreen(tester);
 
-      await tester.longPress(find.byType(BodyMeasurementCard).first);
-      await tester.pumpAndSettle();
-      expect(find.text('Delete this measurement?'), findsOneWidget);
+        await tester.longPress(find.byType(BodyMeasurementCard).first);
+        await tester.pumpAndSettle();
+        expect(find.text('Delete this measurement?'), findsOneWidget);
 
-      await tester.tap(find.text('Cancel'));
-      await settleDb(tester);
-      expect(await stored(tester), hasLength(2));
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await stored(), hasLength(2));
 
-      await tester.longPress(find.byType(BodyMeasurementCard).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await settleDb(tester);
+        await tester.longPress(find.byType(BodyMeasurementCard).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await tester.pumpAndSettle();
 
-      final rows = await stored(tester);
-      expect(rows.map((r) => r['value']), [80.0]);
-      expect(find.byType(BodyMeasurementCard), findsOneWidget);
-    });
+        final rows = await stored();
+        expect(rows.map((r) => r['value']), [80.0]);
+        expect(find.byType(BodyMeasurementCard), findsOneWidget);
 
-    testWidgets('deleting the last entry returns to the empty state', (
-      tester,
-    ) async {
-      await add(tester, 'weight', 80, sep1);
-      await pumpScreen(tester);
+        await tester.longPress(find.byType(BodyMeasurementCard));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await tester.pumpAndSettle();
 
-      await tester.longPress(find.byType(BodyMeasurementCard));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await settleDb(tester);
-
-      expect(find.text('No measurements yet'), findsOneWidget);
-    });
+        expect(find.text('No measurements yet'), findsOneWidget);
+      },
+    );
 
     testWidgets('the stats button opens the progress stats', (tester) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
 
       await tester.tap(find.byTooltip('Progress stats'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.byType(BodyStatsScreen), findsOneWidget);
     });
@@ -292,9 +276,7 @@ void main() {
     testWidgets('a failed load shows an error, not the empty state', (
       tester,
     ) async {
-      await tester.runAsync(() async {
-        await (await helper.database).execute('DROP TABLE body_measurements');
-      });
+      await (await helper.database).execute('DROP TABLE body_measurements');
       await pumpScreen(tester);
 
       expect(find.text('Could not load your data.'), findsOneWidget);
@@ -311,10 +293,10 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Medir Agora'), findsOneWidget);
     });
 
-    testWidgets('customizing the types hides the unticked ones', (
+    testWidgets('hidden types stay hidden after reopening the tracker', (
       tester,
     ) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
 
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
@@ -326,10 +308,10 @@ void main() {
       await tester.tap(find.widgetWithText(SwitchListTile, 'Waist'));
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      final saved = await tester.runAsync(
-        () => helper.settingsRepo.getSetting('body_tracker_enabled_types'),
+      final saved = await helper.settingsRepo.getSetting(
+        'body_tracker_enabled_types',
       );
       expect(saved!.split(','), isNot(contains('waist')));
       expect(saved.split(','), contains('weight'));
@@ -343,30 +325,14 @@ void main() {
         ),
         findsNothing,
       );
-    });
 
-    testWidgets('hidden types stay hidden the next time the screen opens', (
-      tester,
-    ) async {
-      await add(tester, 'weight', 80, sep1);
-      await tester.runAsync(
-        () => helper.settingsRepo.setSetting(
-          'body_tracker_enabled_types',
-          'weight,bodyFat',
-        ),
-      );
+      // Reopen with the settings saved above instead of pre-seeding them.
+      await tester.pumpWidget(const SizedBox.shrink());
       await pumpScreen(tester);
-
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
       await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('Waist'),
-        ),
-        findsNothing,
-      );
+      expect(find.widgetWithText(BottomSheet, 'Waist'), findsNothing);
+      expect(find.widgetWithText(BottomSheet, 'Weight'), findsOneWidget);
     });
   });
 
@@ -374,7 +340,7 @@ void main() {
     testWidgets('validates the value and saves with every option', (
       tester,
     ) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
 
       await speedDial(tester, quick: false);
@@ -384,7 +350,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pump();
       expect(find.text('Invalid value'), findsOneWidget);
-      expect(await stored(tester), hasLength(1));
+      expect(await stored(), hasLength(1));
 
       await tester.enterText(find.byType(TextFormField).first, '81,5');
       await tester.enterText(find.byType(TextFormField).last, 'after run');
@@ -395,10 +361,10 @@ void main() {
       await tester.tap(find.textContaining('Morning').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('✅ Measurement saved!'), findsOneWidget);
-      final rows = await stored(tester, type: 'weight');
+      final rows = await stored(type: 'weight');
       expect(rows, hasLength(2));
       final created = rows.firstWhere((r) => r['value'] == 81.5);
       expect(created['unit'], 'kg');
@@ -433,7 +399,7 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       final now = DateTime.now();
       await tester.tap(
@@ -447,16 +413,16 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).first, '70');
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      final rows = await stored(tester);
+      final rows = await stored();
       expect(rows.single['date'], dateKey(DateTime(now.year, now.month, 1)));
     });
 
     testWidgets('blood pressure needs both values and stores both', (
       tester,
     ) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
       await pickType(tester, 'Blood');
 
@@ -471,16 +437,16 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pump();
       expect(find.text('Invalid value'), findsOneWidget);
-      expect(await stored(tester, type: 'bloodPressure'), isEmpty);
+      expect(await stored(type: 'bloodPressure'), isEmpty);
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Diastolic'),
         '80',
       );
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      final row = (await stored(tester, type: 'bloodPressure')).single;
+      final row = (await stored(type: 'bloodPressure')).single;
       expect(row['value'], 120.0);
       expect(row['secondary_value'], 80.0);
       expect(row['unit'], 'mmHg');
@@ -489,7 +455,7 @@ void main() {
     });
 
     testWidgets('bilateral types save the chosen side', (tester) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
       await pickType(tester, 'Arm');
 
@@ -503,15 +469,15 @@ void main() {
       );
       await tester.pump();
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      final row = (await stored(tester, type: 'arm')).single;
+      final row = (await stored(type: 'arm')).single;
       expect(row['value'], 36.5);
       expect(row['side'], 'left');
     });
 
     testWidgets('renders in Portuguese', (tester) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester, locale: const Locale('pt'));
 
       await speedDial(tester, quick: false);
@@ -526,7 +492,7 @@ void main() {
 
   group('quick measure sheet', () {
     testWidgets('saves only the filled fields in one batch', (tester) async {
-      await add(tester, 'weight', 78, sep1);
+      await add('weight', 78, sep1);
       await pumpScreen(tester);
       await speedDial(tester, quick: true);
 
@@ -546,10 +512,10 @@ void main() {
       await tester.tap(find.text('Morning'));
       await tester.pump();
       await tester.tap(saveAll);
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('✅ 3 measurements saved!'), findsOneWidget);
-      final rows = await stored(tester);
+      final rows = await stored();
       final byType = {
         for (final r in rows.where((r) => r['date'] == dateKey(DateTime.now())))
           r['type'] as String: r,
@@ -570,15 +536,15 @@ void main() {
     ) async {
       await pumpScreen(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Quick Measure'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       await tester.enterText(quickField('Systolic'), '118');
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Save Measurements'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Invalid value'), findsOneWidget);
-      expect(await stored(tester), isEmpty);
+      expect(await stored(), isEmpty);
     });
 
     testWidgets('blood pressure and right-side values are stored whole', (
@@ -586,7 +552,7 @@ void main() {
     ) async {
       await pumpScreen(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Quick Measure'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       await tester.enterText(quickField('Systolic'), '118');
       await tester.enterText(quickField('Diastolic'), '76');
@@ -599,10 +565,10 @@ void main() {
       );
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Save Measurements'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('✅ 2 measurements saved!'), findsOneWidget);
-      final rows = await stored(tester);
+      final rows = await stored();
       final pressure = rows.firstWhere((r) => r['type'] == 'bloodPressure');
       expect(pressure['value'], 118.0);
       expect(pressure['secondary_value'], 76.0);
@@ -616,7 +582,7 @@ void main() {
     testWidgets('renders in Portuguese', (tester) async {
       await pumpScreen(tester, locale: const Locale('pt'));
       await tester.tap(find.widgetWithText(FilledButton, 'Medir Agora'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Anotação rápida (opcional)'), findsOneWidget);
       expect(find.text('Salvar Medidas'), findsOneWidget);
@@ -635,20 +601,18 @@ void main() {
     testWidgets(
       'updates the original entry and refreshes history without losing metadata',
       (tester) async {
-        await add(tester, 'weight', 159, sep1, unit: 'lb');
-        await tester.runAsync(
-          () => helper.bodyMeasurementRepo.addBodyMeasurement(
-            'weight',
-            157.125,
-            'lb',
-            date: sep8,
-            comment: 'After walk',
-            isFasted: true,
-            timeOfDay: 'morning',
-            photosPaths: ['front.jpg', 'side.jpg'],
-          ),
+        await add('weight', 159, sep1, unit: 'lb');
+        await helper.bodyMeasurementRepo.addBodyMeasurement(
+          'weight',
+          157.125,
+          'lb',
+          date: sep8,
+          comment: 'After walk',
+          isFasted: true,
+          timeOfDay: 'morning',
+          photosPaths: ['front.jpg', 'side.jpg'],
         );
-        final before = await stored(tester);
+        final before = await stored();
         await pumpScreen(tester);
         await edit(tester);
         expect(find.text('Edit Body Weight'), findsOneWidget);
@@ -672,8 +636,8 @@ void main() {
 
         await tester.enterText(find.byType(TextFormField).first, '158,25');
         await tester.tap(find.text('Save'));
-        await settleDb(tester);
-        expect(await stored(tester), [
+        await tester.pumpAndSettle();
+        expect(await stored(), [
           {...before.first, 'value': 158.25},
           before.last,
         ]);
@@ -688,9 +652,9 @@ void main() {
     testWidgets('correcting the date reorders history by measurement day', (
       tester,
     ) async {
-      await add(tester, 'weight', 70, DateTime(2024, 3, 4));
-      await add(tester, 'weight', 71, DateTime(2024, 3, 8));
-      final before = await stored(tester);
+      await add('weight', 70, DateTime(2024, 3, 4));
+      await add('weight', 71, DateTime(2024, 3, 8));
+      final before = await stored();
       await pumpScreen(tester);
       await edit(tester);
       await tester.tap(find.byIcon(Icons.calendar_today));
@@ -700,8 +664,8 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
-      expect(await stored(tester), [
+      await tester.pumpAndSettle();
+      expect(await stored(), [
         before.last,
         {...before.first, 'date': '2024-03-01'},
       ]);
@@ -717,7 +681,6 @@ void main() {
       'cancel discards the draft and editing a note keeps full precision',
       (tester) async {
         await add(
-          tester,
           'weight',
           80.12345,
           sep8,
@@ -725,14 +688,14 @@ void main() {
           timeOfDay: 'evening',
           fasted: true,
         );
-        final before = (await stored(tester)).single;
+        final before = (await stored()).single;
         await pumpScreen(tester);
         await edit(tester);
         await tester.enterText(find.byType(TextFormField).first, '95');
         await tester.enterText(find.byType(TextFormField).last, 'Draft');
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect((await stored(tester)).single, before);
+        expect((await stored()).single, before);
         await edit(tester);
         await tester.enterText(find.byType(TextFormField).last, '');
         await tester.tap(find.widgetWithText(FilterChip, 'Fasting'));
@@ -742,8 +705,8 @@ void main() {
         await tester.tap(find.text('Not informed').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Save'));
-        await settleDb(tester);
-        expect((await stored(tester)).single, {
+        await tester.pumpAndSettle();
+        expect((await stored()).single, {
           ...before,
           'comment': null,
           'is_fasted': 0,
@@ -755,8 +718,8 @@ void main() {
     testWidgets(
       'validates both pressure readings and saves the pair in place',
       (tester) async {
-        await add(tester, 'bloodPressure', 121, sep8, secondary: 78);
-        final before = (await stored(tester)).single;
+        await add('bloodPressure', 121, sep8, secondary: 78);
+        final before = (await stored()).single;
         await pumpScreen(tester);
         await pickType(tester, 'Blood');
         await edit(tester);
@@ -769,12 +732,12 @@ void main() {
         await tester.tap(find.text('Save'));
         await tester.pump();
         expect(find.text('Invalid value'), findsNWidgets(2));
-        expect((await stored(tester)).single, before);
+        expect((await stored()).single, before);
         await tester.enterText(systolic, '119');
         await tester.enterText(diastolic, '75');
         await tester.tap(find.text('Save'));
-        await settleDb(tester);
-        expect((await stored(tester)).single, {
+        await tester.pumpAndSettle();
+        expect((await stored()).single, {
           ...before,
           'value': 119.0,
           'secondary_value': 75.0,
@@ -786,8 +749,8 @@ void main() {
     testWidgets('prefills the recorded side and supports correcting it', (
       tester,
     ) async {
-      await add(tester, 'arm', 34.5, sep8, side: 'right');
-      final before = (await stored(tester)).single;
+      await add('arm', 34.5, sep8, side: 'right');
+      final before = (await stored()).single;
       await pumpScreen(tester);
       await pickType(tester, 'Arm');
       await edit(tester);
@@ -803,14 +766,14 @@ void main() {
       );
       await tester.pump();
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
-      expect((await stored(tester)).single, {...before, 'side': 'left'});
+      await tester.pumpAndSettle();
+      expect((await stored()).single, {...before, 'side': 'left'});
     });
 
     testWidgets(
       'Portuguese editor fits a narrow phone and accepts decimal commas',
       (tester) async {
-        await add(tester, 'weight', 71.25, sep1);
+        await add('weight', 71.25, sep1);
         await pumpScreen(tester, locale: const Locale('pt'));
         await edit(tester);
         tester.view.physicalSize = const Size(320, 640);
@@ -829,30 +792,28 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Salvar'));
         tester.view.resetViewInsets();
-        await settleDb(tester);
-        expect((await stored(tester)).single['value'], 71.5);
+        await tester.pumpAndSettle();
+        expect((await stored()).single['value'], 71.5);
       },
     );
 
     testWidgets(
       'a missing row leaves the draft open and never inserts a replacement',
       (tester) async {
-        await add(tester, 'weight', 71, sep1);
-        final id = (await stored(tester)).single['id'] as String;
+        await add('weight', 71, sep1);
+        final id = (await stored()).single['id'] as String;
         await pumpScreen(tester);
         await edit(tester);
-        await tester.runAsync(
-          () => helper.bodyMeasurementRepo.deleteBodyMeasurement(id),
-        );
+        await helper.bodyMeasurementRepo.deleteBodyMeasurement(id);
         await tester.enterText(find.byType(TextFormField).first, '72.5');
         await tester.tap(find.text('Save'));
-        await settleDb(tester);
+        await tester.pumpAndSettle();
         expect(
           find.text('Something went wrong. Please try again.'),
           findsOneWidget,
         );
         expect(find.text('72.5'), findsOneWidget);
-        expect(await stored(tester), isEmpty);
+        expect(await stored(), isEmpty);
       },
     );
   });
@@ -861,9 +822,8 @@ void main() {
     testWidgets('shows the full entry and deletes it after confirming', (
       tester,
     ) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await add(
-        tester,
         'weight',
         78.5,
         sep15,
@@ -915,9 +875,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Delete this measurement?'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      final rows = await stored(tester);
+      final rows = await stored();
       expect(rows.map((r) => r['value']), [80.0]);
       expect(find.text('Post holiday'), findsNothing);
     });
@@ -925,8 +885,8 @@ void main() {
     testWidgets('a blood pressure entry shows both values without a unit', (
       tester,
     ) async {
-      await add(tester, 'bloodPressure', 120, sep1, secondary: 80);
-      await add(tester, 'weight', 80, sep1);
+      await add('bloodPressure', 120, sep1, secondary: 80);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
       await pickType(tester, 'Blood');
 
@@ -943,7 +903,7 @@ void main() {
     });
 
     testWidgets('cancelling the delete keeps the entry', (tester) async {
-      await add(tester, 'weight', 80, sep1);
+      await add('weight', 80, sep1);
       await pumpScreen(tester);
 
       await tester.tap(find.byType(BodyMeasurementCard));
@@ -951,9 +911,9 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
-      expect(await stored(tester), hasLength(1));
+      expect(await stored(), hasLength(1));
       expect(find.byType(BodyMeasurementCard), findsOneWidget);
     });
   });

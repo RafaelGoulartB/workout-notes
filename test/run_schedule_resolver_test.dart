@@ -6,8 +6,6 @@ import 'package:workout_notes/models/periodization_plan.dart';
 import 'package:workout_notes/models/periodization_target.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
-import 'package:workout_notes/models/run_voice_settings.dart';
-import 'package:workout_notes/models/run_workout_step.dart';
 import 'package:workout_notes/models/scheduled_run.dart';
 import 'package:workout_notes/repositories/periodization_repository.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
@@ -25,8 +23,6 @@ void main() {
   // 2026-01-05 is a Monday, so weekday arithmetic stays readable.
   final phaseStart = DateTime(2026, 1, 5);
   final phaseEnd = DateTime(2026, 2, 1);
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     database = await installTestDb();
@@ -78,52 +74,6 @@ void main() {
     return phase.id;
   }
 
-  /// `2 km warmup + 6x(800 m / 2 min) + 1 km cooldown` on [dayOfWeek].
-  Future<RunPlanWorkout> seedIntervalSession(
-    String planId, {
-    required int weekIndex,
-    required int dayOfWeek,
-    String name = '6x800m',
-  }) async {
-    final session = await runPlans.addWorkout(
-      planId: planId,
-      weekIndex: weekIndex,
-      name: name,
-      kind: RunWorkoutKind.interval,
-      dayOfWeek: dayOfWeek,
-    );
-    await runPlans.addStep(
-      workoutId: session.id,
-      role: RunStepRole.warmup,
-      metric: RunIntervalMetric.distance,
-      value: 2000,
-    );
-    await runPlans.addStep(
-      workoutId: session.id,
-      role: RunStepRole.work,
-      metric: RunIntervalMetric.distance,
-      value: 800,
-      repeatGroup: 1,
-      repeatCount: 6,
-      targetPaceMinSecPerKm: 235,
-    );
-    await runPlans.addStep(
-      workoutId: session.id,
-      role: RunStepRole.recovery,
-      metric: RunIntervalMetric.time,
-      value: 120,
-      repeatGroup: 1,
-      repeatCount: 6,
-    );
-    await runPlans.addStep(
-      workoutId: session.id,
-      role: RunStepRole.cooldown,
-      metric: RunIntervalMetric.distance,
-      value: 1000,
-    );
-    return (await runPlans.getWorkout(session.id))!;
-  }
-
   Future<void> insertRun({
     required DateTime date,
     required double meters,
@@ -157,7 +107,7 @@ void main() {
     test('matches the session by weekday inside the phase week', () async {
       final plan = await runPlans.createPlan(name: '10 km', weeks: 4);
       // Tuesday intervals, Sunday long run.
-      await seedIntervalSession(plan.id, weekIndex: 0, dayOfWeek: 2);
+      await seedIntervalSession(runPlans, plan.id);
       await runPlans.addWorkout(
         planId: plan.id,
         weekIndex: 0,
@@ -249,11 +199,7 @@ void main() {
 
     test('an already scheduled run wins, carrying its status', () async {
       final plan = await runPlans.createPlan(name: '10 km', weeks: 4);
-      final session = await seedIntervalSession(
-        plan.id,
-        weekIndex: 0,
-        dayOfWeek: 2,
-      );
+      final session = await seedIntervalSession(runPlans, plan.id);
       await seedPhase(runPlanIds: [plan.id]);
       // Moved from Tuesday to Wednesday.
       final scheduled = await scheduleRunFixture(
@@ -277,7 +223,7 @@ void main() {
 
     test('reports completed runs of the week', () async {
       final plan = await runPlans.createPlan(name: '10 km', weeks: 4);
-      await seedIntervalSession(plan.id, weekIndex: 0, dayOfWeek: 2);
+      await seedIntervalSession(runPlans, plan.id);
       await seedPhase(runPlanIds: [plan.id]);
       await insertRun(date: DateTime(2026, 1, 5), meters: 6000);
       await insertRun(date: DateTime(2026, 1, 6), meters: 7800);
@@ -292,7 +238,7 @@ void main() {
 
     test('returns nothing outside any phase', () async {
       final plan = await runPlans.createPlan(name: '10 km', weeks: 4);
-      await seedIntervalSession(plan.id, weekIndex: 0, dayOfWeek: 2);
+      await seedIntervalSession(runPlans, plan.id);
       await seedPhase(runPlanIds: [plan.id]);
       expect(
         await periodization.getRunSuggestion(DateTime(2026, 3, 3)),
@@ -336,11 +282,7 @@ void main() {
 
     test('counts a quality session only when it came from a plan', () async {
       final plan = await runPlans.createPlan(name: '10 km', weeks: 4);
-      final interval = await seedIntervalSession(
-        plan.id,
-        weekIndex: 0,
-        dayOfWeek: 2,
-      );
+      final interval = await seedIntervalSession(runPlans, plan.id);
       final easy = await runPlans.addWorkout(
         planId: plan.id,
         weekIndex: 0,
@@ -515,6 +457,7 @@ void main() {
       );
       for (var week = 0; week < 4; week++) {
         await seedIntervalSession(
+          runPlans,
           runPlan.id,
           weekIndex: week,
           dayOfWeek: 2,
@@ -547,12 +490,14 @@ void main() {
         weeks: 2,
       );
       await seedIntervalSession(
+        runPlans,
         runPlan.id,
         weekIndex: 0,
         dayOfWeek: 2,
         name: 'Semana 1',
       );
       await seedIntervalSession(
+        runPlans,
         runPlan.id,
         weekIndex: 1,
         dayOfWeek: 2,
@@ -577,12 +522,14 @@ void main() {
         weeks: 2,
       );
       await seedIntervalSession(
+        runPlans,
         runPlan.id,
         weekIndex: 0,
         dayOfWeek: 2,
         name: 'Semana 1',
       );
       await seedIntervalSession(
+        runPlans,
         runPlan.id,
         weekIndex: 1,
         dayOfWeek: 2,
@@ -621,7 +568,7 @@ void main() {
         goalKind: RunPlanGoalKind.base,
         weeks: 1,
       );
-      await seedIntervalSession(runPlan.id, weekIndex: 0, dayOfWeek: 2);
+      await seedIntervalSession(runPlans, runPlan.id);
       final phaseId = await seedPhase(runPlanIds: [runPlan.id]);
       final phase = (await periodization.getPhase(phaseId))!;
 

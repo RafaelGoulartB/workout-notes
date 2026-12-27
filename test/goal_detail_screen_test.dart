@@ -16,10 +16,7 @@ void main() {
   // Seven days back is always inside the previous Monday-to-Sunday week.
   final lastWeekKey = dateKey(addDays(today, -7));
 
-  setUpAll(() async {
-    initSqfliteFfiForTests();
-    await initDateSymbolsForTests();
-  });
+  setUpAll(initDateSymbolsForTests);
 
   setUp(() async {
     await installTestDb();
@@ -27,13 +24,11 @@ void main() {
   });
   tearDown(uninstallTestDb);
 
-  Future<void> seed(WidgetTester tester, List<Goal> goals) async {
-    await tester.runAsync(() async {
-      await seedGoalExercises(await helper.database);
-      for (final goal in goals) {
-        await helper.goalRepo.insert(goal);
-      }
-    });
+  Future<void> seed(List<Goal> goals) async {
+    await seedGoalExercises(await helper.database);
+    for (final goal in goals) {
+      await helper.goalRepo.insert(goal);
+    }
   }
 
   /// Opens the detail screen on top of a home page so that popping (after a
@@ -64,11 +59,10 @@ void main() {
       ),
     );
     await tester.tap(find.text('open'));
-    await settleDb(tester);
+    await tester.pumpAndSettle();
   }
 
-  Future<void> seedWorkout(
-    WidgetTester tester, {
+  Future<void> seedWorkout({
     required String id,
     required String date,
     String exercise = 'bench',
@@ -77,27 +71,25 @@ void main() {
     double? distance,
     int? seconds,
   }) async {
-    await tester.runAsync(() async {
-      await seedFinishedWorkout(
-        await helper.database,
-        id: id,
-        date: date,
-        exerciseId: exercise,
-        weight: weight,
-        reps: reps,
-        distance: distance,
-        seconds: seconds,
-      );
-    });
+    await seedFinishedWorkout(
+      await helper.database,
+      id: id,
+      date: date,
+      exerciseId: exercise,
+      weight: weight,
+      reps: reps,
+      distance: distance,
+      seconds: seconds,
+    );
   }
 
   group('in progress', () {
     final goal = sampleGoal(title: 'Bench volume', target: 2000);
 
     Future<void> openWithData(WidgetTester tester) async {
-      await seed(tester, [goal]);
-      await seedWorkout(tester, id: 'now', date: todayKey);
-      await seedWorkout(tester, id: 'before', date: lastWeekKey, weight: 250);
+      await seed([goal]);
+      await seedWorkout(id: 'now', date: todayKey);
+      await seedWorkout(id: 'before', date: lastWeekKey, weight: 250);
       await openDetail(tester, goal);
     }
 
@@ -139,7 +131,7 @@ void main() {
       await openWithData(tester);
 
       await tester.tap(find.text('1 set'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.byType(WorkoutDetailScreen), findsOneWidget);
     });
@@ -151,20 +143,20 @@ void main() {
       expect(find.byTooltip('Pause'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Pause'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.byTooltip('Resume'), findsOneWidget);
       expect(find.text('PAUSED'), findsOneWidget);
       expect(find.text('In progress'), findsNothing);
-      var stored = await tester.runAsync(() => helper.goalRepo.getById('g1'));
+      var stored = await helper.goalRepo.getById('g1');
       expect(stored!.isActive, isFalse);
 
       await tester.tap(find.byTooltip('Resume'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('PAUSED'), findsNothing);
       expect(find.text('In progress'), findsOneWidget);
-      stored = await tester.runAsync(() => helper.goalRepo.getById('g1'));
+      stored = await helper.goalRepo.getById('g1');
       expect(stored!.isActive, isTrue);
     });
 
@@ -176,7 +168,7 @@ void main() {
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit Goal'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('2000'), findsOneWidget);
       await tester.enterText(
@@ -188,13 +180,13 @@ void main() {
         '1000',
       );
       await tester.tap(find.text('Save'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Goal saved'), findsOneWidget);
       expect(find.text('Heavier bench'), findsOneWidget);
       // 1000 of 1000 reached: the goal is now achieved.
       expect(find.text('Achieved'), findsWidgets);
-      final stored = await tester.runAsync(() => helper.goalRepo.getById('g1'));
+      final stored = await helper.goalRepo.getById('g1');
       expect(stored!.title, 'Heavier bench');
       expect(stored.targetValue, 1000);
     });
@@ -205,9 +197,9 @@ void main() {
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit Goal'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Goal saved'), findsNothing);
       expect(find.text('Bench volume'), findsOneWidget);
@@ -227,27 +219,20 @@ void main() {
 
       // Cancel keeps it.
       await tester.tap(find.text('Cancel'));
-      await settleDb(tester);
+      await tester.pumpAndSettle();
       expect(find.byType(GoalDetailScreen), findsOneWidget);
-      expect(
-        await tester.runAsync(() => helper.goalRepo.getById('g1')),
-        isNotNull,
-      );
+      expect(await helper.goalRepo.getById('g1'), isNotNull);
 
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete goal'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await settleDb(tester);
       await tester.pumpAndSettle();
 
       expect(find.byType(GoalDetailScreen), findsNothing);
       expect(find.text('Goal deleted'), findsOneWidget);
-      expect(
-        await tester.runAsync(() => helper.goalRepo.getById('g1')),
-        isNull,
-      );
+      expect(await helper.goalRepo.getById('g1'), isNull);
     });
   });
 
@@ -255,8 +240,8 @@ void main() {
     tester,
   ) async {
     final goal = sampleGoal(title: 'Reached', target: 500);
-    await seed(tester, [goal]);
-    await seedWorkout(tester, id: 'now', date: todayKey);
+    await seed([goal]);
+    await seedWorkout(id: 'now', date: todayKey);
     await openDetail(tester, goal);
 
     expect(find.text('Achieved'), findsWidgets);
@@ -272,8 +257,8 @@ void main() {
     tester,
   ) async {
     final goal = sampleGoal(title: 'Exact', target: 1000);
-    await seed(tester, [goal]);
-    await seedWorkout(tester, id: 'now', date: todayKey);
+    await seed([goal]);
+    await seedWorkout(id: 'now', date: todayKey);
     await openDetail(tester, goal);
 
     expect(find.text('Achieved'), findsWidgets);
@@ -285,8 +270,8 @@ void main() {
     tester,
   ) async {
     final goal = sampleGoal(metric: GoalMetric.days, target: 3);
-    await seed(tester, [goal]);
-    await seedWorkout(tester, id: 'now', date: todayKey);
+    await seed([goal]);
+    await seedWorkout(id: 'now', date: todayKey);
     await openDetail(tester, goal);
 
     expect(find.text('Days left'), findsOneWidget);
@@ -307,7 +292,7 @@ void main() {
       period: GoalPeriod.monthly,
       target: 10000,
     );
-    await seed(tester, [goal]);
+    await seed([goal]);
     await openDetail(tester, goal);
 
     expect(find.text('No workouts in this period yet'), findsOneWidget);
@@ -326,10 +311,8 @@ void main() {
       metric: GoalMetric.distance,
       target: 20,
     );
-    await seed(tester, [goal]);
-    await tester.runAsync(
-      () => helper.settingsRepo.setSetting('distance_unit', 'mi'),
-    );
+    await seed([goal]);
+    await helper.settingsRepo.setSetting('distance_unit', 'mi');
     await openDetail(tester, goal);
 
     // The hero and every history tile use miles.
@@ -339,8 +322,8 @@ void main() {
 
   testWidgets('renders its labels in Portuguese', (tester) async {
     final goal = sampleGoal(target: 2000);
-    await seed(tester, [goal]);
-    await seedWorkout(tester, id: 'now', date: todayKey);
+    await seed([goal]);
+    await seedWorkout(id: 'now', date: todayKey);
     await openDetail(tester, goal, locale: const Locale('pt'));
 
     expect(find.text('Volume · Semanal'), findsOneWidget);
@@ -355,10 +338,8 @@ void main() {
 
   testWidgets('a failed load shows an error with a retry', (tester) async {
     final goal = sampleGoal(title: 'Broken');
-    await seed(tester, [goal]);
-    await tester.runAsync(() async {
-      await (await helper.database).execute('DROP TABLE sets');
-    });
+    await seed([goal]);
+    await (await helper.database).execute('DROP TABLE sets');
     await openDetail(tester, goal);
 
     expect(find.text('Could not load your data.'), findsOneWidget);
@@ -366,7 +347,7 @@ void main() {
 
     // Retrying while the data is still unreadable stays on the error.
     await tester.tap(find.text('Try again'));
-    await settleDb(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Could not load your data.'), findsOneWidget);
   });
 }

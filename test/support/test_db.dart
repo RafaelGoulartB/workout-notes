@@ -5,14 +5,12 @@ import 'package:workout_notes/database/database_seed.dart';
 
 /// Initializes the sqflite FFI factory once for the current test isolate.
 ///
-/// Safe to call from every `setUpAll` and every [openTestDb]; replaces the
-/// `sqfliteFfiInit()` + `databaseFactory = databaseFactoryFfi` boilerplate.
-/// The factory is assigned only once per isolate: sqflite prints a warning on
-/// every reassignment.
+/// [openTestDb] already calls this. Only tests opening a database directly
+/// need to initialize the factory themselves.
 void initSqfliteFfiForTests() {
-  if (_ffiInitialized && identical(databaseFactory, databaseFactoryFfi)) return;
+  if (_ffiInitialized) return;
   sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
+  databaseFactory = databaseFactoryFfiNoIsolate;
   _ffiInitialized = true;
 }
 
@@ -30,7 +28,9 @@ Future<Database> openTestDb({
   bool seedMealTypes = false,
 }) async {
   initSqfliteFfiForTests();
-  return databaseFactoryFfi.openDatabase(
+  // Keep in-memory SQL in Flutter's test isolate. Each query still hits
+  // SQLite, but pumping frames can now drain it without wall-clock sleeps.
+  return databaseFactory.openDatabase(
     inMemoryDatabasePath,
     options: OpenDatabaseOptions(
       version: 1,

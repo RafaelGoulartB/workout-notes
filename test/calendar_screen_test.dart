@@ -16,8 +16,6 @@ import 'support/test_db.dart';
 void main() {
   late Database db;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
     await seedStrengthBasics(db);
@@ -36,15 +34,6 @@ void main() {
   final nextMonth = DateTime(today.year, today.month + 1, 15);
   // Another day of the current month (never today).
   final otherDay = DateTime(today.year, today.month, today.day == 1 ? 2 : 1);
-
-  Future<void> settle(WidgetTester tester, {int rounds = 6}) async {
-    for (var i = 0; i < rounds; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
 
   Future<void> pumpCalendar(
     WidgetTester tester, {
@@ -66,19 +55,8 @@ void main() {
         home: CalendarScreen(initialDate: initialDate),
       ),
     );
-    await tester.pump();
-    await settle(tester);
+    await tester.pumpAndSettle();
   }
-
-  Future<List<Map<String, Object?>>> query(
-    WidgetTester tester,
-    String table, {
-    String? where,
-    List<Object?>? args,
-    String? orderBy,
-  }) async => (await tester.runAsync(
-    () => db.query(table, where: where, whereArgs: args, orderBy: orderBy),
-  ))!;
 
   /// A completed run that started at 07:30 on [date].
   Future<void> insertRun(
@@ -178,26 +156,24 @@ void main() {
 
   Future<void> goToMonth(WidgetTester tester, {required bool next}) async {
     await tester.tap(find.byTooltip(next ? 'Next month' : 'Previous month'));
-    await settle(tester);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('shows the month, the legend and today\'s activities', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await seedWorkout(
-        db,
-        'w-today',
-        date: dateKey(today),
-        exercises: [
-          ('bench', [seedSet(80, 8)]),
-          ('row', [seedSet(60, 8)]),
-        ],
-      );
-      await insertRun('run-today', today, title: 'Morning jog');
-      await insertPlan();
-      await schedule('planned-today', today, workoutId: 'w-easy');
-    });
+    await seedWorkout(
+      db,
+      'w-today',
+      date: dateKey(today),
+      exercises: [
+        ('bench', [seedSet(80, 8)]),
+        ('row', [seedSet(60, 8)]),
+      ],
+    );
+    await insertRun('run-today', today, title: 'Morning jog');
+    await insertPlan();
+    await schedule('planned-today', today, workoutId: 'w-easy');
     await pumpCalendar(tester);
 
     final month = DateFormat('MMMM yyyy', 'en_US').format(today);
@@ -223,19 +199,17 @@ void main() {
   });
 
   testWidgets('day cells announce what happened on them', (tester) async {
-    await tester.runAsync(() async {
-      await seedWorkout(
-        db,
-        'w-today',
-        date: dateKey(today),
-        exercises: [
-          ('bench', [seedSet(80, 8)]),
-        ],
-      );
-      await insertRun('run-today', today);
-      await insertPlan();
-      await schedule('planned-today', today, workoutId: 'w-easy');
-    });
+    await seedWorkout(
+      db,
+      'w-today',
+      date: dateKey(today),
+      exercises: [
+        ('bench', [seedSet(80, 8)]),
+      ],
+    );
+    await insertRun('run-today', today);
+    await insertPlan();
+    await schedule('planned-today', today, workoutId: 'w-easy');
     await pumpCalendar(tester);
 
     final label = DateFormat.yMMMMd('en_US').format(today);
@@ -263,16 +237,14 @@ void main() {
 
   testWidgets('an empty day shows the empty state and selecting a day swaps '
       'the list', (tester) async {
-    await tester.runAsync(
-      () => seedWorkout(
-        db,
-        'w-open',
-        date: dateKey(otherDay),
-        finished: false,
-        exercises: [
-          ('bench', [seedSet(80, 8, done: false)]),
-        ],
-      ),
+    await seedWorkout(
+      db,
+      'w-open',
+      date: dateKey(otherDay),
+      finished: false,
+      exercises: [
+        ('bench', [seedSet(80, 8, done: false)]),
+      ],
     );
     await pumpCalendar(tester);
 
@@ -313,7 +285,7 @@ void main() {
       await goToMonth(tester, next: true);
       expect(find.text('No workouts on 2/29'), findsOneWidget);
       await tester.tap(find.text('Today'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(
         find.text('No workouts on ${DateFormat.Md('en').format(today)}'),
         findsOneWidget,
@@ -321,28 +293,38 @@ void main() {
     },
   );
 
-  testWidgets('month arrows load the other months, across year ends too', (
+  testWidgets('the month arrows cross the year boundary in both directions', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await seedWorkout(
-        db,
-        'w-prev',
-        date: dateKey(previousMonth),
-        exercises: [
-          ('bench', [seedSet(80, 8)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w-next',
-        date: dateKey(nextMonth),
-        finished: false,
-        exercises: [
-          ('row', [seedSet(60, 8, done: false)]),
-        ],
-      );
-    });
+    await pumpCalendar(tester, initialDate: DateTime(2025, 12, 31));
+    await goToMonth(tester, next: true);
+    expect(find.text('January 2026'), findsOneWidget);
+    expect(find.text('No workouts on 1/31'), findsOneWidget);
+    await goToMonth(tester, next: false);
+    expect(find.text('December 2025'), findsOneWidget);
+    expect(find.text('No workouts on 12/31'), findsOneWidget);
+  });
+
+  testWidgets('a past workout opens its detail, a future one the planner', (
+    tester,
+  ) async {
+    await seedWorkout(
+      db,
+      'w-prev',
+      date: dateKey(previousMonth),
+      exercises: [
+        ('bench', [seedSet(80, 8)]),
+      ],
+    );
+    await seedWorkout(
+      db,
+      'w-next',
+      date: dateKey(nextMonth),
+      finished: false,
+      exercises: [
+        ('row', [seedSet(60, 8, done: false)]),
+      ],
+    );
     await pumpCalendar(tester);
 
     await goToMonth(tester, next: false);
@@ -359,72 +341,18 @@ void main() {
       findsOneWidget,
     );
 
-    await goToMonth(tester, next: true);
-    await goToMonth(tester, next: true);
-    expect(
-      find.text(DateFormat('MMMM yyyy', 'en_US').format(nextMonth)),
-      findsOneWidget,
-    );
-
-    // Twelve more arrows around the year end keep month and year in step.
-    for (var i = 0; i < 12; i++) {
-      await goToMonth(tester, next: true);
-    }
-    expect(
-      find.text(
-        DateFormat(
-          'MMMM yyyy',
-          'en_US',
-        ).format(DateTime(nextMonth.year + 1, nextMonth.month)),
-      ),
-      findsOneWidget,
-    );
-    for (var i = 0; i < 14; i++) {
-      await goToMonth(tester, next: false);
-    }
-    expect(
-      find.text(DateFormat('MMMM yyyy', 'en_US').format(previousMonth)),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('a past workout opens its detail, a future one the planner', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await seedWorkout(
-        db,
-        'w-prev',
-        date: dateKey(previousMonth),
-        exercises: [
-          ('bench', [seedSet(80, 8)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'w-next',
-        date: dateKey(nextMonth),
-        finished: false,
-        exercises: [
-          ('row', [seedSet(60, 8, done: false)]),
-        ],
-      );
-    });
-    await pumpCalendar(tester);
-
-    await goToMonth(tester, next: false);
     await selectDay(tester, previousMonth);
     await tester.tap(find.byIcon(Icons.fitness_center).last);
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.byType(WorkoutDetailScreen), findsOneWidget);
     await tester.pageBack();
-    await settle(tester);
+    await tester.pumpAndSettle();
 
     await goToMonth(tester, next: true);
     await goToMonth(tester, next: true);
     await selectDay(tester, nextMonth);
     await tester.tap(find.byIcon(Icons.fitness_center).last);
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.byType(FutureWorkoutPlannerScreen), findsOneWidget);
     expect(find.text('Barbell Row'), findsOneWidget);
 
@@ -432,11 +360,11 @@ void main() {
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete Workout').last);
-    await settle(tester, rounds: 4);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete').last);
-    await settle(tester, rounds: 8);
+    await tester.pumpAndSettle();
     expect(find.byType(FutureWorkoutPlannerScreen), findsNothing);
-    expect(await query(tester, 'workouts', where: "id = 'w-next'"), isEmpty);
+    expect(await db.query('workouts', where: "id = 'w-next'"), isEmpty);
     expect(find.textContaining('No workouts on'), findsOneWidget);
   });
 
@@ -444,9 +372,9 @@ void main() {
     await pumpCalendar(tester);
 
     await tester.tap(find.text('Create Workout'));
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final workouts = await query(tester, 'workouts');
+    final workouts = await db.query('workouts');
     expect(workouts, hasLength(1));
     expect(workouts.single['date'], dateKey(today));
     expect(find.text('✅ Workout created for this day!'), findsOneWidget);
@@ -456,63 +384,58 @@ void main() {
 
   group('import from routine', () {
     testWidgets('without routines says so', (tester) async {
-      await tester.runAsync(() => db.delete('routines'));
+      await db.delete('routines');
       await pumpCalendar(tester);
 
       await tester.tap(find.text('Import from Routine'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('No routine found. Create one first!'), findsOneWidget);
-      expect(await query(tester, 'workouts'), isEmpty);
+      expect(await db.query('workouts'), isEmpty);
     });
 
     testWidgets('a routine without days says so', (tester) async {
-      await tester.runAsync(() async {
-        await db.delete('routines');
-        await seedRoutine(db, id: 'bare', name: 'Bare', days: const []);
-      });
+      await db.delete('routines');
+      await seedRoutine(db, id: 'bare', name: 'Bare', days: const []);
       await pumpCalendar(tester);
 
       await tester.tap(find.text('Import from Routine'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Bare'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('This routine has no days.'), findsOneWidget);
-      expect(await query(tester, 'workouts'), isEmpty);
+      expect(await db.query('workouts'), isEmpty);
     });
 
     testWidgets('creates the workout with the chosen day\'s exercises', (
       tester,
     ) async {
-      await tester.runAsync(
-        () => seedRoutineExercise(
-          db,
-          id: 'push-bench',
-          dayId: 'push',
-          exerciseId: 'bench',
-          sets: 2,
-        ),
+      await seedRoutineExercise(
+        db,
+        id: 'push-bench',
+        dayId: 'push',
+        exerciseId: 'bench',
+        sets: 2,
       );
       await pumpCalendar(tester);
 
       await tester.tap(find.text('Import from Routine'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Select Routine'), findsOneWidget);
       await tester.tap(find.text('Push Pull Legs'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Push A'), findsOneWidget);
       await tester.tap(find.text('Push A'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final workouts = await query(tester, 'workouts');
+      final workouts = await db.query('workouts');
       expect(workouts.single['date'], dateKey(today));
-      final entries = await query(
-        tester,
+      final entries = await db.query(
         'exercise_entries',
         where: 'workout_id = ?',
-        args: [workouts.single['id']],
+        whereArgs: [workouts.single['id']],
       );
       expect(entries.map((e) => e['exercise_id']), ['bench']);
-      expect(await query(tester, 'sets'), hasLength(2));
+      expect(await db.query('sets'), hasLength(2));
       expect(find.text('✅ Exercises imported from routine!'), findsOneWidget);
     });
 
@@ -520,12 +443,12 @@ void main() {
       await pumpCalendar(tester);
 
       await tester.tap(find.text('Import from Routine'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Push Pull Legs'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Back'));
-      await settle(tester);
-      expect(await query(tester, 'workouts'), isEmpty);
+      await tester.pumpAndSettle();
+      expect(await db.query('workouts'), isEmpty);
     });
   });
 
@@ -538,11 +461,9 @@ void main() {
     testWidgets('a planned session shows its summary and step profile', (
       tester,
     ) async {
-      await tester.runAsync(() async {
-        await insertPlan();
-        await schedule('a', today, workoutId: 'w-tempo');
-        await schedule('b', today, status: 'completed');
-      });
+      await insertPlan();
+      await schedule('a', today, workoutId: 'w-tempo');
+      await schedule('b', today, status: 'completed');
       await pumpCalendar(tester);
 
       expect(find.text('Intervals'), findsOneWidget);
@@ -555,7 +476,7 @@ void main() {
     testWidgets('a session without a plan uses the generic title', (
       tester,
     ) async {
-      await tester.runAsync(() => schedule('loose', today));
+      await schedule('loose', today);
       await pumpCalendar(tester);
       expect(find.text('Planned runs'), findsOneWidget);
       expect(find.text('Planned'), findsOneWidget);
@@ -564,18 +485,15 @@ void main() {
     testWidgets('marking a run as skipped keeps it but stops offering it', (
       tester,
     ) async {
-      await tester.runAsync(() => schedule('loose', today));
+      await schedule('loose', today);
       await pumpCalendar(tester);
 
       await openRunMenu(tester);
       expect(find.text('Change date'), findsOneWidget);
       await tester.tap(find.text('Mark as skipped'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      expect(
-        (await query(tester, 'scheduled_runs')).single['status'],
-        'skipped',
-      );
+      expect((await db.query('scheduled_runs')).single['status'], 'skipped');
       expect(find.text('Skipped'), findsOneWidget);
       await openRunMenu(tester);
       expect(find.text('Mark as skipped'), findsNothing);
@@ -584,14 +502,14 @@ void main() {
     });
 
     testWidgets('removing a run takes it off the schedule', (tester) async {
-      await tester.runAsync(() => schedule('loose', today));
+      await schedule('loose', today);
       await pumpCalendar(tester);
 
       await openRunMenu(tester);
       await tester.tap(find.text('Remove from schedule'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      expect(await query(tester, 'scheduled_runs'), isEmpty);
+      expect(await db.query('scheduled_runs'), isEmpty);
       expect(find.textContaining('No workouts on'), findsOneWidget);
     });
 
@@ -611,57 +529,52 @@ void main() {
         ),
       );
       await tester.tap(find.text('OK'));
-      await settle(tester);
+      await tester.pumpAndSettle();
     }
 
     testWidgets('changing the date moves the run when the week stays '
         'balanced', (tester) async {
-      await tester.runAsync(() => schedule('loose', today));
+      await schedule('loose', today);
       await pumpCalendar(tester);
 
       await pickDate(tester, tomorrow);
 
       expect(
-        (await query(tester, 'scheduled_runs')).single['date'],
+        (await db.query('scheduled_runs')).single['date'],
         dateKey(tomorrow),
       );
       expect(find.textContaining('Moved to '), findsOneWidget);
     });
 
     testWidgets('cancelling the date picker moves nothing', (tester) async {
-      await tester.runAsync(() => schedule('loose', today));
+      await schedule('loose', today);
       await pumpCalendar(tester);
 
       await openRunMenu(tester);
       await tester.tap(find.text('Change date'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      expect(
-        (await query(tester, 'scheduled_runs')).single['date'],
-        dateKey(today),
-      );
+      expect((await db.query('scheduled_runs')).single['date'], dateKey(today));
       expect(find.textContaining('Moved to '), findsNothing);
     });
 
     testWidgets('moving onto a day that already has a run asks, then swaps', (
       tester,
     ) async {
-      await tester.runAsync(() async {
-        await insertPlan();
-        await schedule('easy', today, workoutId: 'w-easy');
-        await schedule('long', tomorrow, workoutId: 'w-long');
-      });
+      await insertPlan();
+      await schedule('easy', today, workoutId: 'w-easy');
+      await schedule('long', tomorrow, workoutId: 'w-long');
       await pumpCalendar(tester);
 
       await pickDate(tester, tomorrow);
       expect(find.text('This leaves the week unbalanced'), findsOneWidget);
       expect(find.text('Long run is already on that day.'), findsOneWidget);
       await tester.tap(find.text('Swap with Long run'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final rows = await query(tester, 'scheduled_runs', orderBy: 'id');
+      final rows = await db.query('scheduled_runs', orderBy: 'id');
       expect(
         {for (final r in rows) r['id']: r['date']},
         {'easy': dateKey(tomorrow), 'long': dateKey(today)},
@@ -672,18 +585,16 @@ void main() {
     testWidgets('declining the balance advice leaves everything in place', (
       tester,
     ) async {
-      await tester.runAsync(() async {
-        await insertPlan();
-        await schedule('easy', today, workoutId: 'w-easy');
-        await schedule('long', tomorrow, workoutId: 'w-long');
-      });
+      await insertPlan();
+      await schedule('easy', today, workoutId: 'w-easy');
+      await schedule('long', tomorrow, workoutId: 'w-long');
       await pumpCalendar(tester);
 
       await pickDate(tester, tomorrow);
       await tester.tap(find.text('Cancel'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final rows = await query(tester, 'scheduled_runs', orderBy: 'id');
+      final rows = await db.query('scheduled_runs', orderBy: 'id');
       expect(
         {for (final r in rows) r['id']: r['date']},
         {'easy': dateKey(today), 'long': dateKey(tomorrow)},
@@ -691,18 +602,16 @@ void main() {
     });
 
     testWidgets('"move anyway" overrides the advice', (tester) async {
-      await tester.runAsync(() async {
-        await insertPlan();
-        await schedule('easy', today, workoutId: 'w-easy');
-        await schedule('long', tomorrow, workoutId: 'w-long');
-      });
+      await insertPlan();
+      await schedule('easy', today, workoutId: 'w-easy');
+      await schedule('long', tomorrow, workoutId: 'w-long');
       await pumpCalendar(tester);
 
       await pickDate(tester, tomorrow);
       await tester.tap(find.text('Move anyway'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final rows = await query(tester, 'scheduled_runs', orderBy: 'id');
+      final rows = await db.query('scheduled_runs', orderBy: 'id');
       expect(
         {for (final r in rows) r['id']: r['date']},
         {'easy': dateKey(tomorrow), 'long': dateKey(tomorrow)},
@@ -713,10 +622,8 @@ void main() {
   testWidgets('completed runs list their title or the activity kind', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await insertRun('titled', today, title: 'Parkrun');
-      await insertRun('bike', today, type: 'stationary_bike', meters: 0);
-    });
+    await insertRun('titled', today, title: 'Parkrun');
+    await insertRun('bike', today, type: 'stationary_bike', meters: 0);
     await pumpCalendar(tester);
 
     expect(find.text('Parkrun'), findsOneWidget);
@@ -727,19 +634,15 @@ void main() {
   testWidgets('a failed load shows an error that retry recovers from', (
     tester,
   ) async {
-    await tester.runAsync(
-      () => db.execute('ALTER TABLE scheduled_runs RENAME TO scheduled_x'),
-    );
+    await db.execute('ALTER TABLE scheduled_runs RENAME TO scheduled_x');
     await pumpCalendar(tester);
 
     expect(find.text('Could not load your data.'), findsOneWidget);
     expect(find.text('Create Workout'), findsNothing);
 
-    await tester.runAsync(
-      () => db.execute('ALTER TABLE scheduled_x RENAME TO scheduled_runs'),
-    );
+    await db.execute('ALTER TABLE scheduled_x RENAME TO scheduled_runs');
     await tester.tap(find.byKey(const Key('load-error-retry')));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Could not load your data.'), findsNothing);
     expect(find.text('Create Workout'), findsOneWidget);
   });

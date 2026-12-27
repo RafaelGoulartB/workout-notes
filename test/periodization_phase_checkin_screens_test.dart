@@ -63,8 +63,6 @@ class _HostState extends State<_Host> {
 void main() {
   late Database db;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     db = await installTestDb();
     // Routine "r1" (PPL) is the one the phase targets link to.
@@ -140,15 +138,6 @@ void main() {
     return (plan, phases.first);
   }
 
-  Future<void> settle(WidgetTester tester, {int rounds = 10}) async {
-    for (var i = 0; i < rounds; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
-
   void useTallPhone(WidgetTester tester) {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
@@ -172,8 +161,7 @@ void main() {
       ),
     );
     await tester.tap(find.text('open-screen'));
-    await tester.pump();
-    await settle(tester);
+    await tester.pumpAndSettle();
     return results;
   }
 
@@ -181,14 +169,12 @@ void main() {
     testWidgets('shows the phase, its grouped targets and the current week', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target(label: 'Deload')),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target(label: 'Deload'));
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Cutting'), findsWidgets);
       expect(find.text('WEEK 4 OF 6'), findsOneWidget);
@@ -218,9 +204,7 @@ void main() {
 
     testWidgets('is localized in Portuguese', (tester) async {
       Intl.defaultLocale = 'pt';
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(
@@ -228,7 +212,7 @@ void main() {
           locale: 'pt',
         ),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('SEMANA 4 DE 6'), findsOneWidget);
       expect(find.text('METAS DA FASE'), findsOneWidget);
@@ -240,36 +224,34 @@ void main() {
     testWidgets('a phase without targets invites the user to set them', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(seedPlan))!;
+      final (plan, phase) = await seedPlan();
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.textContaining('No targets yet'), findsOneWidget);
 
       // Tapping the card opens the phase editor.
       await tester.tap(find.textContaining('No targets yet'));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Edit phase'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('a week that has not started offers no review', (tester) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('This week has not started yet.'), findsNothing);
       await tester.ensureVisible(find.byKey(const Key('phaseWeekTile5')));
       await tester.tap(find.byKey(const Key('phaseWeekTile5')));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('This week has not started yet.'), findsOneWidget);
       expect(find.byKey(const Key('phaseWeekReview')), findsNothing);
@@ -277,7 +259,7 @@ void main() {
 
       // A finished week goes back to the review button.
       await tester.tap(find.byKey(const Key('phaseWeekTile0')));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('This week has not started yet.'), findsNothing);
       expect(find.byKey(const Key('phaseWeekReview')), findsOneWidget);
       expect(find.text('Strength workouts'), findsOneWidget);
@@ -287,27 +269,23 @@ void main() {
     testWidgets('reviewing a week saves it and shows the summary', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       final results = await openFromHost(
         tester,
         PeriodizationPhaseScreen(plan: plan, phase: phase),
       );
 
       await tester.tap(find.byKey(const Key('phaseWeekReview')));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('CALCULATED SUMMARY'), findsOneWidget);
 
       await tester.tap(_semantics('Energy 5/5'));
       await tester.pump();
       expect(find.text('5/5'), findsOneWidget);
       await tester.tap(find.text('Save review'));
-      await settle(tester, rounds: 14);
+      await tester.pumpAndSettle();
 
-      final rows = (await tester.runAsync(
-        () => db.query('periodization_checkins'),
-      ))!;
+      final rows = await db.query('periodization_checkins');
       expect(rows, hasLength(1));
       expect(rows.single['energy'], 5);
       expect(rows.single['decision'], 'maintain');
@@ -327,36 +305,34 @@ void main() {
       // Leaving the phase reports that something changed.
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
       navigator.maybePop();
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(results, [true]);
     });
 
     testWidgets('ending the phase from a review asks and shortens it', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('phaseWeekReview')));
-      await settle(tester);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('End phase early'));
       await tester.pump();
       await tester.tap(find.text('Save review'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('End phase this week?'), findsOneWidget);
       await tester.tap(find.text('End phase'));
-      await settle(tester, rounds: 14);
+      await tester.pumpAndSettle();
 
-      final phases = (await tester.runAsync(
-        () => DatabaseHelper.instance.periodizationRepo.getPhases(plan.id),
-      ))!;
+      final phases = (await DatabaseHelper.instance.periodizationRepo.getPhases(
+        plan.id,
+      ));
       // Today is in week 4, so the phase now ends there and Bulking moved up.
       expect(phases.first.totalWeeks, 4);
       expect(phases.first.endDate, addDays(phaseStart, 4 * 7 - 1));
@@ -366,14 +342,12 @@ void main() {
     testWidgets('the menu ends the phase this week after confirming', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
@@ -381,10 +355,10 @@ void main() {
       await tester.pumpAndSettle();
       // Declining changes nothing.
       await tester.tap(find.text('Cancel'));
-      await settle(tester);
-      var phases = (await tester.runAsync(
-        () => DatabaseHelper.instance.periodizationRepo.getPhases(plan.id),
-      ))!;
+      await tester.pumpAndSettle();
+      var phases = (await DatabaseHelper.instance.periodizationRepo.getPhases(
+        plan.id,
+      ));
       expect(phases.first.totalWeeks, 6);
 
       await tester.tap(find.byType(PopupMenuButton<String>));
@@ -392,10 +366,10 @@ void main() {
       await tester.tap(find.text('End phase this week'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('End phase'));
-      await settle(tester, rounds: 14);
-      phases = (await tester.runAsync(
-        () => DatabaseHelper.instance.periodizationRepo.getPhases(plan.id),
-      ))!;
+      await tester.pumpAndSettle();
+      phases = (await DatabaseHelper.instance.periodizationRepo.getPhases(
+        plan.id,
+      ));
       expect(phases.first.totalWeeks, 4);
       // The tile strip follows the shortened phase.
       expect(find.byKey(const Key('phaseWeekTile4')), findsNothing);
@@ -405,9 +379,7 @@ void main() {
     testWidgets('deleting a phase removes it and closes the screen', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target());
       final results = await openFromHost(
         tester,
         PeriodizationPhaseScreen(plan: plan, phase: phase),
@@ -419,11 +391,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Delete “Cutting”?'), findsOneWidget);
       await tester.tap(find.text('Delete'));
-      await settle(tester, rounds: 14);
+      await tester.pumpAndSettle();
 
-      final phases = (await tester.runAsync(
-        () => DatabaseHelper.instance.periodizationRepo.getPhases(plan.id),
-      ))!;
+      final phases = (await DatabaseHelper.instance.periodizationRepo.getPhases(
+        plan.id,
+      ));
       expect(phases.map((p) => p.name), ['Bulking']);
       expect(results, [true]);
     });
@@ -431,14 +403,12 @@ void main() {
     testWidgets('a single-phase plan cannot delete its only phase', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target(), twoPhases: false),
-      ))!;
+      final (plan, phase) = await seedPlan(seed: target(), twoPhases: false);
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
@@ -447,13 +417,11 @@ void main() {
     });
 
     testWidgets('a phase deleted elsewhere closes the screen', (tester) async {
-      final (plan, phase) = (await tester.runAsync(seedPlan))!;
-      await tester.runAsync(
-        () => db.delete(
-          'periodization_phases',
-          where: 'id = ?',
-          whereArgs: [phase.id],
-        ),
+      final (plan, phase) = await seedPlan();
+      await db.delete(
+        'periodization_phases',
+        where: 'id = ?',
+        whereArgs: [phase.id],
       );
       final results = await openFromHost(
         tester,
@@ -466,41 +434,30 @@ void main() {
     testWidgets('a failed load shows an error that retry recovers from', (
       tester,
     ) async {
-      final (plan, phase) = (await tester.runAsync(
-        () => seedPlan(seed: target()),
-      ))!;
-      await tester.runAsync(
-        () => db.execute('ALTER TABLE phase_targets RENAME TO phase_targets_x'),
-      );
+      final (plan, phase) = await seedPlan(seed: target());
+      await db.execute('ALTER TABLE phase_targets RENAME TO phase_targets_x');
       useTallPhone(tester);
       await tester.pumpWidget(
         _app(PeriodizationPhaseScreen(plan: plan, phase: phase)),
       );
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Could not load your data.'), findsOneWidget);
       expect(find.text('No targets yet.'), findsNothing);
 
-      await tester.runAsync(
-        () => db.execute('ALTER TABLE phase_targets_x RENAME TO phase_targets'),
-      );
+      await db.execute('ALTER TABLE phase_targets_x RENAME TO phase_targets');
       await tester.tap(find.byKey(const Key('load-error-retry')));
-      await settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Could not load your data.'), findsNothing);
       expect(find.text('WEEK 4 OF 6'), findsOneWidget);
     });
   });
 
   group('PeriodizationCheckinScreen', () {
-    Future<PeriodizationPhase> phaseOf(WidgetTester tester) async =>
-        (await tester.runAsync(() async => (await seedPlan()).$2))!;
-
     testWidgets('renders the summary and saves ratings, decision and notes', (
       tester,
     ) async {
-      final phase = (await tester.runAsync(
-        () async => (await seedPlan(seed: target())).$2,
-      ))!;
+      final phase = (await seedPlan(seed: target())).$2;
       final results = await openFromHost(
         tester,
         PeriodizationCheckinScreen(phase: phase),
@@ -525,11 +482,9 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), '  Slept badly  ');
       await tester.tap(find.text('Save review'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final rows = (await tester.runAsync(
-        () => db.query('periodization_checkins'),
-      ))!;
+      final rows = await db.query('periodization_checkins');
       expect(rows, hasLength(1));
       expect(rows.single['energy'], 5);
       expect(rows.single['hunger'], 1);
@@ -546,22 +501,20 @@ void main() {
     testWidgets('an existing review is loaded and updated in place', (
       tester,
     ) async {
-      final phase = await phaseOf(tester);
+      final phase = (await seedPlan()).$2;
       final weekStart = addDays(phaseStart, 7);
-      await tester.runAsync(
-        () => DatabaseHelper.instance.periodizationRepo.saveCheckin(
-          PeriodizationCheckin(
-            id: 'checkin-1',
-            phaseId: phase.id,
-            weekStart: weekStart,
-            energy: 2,
-            hunger: 4,
-            recovery: 5,
-            performance: 'worse',
-            decision: PeriodizationDecision.endPhase,
-            notes: 'Tough week',
-            createdAt: DateTime(2026, 1, 1),
-          ),
+      await DatabaseHelper.instance.periodizationRepo.saveCheckin(
+        PeriodizationCheckin(
+          id: 'checkin-1',
+          phaseId: phase.id,
+          weekStart: weekStart,
+          energy: 2,
+          hunger: 4,
+          recovery: 5,
+          performance: 'worse',
+          decision: PeriodizationDecision.endPhase,
+          notes: 'Tough week',
+          createdAt: DateTime(2026, 1, 1),
         ),
       );
       final results = await openFromHost(
@@ -578,11 +531,9 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), '   ');
       await tester.tap(find.text('Save review'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
-      final rows = (await tester.runAsync(
-        () => db.query('periodization_checkins'),
-      ))!;
+      final rows = await db.query('periodization_checkins');
       expect(rows, hasLength(1));
       expect(rows.single['id'], 'checkin-1');
       expect(rows.single['energy'], 2);
@@ -596,52 +547,46 @@ void main() {
     testWidgets('a mid-week date reviews the week starting on its Monday', (
       tester,
     ) async {
-      final phase = await phaseOf(tester);
+      final phase = (await seedPlan()).$2;
       final wednesday = addDays(phaseStart, 2);
       await openFromHost(
         tester,
         PeriodizationCheckinScreen(phase: phase, weekStart: wednesday),
       );
       await tester.tap(find.text('Save review'));
-      await settle(tester);
-      final rows = (await tester.runAsync(
-        () => db.query('periodization_checkins'),
-      ))!;
+      await tester.pumpAndSettle();
+      final rows = await db.query('periodization_checkins');
       expect(rows.single['week_start'], dateKey(phaseStart));
     });
 
     testWidgets('shows the workout target and the logged weight change', (
       tester,
     ) async {
-      final phase = (await tester.runAsync(
-        () async => (await seedPlan(
-          seed: PeriodizationTarget(
-            id: '',
-            phaseId: '',
-            version: 0,
-            validFrom: DateTime(2000),
-            calories: 2400,
-            workoutsPerWeek: 4,
-            createdAt: DateTime(2000),
-          ),
-        )).$2,
-      ))!;
+      final phase = ((await seedPlan(
+        seed: PeriodizationTarget(
+          id: '',
+          phaseId: '',
+          version: 0,
+          validFrom: DateTime(2000),
+          calories: 2400,
+          workoutsPerWeek: 4,
+          createdAt: DateTime(2000),
+        ),
+      )).$2);
       final weekStart = addDays(phaseStart, 7);
-      await tester.runAsync(() async {
-        await db.insert('body_measurements', {
-          'id': 'w1',
-          'date': dateKey(weekStart),
-          'type': 'weight',
-          'value': 90.0,
-          'created_at': '${dateKey(weekStart)}T07:00:00',
-        });
-        await db.insert('body_measurements', {
-          'id': 'w2',
-          'date': dateKey(addDays(weekStart, 5)),
-          'type': 'weight',
-          'value': 89.4,
-          'created_at': '${dateKey(addDays(weekStart, 5))}T07:00:00',
-        });
+      await db.insert('body_measurements', {
+        'id': 'w1',
+        'date': dateKey(weekStart),
+        'type': 'weight',
+        'value': 90.0,
+        'created_at': '${dateKey(weekStart)}T07:00:00',
+      });
+      await db.insert('body_measurements', {
+        'id': 'w2',
+        'date': dateKey(addDays(weekStart, 5)),
+        'type': 'weight',
+        'value': 89.4,
+        'created_at': '${dateKey(addDays(weekStart, 5))}T07:00:00',
       });
       await openFromHost(
         tester,
@@ -655,7 +600,7 @@ void main() {
     testWidgets('saving outside the phase keeps the screen and says so', (
       tester,
     ) async {
-      final phase = await phaseOf(tester);
+      final phase = (await seedPlan()).$2;
       final results = await openFromHost(
         tester,
         PeriodizationCheckinScreen(
@@ -665,7 +610,7 @@ void main() {
       );
 
       await tester.tap(find.text('Save review'));
-      await settle(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Could not save.'), findsOneWidget);
       expect(find.byType(PeriodizationCheckinScreen), findsOneWidget);
@@ -673,15 +618,12 @@ void main() {
       // The button is usable again after the failure.
       final button = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(button.onPressed, isNotNull);
-      expect(
-        (await tester.runAsync(() => db.query('periodization_checkins')))!,
-        isEmpty,
-      );
+      expect((await db.query('periodization_checkins')), isEmpty);
     });
 
     testWidgets('is localized in Portuguese', (tester) async {
       Intl.defaultLocale = 'pt';
-      final phase = await phaseOf(tester);
+      final phase = (await seedPlan()).$2;
       await openFromHost(
         tester,
         PeriodizationCheckinScreen(phase: phase),
@@ -697,12 +639,10 @@ void main() {
     testWidgets('a failed load shows an error without a save button', (
       tester,
     ) async {
-      final phase = await phaseOf(tester);
-      await tester.runAsync(
-        () => db.execute(
-          'ALTER TABLE periodization_checkins '
-          'RENAME TO periodization_checkins_x',
-        ),
+      final phase = (await seedPlan()).$2;
+      await db.execute(
+        'ALTER TABLE periodization_checkins '
+        'RENAME TO periodization_checkins_x',
       );
       await openFromHost(tester, PeriodizationCheckinScreen(phase: phase));
 
