@@ -1,172 +1,86 @@
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
 
+NutritionGoalSuggestion suggest({
+  double weight = 80,
+  double height = 175,
+  int age = 30,
+  bool isMale = true,
+  ActivityLevel activity = ActivityLevel.moderate,
+  NutritionMacroRatios? ratios,
+}) => suggestNutritionGoal(
+  weightKg: weight,
+  heightCm: height,
+  ageYears: age,
+  isMale: isMale,
+  activity: activity,
+  macroRatios: ratios,
+);
+
 void main() {
-  group('suggestNutritionGoal (Mifflin-St Jeor, maintenance-only)', () {
-    test('BMR matches the formula for males', () {
-      // 10*80 + 6.25*175 - 5*30 + 5 = 800 + 1093.75 - 150 + 5 = 1748.75
-      final suggestion = suggestNutritionGoal(
-        weightKg: 80,
-        heightCm: 175,
-        ageYears: 30,
-        isMale: true,
-        activity: ActivityLevel.moderate,
-      );
-      expect(suggestion.bmr, 1749);
-    });
-
-    test('BMR uses the -161 adjustment for females', () {
-      final male = suggestNutritionGoal(
-        weightKg: 60,
-        heightCm: 165,
-        ageYears: 25,
-        isMale: true,
-        activity: ActivityLevel.moderate,
-      );
-      final female = suggestNutritionGoal(
-        weightKg: 60,
-        heightCm: 165,
-        ageYears: 25,
-        isMale: false,
-        activity: ActivityLevel.moderate,
-      );
-      expect(female.bmr, male.bmr - 166);
-    });
-
-    test('TDEE scales BMR by the activity factor', () {
-      const bmrRaw = 10 * 70 + 6.25 * 170 - 5 * 30 + 5; // 1617.5
-      final sedentary = suggestNutritionGoal(
-        weightKg: 70,
-        heightCm: 170,
-        ageYears: 30,
-        isMale: true,
-        activity: ActivityLevel.sedentary,
-      );
-      final active = suggestNutritionGoal(
-        weightKg: 70,
-        heightCm: 170,
-        ageYears: 30,
-        isMale: true,
-        activity: ActivityLevel.active,
-      );
-      expect(sedentary.bmr, bmrRaw.roundToDouble());
-      expect(sedentary.tdee, (bmrRaw * 1.2).roundToDouble());
-      expect(active.tdee, (bmrRaw * 1.725).roundToDouble());
-      expect(active.tdee, greaterThan(sedentary.tdee));
-    });
-
-    test('always returns maintenance: goal calories equal the TDEE', () {
-      final suggestion = suggestNutritionGoal(
-        weightKg: 75,
-        heightCm: 180,
-        ageYears: 28,
-        isMale: true,
-        activity: ActivityLevel.moderate,
-      );
-      expect(suggestion.calories, suggestion.tdee);
-      expect(suggestion.tdee, greaterThan(suggestion.bmr));
-    });
-
-    test('macro split: protein and fat follow g/kg, carbs absorb the rest', () {
-      final suggestion = suggestNutritionGoal(
-        weightKg: 80,
-        heightCm: 175,
-        ageYears: 30,
-        isMale: true,
-        activity: ActivityLevel.moderate,
-      );
-      // Maintenance defaults: 1.8 g/kg protein, 1.0 g/kg fat.
-      expect(suggestion.proteinG, (80 * 1.8).roundToDouble());
-      expect(suggestion.fatG, (80 * 1.0).roundToDouble());
-      final expectedCarbs =
-          ((suggestion.calories -
-                      suggestion.proteinG * 4 -
-                      suggestion.fatG * 9) /
-                  4)
-              .clamp(0, double.infinity)
-              .roundToDouble();
-      expect(suggestion.carbsG, expectedCarbs);
-    });
-
-    test('custom macro ratios override the defaults', () {
-      final suggestion = suggestNutritionGoal(
-        weightKg: 80,
-        heightCm: 175,
-        ageYears: 30,
-        isMale: true,
-        activity: ActivityLevel.moderate,
-        macroRatios: const NutritionMacroRatios(
-          proteinPerKg: 2.1,
-          fatPerKg: 0.7,
-        ),
-      );
-
-      expect(suggestion.proteinG, 168);
-      expect(suggestion.fatG, 56);
-      expect(
-        suggestion.carbsG,
-        ((suggestion.calories - 168 * 4 - 56 * 9) / 4).roundToDouble(),
-      );
-    });
-
-    test('rejects non-positive custom macro ratios', () {
-      expect(
-        () => suggestNutritionGoal(
-          weightKg: 80,
-          heightCm: 175,
-          ageYears: 30,
-          isMale: true,
-          activity: ActivityLevel.moderate,
-          macroRatios: const NutritionMacroRatios(proteinPerKg: 0, fatPerKg: 1),
-        ),
-        throwsArgumentError,
-      );
-    });
-
-    test('carbs never go negative even for a heavy fat/protein split', () {
-      final suggestion = suggestNutritionGoal(
-        weightKg: 120,
-        heightCm: 160,
-        ageYears: 60,
-        isMale: false,
-        activity: ActivityLevel.sedentary,
-      );
-      expect(suggestion.carbsG, greaterThanOrEqualTo(0));
-    });
-
-    test('rejects non-positive inputs', () {
-      expect(
-        () => suggestNutritionGoal(
-          weightKg: 0,
-          heightCm: 170,
-          ageYears: 30,
-          isMale: true,
-          activity: ActivityLevel.moderate,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => suggestNutritionGoal(
-          weightKg: 70,
-          heightCm: -10,
-          ageYears: 30,
-          isMale: true,
-          activity: ActivityLevel.moderate,
-        ),
-        throwsArgumentError,
-      );
-    });
+  test('calculates maintenance and macros before rounding', () {
+    final goal = suggest();
+    expect(goal.bmr, 1749);
+    expect(goal.tdee, 2711);
+    expect((goal.proteinG, goal.fatG, goal.carbsG), (144, 80, 354));
+    expect(suggest(isMale: false).bmr, goal.bmr - 166);
+    expect(suggest(activity: ActivityLevel.sedentary).tdee, 2099);
+    expect(suggest(activity: ActivityLevel.active).tdee, 3017);
   });
 
-  group('NutritionAdjustment', () {
-    test('kind is derived from the percent sign', () {
-      expect(NutritionAdjustment.kindForPercent(-15), NutritionObjective.cut);
+  test('custom protein and fat leave the remaining energy for carbs', () {
+    final goal = suggest(
+      ratios: const NutritionMacroRatios(proteinPerKg: 2.1, fatPerKg: 0.7),
+    );
+    expect((goal.proteinG, goal.fatG, goal.carbsG), (168, 56, 384));
+    expect(
+      goal.proteinG * 4 + goal.fatG * 9 + goal.carbsG * 4,
+      closeTo(goal.tdee, 2),
+    );
+  });
+
+  test('distinguishes zero carbs from an over-budget split', () {
+    NutritionGoalSuggestion split(double proteinPerKg) => suggest(
+      height: 176,
+      activity: ActivityLevel.sedentary,
+      ratios: NutritionMacroRatios(proteinPerKg: proteinPerKg, fatPerKg: 1.025),
+    );
+    // 342 g protein and 82 g fat exactly account for 2106 kcal.
+    final exact = split(4.275);
+    expect(exact.carbsG, 0);
+    expect(exact.hasMacroEnergyConflict, isFalse);
+    final excess = split(4.5);
+    expect(excess.carbsG, 0);
+    expect(excess.hasMacroEnergyConflict, isTrue);
+  });
+
+  test('rejects invalid profiles, energy estimates and macro ratios', () {
+    expect(() => suggest(weight: 0), throwsArgumentError);
+    expect(() => suggest(height: -10), throwsArgumentError);
+    expect(() => suggest(age: 0), throwsArgumentError);
+    expect(() => suggest(age: 500), throwsArgumentError);
+    expect(() => suggest(weight: double.nan), throwsArgumentError);
+    for (final invalid in [0.0, -1.0, double.infinity, double.nan]) {
       expect(
-        NutritionAdjustment.kindForPercent(0),
-        NutritionObjective.maintenance,
+        () => suggest(
+          ratios: NutritionMacroRatios(proteinPerKg: invalid, fatPerKg: 1),
+        ),
+        throwsArgumentError,
       );
-      expect(NutritionAdjustment.kindForPercent(12.5), NutritionObjective.bulk);
-    });
+      expect(
+        () => suggest(
+          ratios: NutritionMacroRatios(proteinPerKg: 2, fatPerKg: invalid),
+        ),
+        throwsArgumentError,
+      );
+    }
+  });
+
+  test('presets and custom adjustments use the sign of the percent', () {
+    for (final kind in NutritionObjective.values) {
+      expect(NutritionObjective.fromPercent(kind.defaultPercent), kind);
+    }
+    expect(NutritionObjective.fromPercent(-15), NutritionObjective.cut);
+    expect(NutritionObjective.fromPercent(12.5), NutritionObjective.bulk);
   });
 }

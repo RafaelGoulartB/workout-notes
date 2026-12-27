@@ -1,53 +1,18 @@
-import 'package:workout_notes/utils/macro_calculator.dart';
+/// Default adjustments for the goal picker. Custom percentages retain the
+/// objective that corresponds to the sign of the adjustment.
+enum NutritionObjective {
+  cut(-20),
+  maintenance(0),
+  bulk(10);
 
-/// Goal kind stored alongside a TDEE adjustment on [suggestNutritionGoal]
-/// consumers. The kind is derived from the adjustment sign: negative is a
-/// deficit (cut), zero is maintenance and positive is a surplus (bulk).
-enum NutritionObjective { cut, maintenance, bulk }
+  const NutritionObjective(this.defaultPercent);
+  final double defaultPercent;
 
-/// Default percentage adjustment applied to TDEE for each objective.
-/// Maintenance is exactly 0%, cut defaults to a 20% deficit and bulk
-/// to a 10% surplus. The UI lets the user override the percentage
-/// inline while keeping the kind label.
-class NutritionAdjustment {
-  final NutritionObjective kind;
-  final double percent;
-
-  const NutritionAdjustment({required this.kind, required this.percent});
-
-  static NutritionAdjustment defaultsFor(NutritionObjective kind) {
-    return switch (kind) {
-      NutritionObjective.cut => const NutritionAdjustment(
-        kind: NutritionObjective.cut,
-        percent: -20,
-      ),
-      NutritionObjective.maintenance => const NutritionAdjustment(
-        kind: NutritionObjective.maintenance,
-        percent: 0,
-      ),
-      NutritionObjective.bulk => const NutritionAdjustment(
-        kind: NutritionObjective.bulk,
-        percent: 10,
-      ),
-    };
+  static NutritionObjective fromPercent(double percent) {
+    if (percent < 0) return cut;
+    if (percent > 0) return bulk;
+    return maintenance;
   }
-
-  /// Kind implied by an arbitrary signed percentage, so stored goals can
-  /// never end up with a kind label contradicting its percent.
-  static NutritionObjective kindForPercent(double percent) {
-    if (percent < 0) return NutritionObjective.cut;
-    if (percent > 0) return NutritionObjective.bulk;
-    return NutritionObjective.maintenance;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is NutritionAdjustment &&
-      other.kind == kind &&
-      other.percent == percent;
-
-  @override
-  int get hashCode => Object.hash(kind, percent);
 }
 
 /// Protein and fat targets used to derive the daily macro split.
@@ -86,7 +51,6 @@ enum ActivityLevel {
 class NutritionGoalSuggestion {
   final double bmr;
   final double tdee;
-  final double calories;
   final double proteinG;
   final double carbsG;
   final double fatG;
@@ -94,20 +58,27 @@ class NutritionGoalSuggestion {
   const NutritionGoalSuggestion({
     required this.bmr,
     required this.tdee,
-    required this.calories,
     required this.proteinG,
     required this.carbsG,
     required this.fatG,
   });
+
+  /// Compare the rounded targets shown to the user.
+  bool get hasMacroEnergyConflict => proteinG * 4 + fatG * 9 > tdee;
 }
+
+/// Carbohydrates absorb any calories left after protein and fat.
+double remainingCarbs(double calories, double proteinG, double fatG) =>
+    ((calories - proteinG * 4 - fatG * 9) / 4)
+        .clamp(0, double.infinity)
+        .roundToDouble();
 
 /// Suggests the maintenance daily calories and macros for [weightKg] kg
 /// using the Mifflin-St Jeor equation.
 ///
 /// - BMR = 10×weight + 6.25×height − 5×age + adjustment (5 for males,
 ///   −161 for females).
-/// - TDEE = BMR × [activity].factor; the maintenance goal equals the
-///   TDEE (`calories == tdee`).
+/// - TDEE = BMR × the activity factor.
 /// - Macros: protein and fat follow g/kg ratios; carbohydrates absorb
 ///   the remaining energy (clamped at ≥ 0).
 ///
@@ -121,29 +92,24 @@ NutritionGoalSuggestion suggestNutritionGoal({
   required ActivityLevel activity,
   NutritionMacroRatios? macroRatios,
 }) {
-  if (weightKg <= 0 || heightCm <= 0 || ageYears <= 0) {
-    throw ArgumentError('weight, height and age must be positive');
-  }
+  final ratios = macroRatios ?? NutritionMacroRatios.defaults;
   final bmr =
       10 * weightKg + 6.25 * heightCm - 5 * ageYears + (isMale ? 5 : -161);
   final tdee = bmr * activity.factor;
-
-  final ratios = macroRatios ?? NutritionMacroRatios.defaults;
-  if (ratios.proteinPerKg <= 0 || ratios.fatPerKg <= 0) {
-    throw ArgumentError('macro ratios must be positive');
+  final protein = weightKg * ratios.proteinPerKg;
+  final fat = weightKg * ratios.fatPerKg;
+  for (final value in [weightKg, heightCm, ageYears, tdee, protein, fat]) {
+    if (!value.isFinite || value <= 0) {
+      throw ArgumentError(
+        'Profile, expenditure and macro ratios must be positive and finite',
+      );
+    }
   }
-  final macros = computeMacros(
-    calories: tdee,
-    proteinPerKg: ratios.proteinPerKg,
-    fatPerKg: ratios.fatPerKg,
-    weightKg: weightKg,
-  );
   return NutritionGoalSuggestion(
     bmr: bmr.roundToDouble(),
     tdee: tdee.roundToDouble(),
-    calories: tdee.roundToDouble(),
-    proteinG: macros.proteinG,
-    carbsG: macros.carbsG,
-    fatG: macros.fatG,
+    proteinG: protein.roundToDouble(),
+    carbsG: remainingCarbs(tdee, protein, fat),
+    fatG: fat.roundToDouble(),
   );
 }

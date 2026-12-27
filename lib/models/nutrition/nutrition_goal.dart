@@ -54,14 +54,17 @@ class NutritionGoal {
     this.isActive = true,
   });
 
-  /// The headline number shown on the dashboard (`calories` field,
-  /// i.e. the consumption goal). Falls back to the TDEE when no
-  /// adjustment is configured — the dashboard always sees a target.
-  double? get effectiveCalories {
-    if (calories != null) return calories;
-    if (tdee == null || adjustmentPercent == null) return null;
-    return tdee! * (1 + adjustmentPercent! / 100);
-  }
+  static bool isValidAdjustment(double percent) =>
+      percent > -100 && percent < 100;
+
+  /// The consumption target for a TDEE-based goal.
+  static double? adjustedCalories(double? tdee, double? percent) =>
+      tdee != null && tdee > 0 && percent != null
+      ? tdee * (1 + percent / 100)
+      : null;
+
+  double? get effectiveCalories =>
+      calories ?? adjustedCalories(tdee, adjustmentPercent);
 
   Map<String, dynamic> toMap() => {
     'id': id,

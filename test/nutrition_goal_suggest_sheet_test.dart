@@ -1,81 +1,71 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:workout_notes/database/database_helper.dart';
+import 'package:workout_notes/repositories/nutrition_repository.dart';
+import 'package:workout_notes/screens/nutrition/nutrition_settings_screen.dart';
 
-import 'package:workout_notes/repositories/body_measurement_repository.dart';
-import 'package:workout_notes/repositories/settings_repository.dart';
-import 'package:workout_notes/screens/nutrition/nutrition_goal_suggest_sheet.dart';
-
+import 'support/sql_capture.dart';
 import 'support/test_app.dart';
-
-class _BodyRepository extends BodyMeasurementRepository {
-  @override
-  Future<double?> getLatestWeightKg() async => 80;
-}
-
-class _MemorySettingsRepository extends SettingsRepository {
-  final values = <String, String>{
-    'nutrition_profile_sex': 'male',
-    'nutrition_profile_age': '23',
-    'nutrition_profile_height_cm': '179',
-    'nutrition_profile_activity': 'light',
-  };
-
-  @override
-  Future<String?> getSetting(String key) async => values[key];
-
-  @override
-  Future<void> setSetting(String key, String value) async {
-    values[key] = value;
-  }
-}
-
-Widget _app({
-  required BodyMeasurementRepository bodyRepository,
-  required SettingsRepository settingsRepository,
-  required NutritionGoalApplyCallback onApply,
-}) {
-  return TestApp.pt(
-    Scaffold(
-      body: Builder(
-        builder: (context) => Center(
-          child: FilledButton(
-            onPressed: () => NutritionGoalSuggestSheet.show(
-              context,
-              bodyRepo: bodyRepository,
-              settingsRepo: settingsRepository,
-              onApply: onApply,
-            ),
-            child: const Text('Abrir'),
-          ),
-        ),
-      ),
-    ),
-  );
-}
+import 'support/test_db.dart';
 
 void main() {
-  testWidgets('edits and persists macro ratios from the suggestion sheet', (
-    tester,
-  ) async {
+  late Database db;
+  late SqlLog log;
+  final app = DatabaseHelper.instance;
+  final apply = find.widgetWithText(FilledButton, 'Aplicar gasto diário');
+
+  setUp(() async {
+    (db, log) = await installCountingTestDb();
+    await app.settingsRepo.setSettings({
+      'nutrition_profile_sex': 'male',
+      'nutrition_profile_age': '23',
+      'nutrition_profile_height_cm': '179',
+      'nutrition_profile_weight_kg': '75,5',
+      'nutrition_profile_activity': 'light',
+    });
+  });
+  tearDown(uninstallTestDb);
+
+  Future<void> open(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final settings = _MemorySettingsRepository();
-    double? appliedProtein;
+    log.clear();
     await tester.pumpWidget(
-      _app(
-        bodyRepository: _BodyRepository(),
-        settingsRepository: settings,
-        onApply: (suggestion) => appliedProtein = suggestion.proteinG,
-      ),
+      TestApp.pt(NutritionSettingsScreen(repository: app.nutritionRepo)),
     );
-
-    await tester.tap(find.text('Abrir'));
     await tester.pumpAndSettle();
-    // The headline reports the maintenance expenditure (BMR × activity).
-    expect(find.text('2487 kcal'), findsOneWidget);
+    expect(
+      log.statements.where((s) => s == 'query nutrition_goals'),
+      hasLength(1),
+    );
+    final suggest = find.byIcon(Icons.calculate_outlined);
+    await tester.scrollUntilVisible(suggest, 250);
+    await tester.pumpAndSettle();
+    log.clear();
+    await tester.tap(suggest);
+    await tester.pumpAndSettle();
+    expect(log.reads, 2); // Latest body weight and profile settings.
+  }
 
-    // The objective selector is gone: the sheet only estimates maintenance.
+  testWidgets('latest weight wins and all profile edits commit together', (
+    tester,
+  ) async {
+    await db.insert('body_measurements', {
+      'id': 'w',
+      'type': 'weight',
+      'value': 80.0,
+      'unit': 'kg',
+      'date': '2026-09-11',
+      'created_at': '2026-09-11',
+    });
+    final previous = await app.nutritionRepo.saveGoal(
+      tdee: 2000,
+      adjustmentKind: 'cut',
+      adjustmentPercent: -10,
+    );
+    await open(tester);
+    expect(find.text('2487 kcal'), findsOneWidget);
     expect(find.text('Déficit'), findsNothing);
     expect(find.text('Superávit'), findsNothing);
     expect(find.text('Objetivo'), findsNothing);
@@ -84,56 +74,58 @@ void main() {
       find.text('Carboidratos usam as calorias restantes.'),
       findsOneWidget,
     );
-
-    // Profile fields come first (age, height, weight); protein is fourth.
-    final proteinField = find.byType(TextField).at(3);
-    await tester.enterText(proteinField, '2,0');
+    final protein = find.byType(TextField).at(3);
+    await tester.enterText(protein, '8');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(protein, '2,0');
     await tester.pump();
     expect(find.text('160 g'), findsOneWidget);
 
-    final applyButton = find.widgetWithText(
-      FilledButton,
-      'Aplicar gasto diário',
-    );
-    await tester.ensureVisible(applyButton);
-    await tester.tap(applyButton);
+    await db.execute("""
+      CREATE TRIGGER fail_profile BEFORE INSERT ON app_settings
+      WHEN NEW.key = 'nutrition_profile_macro_fat_g_kg'
+      BEGIN SELECT RAISE(ABORT, 'fail last setting'); END
+    """);
+    await tester.tap(apply);
     await tester.pumpAndSettle();
-
-    expect(appliedProtein, 160);
-    expect(settings.values['nutrition_profile_macro_protein_g_kg'], '2.0');
-    expect(settings.values['nutrition_profile_macro_fat_g_kg'], '1.0');
-    // The legacy per-objective keys are no longer written.
+    expect((await app.nutritionRepo.getActiveGoal())?.id, previous.id);
+    expect(find.text('Meta sugerida aplicada'), findsNothing);
+    expect(find.text('Algo deu errado. Tente novamente.'), findsOneWidget);
+    final saved = await app.settingsRepo.getSettings();
+    expect(saved['nutrition_profile_weight_kg'], '75,5');
+    expect(saved.containsKey('nutrition_profile_macro_protein_g_kg'), isFalse);
+    await db.execute('DROP TRIGGER fail_profile');
+    log.clear();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    // Retire the old goal, insert its replacement and save the profile.
+    expect(log.writes, 3);
+    expect(find.text('Meta sugerida aplicada'), findsOneWidget);
+    final goal = (await app.nutritionRepo.getActiveGoal())!;
+    expect(goal.proteinG, 160);
+    expect(goal.adjustmentKind, 'cut');
+    expect(goal.adjustmentPercent, -10);
+    expect(goal.calories, closeTo(2487 * .9, .001));
+    expect(goal.carbsG, 220);
+    final updated = await app.settingsRepo.getSettings();
+    expect(updated['nutrition_profile_macro_protein_g_kg'], '2.0');
+    expect(updated['nutrition_profile_macro_fat_g_kg'], '1.0');
     expect(
-      settings.values.containsKey(
-        'nutrition_profile_macro_maintenance_protein_g_kg',
-      ),
+      updated.containsKey('nutrition_profile_macro_maintenance_protein_g_kg'),
       isFalse,
     );
   });
 
-  testWidgets('falls back to the legacy maintenance ratio keys', (
+  testWidgets('reads a comma-decimal profile and legacy maintenance ratios', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(430, 932));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final settings = _MemorySettingsRepository()
-      ..values['nutrition_profile_macro_maintenance_protein_g_kg'] = '2.4'
-      ..values['nutrition_profile_macro_maintenance_fat_g_kg'] = '0.9';
-    await tester.pumpWidget(
-      _app(
-        bodyRepository: _BodyRepository(),
-        settingsRepository: settings,
-        onApply: (_) {},
-      ),
-    );
-
-    await tester.tap(find.text('Abrir'));
-    await tester.pumpAndSettle();
-
-    // 80 kg × 2.4 g/kg = 192 g of protein in the preview.
-    expect(find.text('192 g'), findsOneWidget);
-    // 80 kg × 0.9 g/kg = 72 g of fat in the preview.
-    expect(find.text('72 g'), findsOneWidget);
+    await app.settingsRepo.setSettings({
+      'nutrition_profile_macro_maintenance_protein_g_kg': '2.4',
+      'nutrition_profile_macro_maintenance_fat_g_kg': '0.9',
+    });
+    await open(tester);
+    expect(find.text('181 g'), findsOneWidget);
+    expect(find.text('68 g'), findsOneWidget);
   });
 }

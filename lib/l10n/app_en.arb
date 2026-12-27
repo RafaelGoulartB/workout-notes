@@ -1265,7 +1265,6 @@
   "nutritionSuggestMacroEnergyError": "Protein and fat exceed the maintenance calories. Lower one of the values to apply.",
   "nutritionSuggestGoalPreview": "Maintenance expenditure",
   "nutritionSuggestApply": "Apply daily expenditure",
-  "nutritionSuggestApplied": "Daily expenditure (TDEE) applied",
 
   "nutritionProgressFiber": "Fiber",
   "nutritionProgressSugars": "Sugars",

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
+import 'package:workout_notes/screens/nutrition/nutrition_settings_controller.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
 
@@ -30,7 +32,9 @@ class _NumberEditorSheetState extends State<NumberEditorSheet> {
   void initState() {
     super.initState();
     _controller = TextEditingController(
-      text: widget.initial != null ? _format(widget.initial!) : '',
+      text: widget.initial != null
+          ? AppNumberFormat.exact(widget.initial!)
+          : '',
     );
   }
 
@@ -38,13 +42,6 @@ class _NumberEditorSheetState extends State<NumberEditorSheet> {
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  static String _format(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 
   void _submit() {
@@ -136,14 +133,6 @@ class _NumberEditorSheetState extends State<NumberEditorSheet> {
   }
 }
 
-/// Lightweight payload for the adjustment picker bottom sheet. The kind
-/// is derived from the percent sign (negative = cut, zero = maintenance,
-/// positive = bulk), so the two can never disagree.
-class AdjustmentDraft {
-  final double percent;
-  const AdjustmentDraft({required this.percent});
-}
-
 /// Bottom sheet that defines the deficit/surplus adjustment applied to
 /// the user's TDEE — this adjustment IS the daily calorie goal. The
 /// preset buttons set the default percent for each kind and the field
@@ -169,7 +158,7 @@ class _AdjustmentPickerSheetState extends State<AdjustmentPickerSheet> {
   void initState() {
     super.initState();
     _percentController = TextEditingController(
-      text: _formatPercentForEdit(widget.initialPercent),
+      text: AppNumberFormat.exact(widget.initialPercent),
     );
   }
 
@@ -181,54 +170,21 @@ class _AdjustmentPickerSheetState extends State<AdjustmentPickerSheet> {
 
   void _applyPreset(NutritionObjective kind) {
     setState(() {
-      _percentController.text = _formatPercentForEdit(
-        NutritionAdjustment.defaultsFor(kind).percent,
-      );
+      _percentController.text = AppNumberFormat.exact(kind.defaultPercent);
     });
-  }
-
-  double get _percent {
-    final raw = _percentController.text.trim().replaceAll(',', '.');
-    return double.tryParse(raw) ?? 0;
-  }
-
-  double? get _previewGoal {
-    final tdee = widget.tdee;
-    if (tdee == null || tdee <= 0) return null;
-    return tdee * (1 + _percent / 100);
-  }
-
-  void _submit() {
-    Navigator.of(context).pop(AdjustmentDraft(percent: _percent));
-  }
-
-  static String _formatPercentForEdit(double percent) {
-    if (percent == percent.roundToDouble()) {
-      return AppNumberFormat.decimal(percent, 0);
-    }
-    return AppNumberFormat.decimal(percent, 1);
-  }
-
-  static String _formatGoal(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
-  }
-
-  static String _formatPercentLabel(double percent) {
-    final rounded = percent.round();
-    if (rounded > 0) return '+${AppNumberFormat.decimal(rounded, 0)}%';
-    return '${AppNumberFormat.decimal(rounded, 0)}%';
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final percent = _percent;
-    final previewGoal = _previewGoal;
-    final derivedKind = NutritionAdjustment.kindForPercent(percent);
+    final raw = _percentController.text.trim().replaceAll(',', '.');
+    final percent = double.tryParse(raw);
+    final valid = percent != null && NutritionGoal.isValidAdjustment(percent);
+    final previewGoal = valid
+        ? NutritionGoal.adjustedCalories(widget.tdee, percent)
+        : null;
+    final derivedKind = valid ? NutritionObjective.fromPercent(percent) : null;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -289,13 +245,16 @@ class _AdjustmentPickerSheetState extends State<AdjustmentPickerSheet> {
                 decoration: InputDecoration(
                   labelText: loc.nutritionSettingsAdjustmentPercent,
                   suffixText: '%',
+                  errorText: valid || raw.isEmpty
+                      ? null
+                      : loc.nutritionInvalidNumber,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                   filled: true,
                 ),
               ),
-              if (previewGoal != null) ...[
+              if (previewGoal != null && percent != null) ...[
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -317,9 +276,9 @@ class _AdjustmentPickerSheetState extends State<AdjustmentPickerSheet> {
                       Expanded(
                         child: Text(
                           loc.nutritionGoalDerivedFromTdee(
-                            _formatGoal(previewGoal),
-                            _formatGoal(widget.tdee!),
-                            _formatPercentLabel(percent),
+                            AppNumberFormat.compact(previewGoal),
+                            AppNumberFormat.compact(widget.tdee!),
+                            NutritionSettingsController.formatPercent(percent),
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onPrimaryContainer,
@@ -333,7 +292,9 @@ class _AdjustmentPickerSheetState extends State<AdjustmentPickerSheet> {
               ],
               const SizedBox(height: 14),
               FilledButton(
-                onPressed: _submit,
+                onPressed: valid
+                    ? () => Navigator.of(context).pop(percent)
+                    : null,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                 ),
@@ -358,24 +319,6 @@ class AdjustmentOptionButton extends StatelessWidget {
     required this.selected,
     required this.onTap,
   });
-
-  static String _label(AppLocalizations loc, NutritionObjective kind) {
-    switch (kind) {
-      case NutritionObjective.cut:
-        return loc.nutritionSuggestObjectiveCut;
-      case NutritionObjective.maintenance:
-        return loc.nutritionSuggestObjectiveMaintenance;
-      case NutritionObjective.bulk:
-        return loc.nutritionSuggestObjectiveBulk;
-    }
-  }
-
-  static String _defaultPercent(NutritionObjective kind) {
-    final adjusted = NutritionAdjustment.defaultsFor(kind);
-    final rounded = adjusted.percent.round();
-    if (rounded > 0) return '+${AppNumberFormat.decimal(rounded, 0)}%';
-    return '${AppNumberFormat.decimal(rounded, 0)}%';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -404,7 +347,7 @@ class AdjustmentOptionButton extends StatelessWidget {
           child: Column(
             children: [
               Text(
-                _label(loc, kind),
+                kind.label(loc),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium?.copyWith(
@@ -414,7 +357,7 @@ class AdjustmentOptionButton extends StatelessWidget {
               ),
               const SizedBox(height: 1),
               Text(
-                _defaultPercent(kind),
+                NutritionSettingsController.formatPercent(kind.defaultPercent),
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: fg.withAlpha(190),
                 ),

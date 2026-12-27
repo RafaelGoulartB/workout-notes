@@ -131,14 +131,18 @@ class SavedMealCard extends StatelessWidget {
     final subtitle = <String>[
       if (meal.meal.mealType != null) _mealTypeLabel(loc, meal.meal.mealType!),
       if (meal.meal.portions != 1)
-        loc.nutritionSavedMealPortionsLabel(_format(meal.meal.portions)),
+        loc.nutritionSavedMealPortionsLabel(
+          AppNumberFormat.compact(meal.meal.portions),
+        ),
       if (totals?.calories != null)
-        loc.nutritionConsumedKcal(_format(totals!.calories!)),
+        loc.nutritionConsumedKcal(AppNumberFormat.compact(totals!.calories!)),
     ].join(' · ');
     final macros = <String>[
-      if (totals?.proteinG != null) 'P ${_format(totals!.proteinG!)} g',
-      if (totals?.carbsG != null) 'C ${_format(totals!.carbsG!)} g',
-      if (totals?.fatG != null) 'G ${_format(totals!.fatG!)} g',
+      if (totals?.proteinG != null)
+        'P ${AppNumberFormat.compact(totals!.proteinG!)} g',
+      if (totals?.carbsG != null)
+        'C ${AppNumberFormat.compact(totals!.carbsG!)} g',
+      if (totals?.fatG != null) 'G ${AppNumberFormat.compact(totals!.fatG!)} g',
     ].join(' · ');
 
     return Card(
@@ -241,12 +245,5 @@ class SavedMealCard extends StatelessWidget {
         return loc.nutritionMealSnacks;
     }
     return type;
-  }
-
-  static String _format(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }

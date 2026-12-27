@@ -1,43 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/repositories/body_measurement_repository.dart';
-import 'package:workout_notes/repositories/settings_repository.dart';
+import 'package:workout_notes/screens/nutrition/nutrition_settings_controller.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
+import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
-/// Callback invoked when the user applies the suggestion. The
-/// suggestion always carries the maintenance expenditure (TDEE) and
-/// its macro split; the deficit/surplus adjustment is configured
-/// separately in the nutrition settings.
-typedef NutritionGoalApplyCallback =
-    void Function(NutritionGoalSuggestion suggestion);
-
-/// Bottom sheet that estimates the maintenance daily calories (TDEE)
-/// and macros from the body profile using the Mifflin-St Jeor equation.
-/// The profile is persisted in `app_settings` under the
-/// `nutrition_profile_*` keys and the final values are handed back to
-/// the caller via [onApply].
+/// Estimates daily expenditure and macros, then saves the profile and
+/// adjusted goal together.
 class NutritionGoalSuggestSheet extends StatefulWidget {
-  final BodyMeasurementRepository bodyRepo;
-  final SettingsRepository settingsRepo;
-  final NutritionGoalApplyCallback onApply;
+  final NutritionSettingsController controller;
 
-  const NutritionGoalSuggestSheet({
-    super.key,
-    required this.bodyRepo,
-    required this.settingsRepo,
-    required this.onApply,
-  });
+  const NutritionGoalSuggestSheet({super.key, required this.controller});
 
   static Future<void> show(
-    BuildContext context, {
-    required BodyMeasurementRepository bodyRepo,
-    required SettingsRepository settingsRepo,
-    required NutritionGoalApplyCallback onApply,
-  }) {
+    BuildContext context,
+    NutritionSettingsController controller,
+  ) {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -45,11 +27,7 @@ class NutritionGoalSuggestSheet extends StatefulWidget {
       useSafeArea: true,
       builder: (_) => SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.9,
-        child: NutritionGoalSuggestSheet(
-          bodyRepo: bodyRepo,
-          settingsRepo: settingsRepo,
-          onApply: onApply,
-        ),
+        child: NutritionGoalSuggestSheet(controller: controller),
       ),
     );
   }
@@ -83,7 +61,9 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
   bool _isLoading = true;
   bool _isMale = true;
   ActivityLevel _activity = ActivityLevel.moderate;
-  NutritionGoalSuggestion? _suggestion;
+  bool _loadFailed = false;
+  bool _isSaving = false;
+  bool _saveFailed = false;
 
   @override
   void initState() {
@@ -101,58 +81,60 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
   }
 
   Future<void> _loadProfile() async {
+    if (_loadFailed) {
+      setState(() {
+        _loadFailed = false;
+        _isLoading = true;
+      });
+    }
+    final db = DatabaseHelper.instance;
     try {
-      final results = await Future.wait([
-        widget.bodyRepo.getLatestWeightKg(),
-        widget.settingsRepo.getSetting(_kSex),
-        widget.settingsRepo.getSetting(_kAge),
-        widget.settingsRepo.getSetting(_kHeight),
-        widget.settingsRepo.getSetting(_kWeight),
-        widget.settingsRepo.getSetting(_kActivity),
-        widget.settingsRepo.getSetting(_kMacroProtein),
-        widget.settingsRepo.getSetting(_kMacroFat),
-        widget.settingsRepo.getSetting(_kLegacyMacroProtein),
-        widget.settingsRepo.getSetting(_kLegacyMacroFat),
-      ]);
-      final latestWeight = results[0] as double?;
-      final sex = results[1] as String?;
-      final age = results[2] as String?;
-      final height = results[3] as String?;
-      final savedWeight = results[4] as String?;
-      final activity = results[5] as String?;
+      final (latestWeight, values) = await (
+        db.bodyMeasurementRepo.getLatestWeightKg(),
+        db.settingsRepo.getSettings(
+          keys: const [
+            _kSex,
+            _kAge,
+            _kHeight,
+            _kWeight,
+            _kActivity,
+            _kMacroProtein,
+            _kMacroFat,
+            _kLegacyMacroProtein,
+            _kLegacyMacroFat,
+          ],
+        ),
+      ).wait;
+      if (!mounted) return;
+      _isMale = (values[_kSex] ?? 'male') == 'male';
+      _ageController.text = values[_kAge] ?? '';
+      _heightController.text = values[_kHeight] ?? '';
+      _weightController.text =
+          latestWeight?.toString() ?? values[_kWeight] ?? '';
+      _activity = ActivityLevel.values.firstWhere(
+        (a) => a.name == values[_kActivity],
+        orElse: () => ActivityLevel.moderate,
+      );
+      final protein = values[_kMacroProtein] ?? values[_kLegacyMacroProtein];
+      final fat = values[_kMacroFat] ?? values[_kLegacyMacroFat];
+      if (protein != null && _parseNum(protein) != null) {
+        _macroControllers.protein.text = protein;
+      }
+      if (fat != null && _parseNum(fat) != null) {
+        _macroControllers.fat.text = fat;
+      }
+      setState(() => _isLoading = false);
+    } catch (error, stack) {
+      debugPrint(
+        'Failed to load the nutrition profile: ${error.runtimeType}\n$stack',
+      );
       if (!mounted) return;
       setState(() {
-        _isMale = sex == null || sex == 'male';
-        _ageController.text = age ?? '';
-        _heightController.text = height ?? '';
-        // The live body measurement wins over the saved profile value.
-        _weightController.text =
-            (latestWeight ?? double.tryParse(savedWeight ?? ''))?.toString() ??
-            '';
-        _activity = ActivityLevel.values.firstWhere(
-          (a) => a.name == activity,
-          orElse: () => ActivityLevel.moderate,
-        );
-        final protein = (results[6] as String?) ?? results[8] as String?;
-        final fat = (results[7] as String?) ?? results[9] as String?;
-        if (_parseNum(protein ?? '') != null) {
-          _macroControllers.protein.text = protein!;
-        }
-        if (_parseNum(fat ?? '') != null) {
-          _macroControllers.fat.text = fat!;
-        }
         _isLoading = false;
+        _loadFailed = true;
       });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
     }
-    _recompute();
   }
-
-  double? get _age => _parseInt(_ageController.text);
-  double? get _height => _parseNum(_heightController.text);
-  double? get _weight => _parseNum(_weightController.text);
 
   NutritionMacroRatios? get _ratios {
     final protein = _parseNum(_macroControllers.protein.text);
@@ -161,97 +143,77 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
     return NutritionMacroRatios(proteinPerKg: protein, fatPerKg: fat);
   }
 
-  bool get _hasCompleteProfile =>
-      _age != null && _height != null && _weight != null;
-
-  bool get _allRatiosValid => _ratios != null;
-
-  bool get _hasMacroEnergyConflict {
-    final age = _age;
-    final height = _height;
-    final weight = _weight;
-    final ratios = _ratios;
+  NutritionGoalSuggestion? _suggest(NutritionMacroRatios? ratios) {
+    final age = _parseNum(_ageController.text)?.toInt();
+    final height = _parseNum(_heightController.text);
+    final weight = _parseNum(_weightController.text);
     if (age == null || height == null || weight == null || ratios == null) {
-      return false;
+      return null;
     }
-    final suggestion = suggestNutritionGoal(
-      weightKg: weight,
-      heightCm: height,
-      ageYears: age.toInt(),
-      isMale: _isMale,
-      activity: _activity,
-      macroRatios: ratios,
-    );
-    return suggestion.proteinG * 4 + suggestion.fatG * 9 > suggestion.calories;
-  }
-
-  void _recompute() {
-    final age = _age;
-    final height = _height;
-    final weight = _weight;
-    final ratios = _ratios;
-    if (age == null || height == null || weight == null || ratios == null) {
-      setState(() => _suggestion = null);
-      return;
-    }
-    setState(() {
-      _suggestion = suggestNutritionGoal(
+    try {
+      return suggestNutritionGoal(
         weightKg: weight,
         heightCm: height,
-        ageYears: age.toInt(),
+        ageYears: age,
         isMale: _isMale,
         activity: _activity,
         macroRatios: ratios,
       );
-    });
+    } on ArgumentError {
+      // A partially typed profile can still yield a non-positive estimate.
+      return null;
+    }
   }
+
+  void _changed() => setState(() => _saveFailed = false);
 
   void _restoreCurrentMacroDefaults() {
-    const defaults = NutritionMacroRatios.defaults;
-    _macroControllers.protein.text = _formatRatio(defaults.proteinPerKg);
-    _macroControllers.fat.text = _formatRatio(defaults.fatPerKg);
-    _recompute();
+    _macroControllers.restoreDefaults();
+    _changed();
   }
 
-  Future<void> _apply() async {
-    final suggestion = _suggestion;
-    final ratios = _ratios;
-    if (suggestion == null || ratios == null || _hasMacroEnergyConflict) {
+  Future<void> _apply(
+    NutritionGoalSuggestion suggestion,
+    NutritionMacroRatios ratios,
+  ) async {
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+      _saveFailed = false;
+    });
+    try {
+      await widget.controller.applySuggestion(suggestion, {
+        _kSex: _isMale ? 'male' : 'female',
+        _kAge: _ageController.text.trim(),
+        _kHeight: _heightController.text.trim(),
+        _kWeight: _weightController.text.trim(),
+        _kActivity: _activity.name,
+        _kMacroProtein: ratios.proteinPerKg.toString(),
+        _kMacroFat: ratios.fatPerKg.toString(),
+      });
+    } catch (error, stack) {
+      debugPrint(
+        'Failed to apply the nutrition goal: ${error.runtimeType}\n$stack',
+      );
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _saveFailed = true;
+      });
       return;
     }
-    final loc = AppLocalizations.of(context)!;
-    final settings = widget.settingsRepo;
-    await settings.setSetting(_kSex, _isMale ? 'male' : 'female');
-    await settings.setSetting(_kAge, _ageController.text.trim());
-    await settings.setSetting(_kHeight, _heightController.text.trim());
-    await settings.setSetting(_kWeight, _weightController.text.trim());
-    await settings.setSetting(_kActivity, _activity.name);
-    await settings.setSetting(_kMacroProtein, ratios.proteinPerKg.toString());
-    await settings.setSetting(_kMacroFat, ratios.fatPerKg.toString());
-    if (!mounted) return;
-    widget.onApply(suggestion);
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    showAppSnack(
       context,
-    ).showSnackBar(SnackBar(content: Text(loc.nutritionSuggestApplied)));
+      AppLocalizations.of(context)!.nutritionSettingsGoalApplied,
+    );
+    Navigator.of(context).pop();
   }
 
   static double? _parseNum(String raw) {
-    final cleaned = raw.trim().replaceAll(',', '.');
-    final value = double.tryParse(cleaned);
-    if (value == null || value.isNaN || value.isInfinite || value <= 0) {
-      return null;
-    }
-    return value;
+    final value = double.tryParse(raw.trim().replaceAll(',', '.'));
+    return value != null && value.isFinite && value > 0 ? value : null;
   }
-
-  static double? _parseInt(String raw) {
-    final value = _parseNum(raw);
-    if (value == null) return null;
-    return value >= 1 ? value : null;
-  }
-
-  static String _formatRatio(double value) => AppNumberFormat.decimal(value, 1);
 
   static String _activityLabel(AppLocalizations loc, ActivityLevel level) {
     switch (level) {
@@ -272,11 +234,13 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final canApply =
-        _suggestion != null && _allRatiosValid && !_hasMacroEnergyConflict;
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
+    if (_loadFailed) return LoadErrorView(onRetry: _loadProfile);
+    final ratios = _ratios;
+    final suggestion = _suggest(ratios);
+    final conflict = suggestion?.hasMacroEnergyConflict ?? false;
 
     return Column(
       children: [
@@ -370,8 +334,8 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                         selected: {_isMale},
                         showSelectedIcon: false,
                         onSelectionChanged: (selection) {
-                          setState(() => _isMale = selection.first);
-                          _recompute();
+                          _isMale = selection.first;
+                          _changed();
                         },
                       ),
                       const SizedBox(height: 14),
@@ -382,7 +346,7 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                               controller: _ageController,
                               label: loc.nutritionSuggestAgeShort,
                               suffix: loc.nutritionSuggestYearsUnit,
-                              onChanged: (_) => _recompute(),
+                              onChanged: (_) => _changed(),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -391,7 +355,7 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                               controller: _heightController,
                               label: loc.nutritionSuggestHeightShort,
                               suffix: 'cm',
-                              onChanged: (_) => _recompute(),
+                              onChanged: (_) => _changed(),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -400,7 +364,7 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                               controller: _weightController,
                               label: loc.nutritionSuggestWeightShort,
                               suffix: 'kg',
-                              onChanged: (_) => _recompute(),
+                              onChanged: (_) => _changed(),
                             ),
                           ),
                         ],
@@ -449,8 +413,8 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                         ],
                         onChanged: (value) {
                           if (value == null) return;
-                          setState(() => _activity = value);
-                          _recompute();
+                          _activity = value;
+                          _changed();
                         },
                       ),
                     ],
@@ -459,26 +423,27 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
                 const SizedBox(height: 12),
                 _MacroConfigurationCard(
                   controllers: _macroControllers,
-                  onChanged: _recompute,
+                  onChanged: _changed,
                   onRestore: _restoreCurrentMacroDefaults,
                 ),
-                if (!_allRatiosValid || _hasMacroEnergyConflict) ...[
+                if (ratios == null || conflict) ...[
                   const SizedBox(height: 8),
                   AppBanner.warning(
-                    !_allRatiosValid
+                    ratios == null
                         ? loc.nutritionSuggestInvalidMacros
                         : loc.nutritionSuggestMacroEnergyError,
                   ),
                 ],
                 const SizedBox(height: 20),
-                if (_suggestion == null && !_hasCompleteProfile)
-                  AppBanner(loc.nutritionSuggestNoProfile)
-                else if (_suggestion != null)
-                  _SuggestionPreviewCard(suggestion: _suggestion!),
+                if (suggestion != null)
+                  _SuggestionPreviewCard(suggestion: suggestion)
+                else if (ratios != null)
+                  AppBanner(loc.nutritionSuggestNoProfile),
               ],
             ),
           ),
         ),
+        if (_saveFailed) AppBanner.warning(loc.commonSomethingWentWrong),
         Container(
           padding: EdgeInsets.fromLTRB(
             16,
@@ -500,7 +465,10 @@ class _NutritionGoalSuggestSheetState extends State<NutritionGoalSuggestSheet> {
             ],
           ),
           child: FilledButton.icon(
-            onPressed: canApply ? _apply : null,
+            onPressed:
+                suggestion == null || ratios == null || conflict || _isSaving
+                ? null
+                : () => _apply(suggestion, ratios),
             icon: const Icon(Icons.check_rounded),
             label: Text(loc.nutritionSuggestApply),
             style: FilledButton.styleFrom(
@@ -561,21 +529,17 @@ class _SurfaceCard extends StatelessWidget {
 }
 
 class _MacroRatioControllers {
-  final TextEditingController protein;
-  final TextEditingController fat;
+  final protein = TextEditingController();
+  final fat = TextEditingController();
 
-  _MacroRatioControllers({required this.protein, required this.fat});
+  _MacroRatioControllers.defaults() {
+    restoreDefaults();
+  }
 
-  factory _MacroRatioControllers.defaults() {
+  void restoreDefaults() {
     const defaults = NutritionMacroRatios.defaults;
-    return _MacroRatioControllers(
-      protein: TextEditingController(
-        text: AppNumberFormat.decimal(defaults.proteinPerKg, 1),
-      ),
-      fat: TextEditingController(
-        text: AppNumberFormat.decimal(defaults.fatPerKg, 1),
-      ),
-    );
+    protein.text = AppNumberFormat.decimal(defaults.proteinPerKg, 1);
+    fat.text = AppNumberFormat.decimal(defaults.fatPerKg, 1);
   }
 
   void dispose() {
@@ -778,7 +742,7 @@ class _SuggestionPreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            loc.nutritionConsumedKcal(_format(suggestion.tdee)),
+            loc.nutritionConsumedKcal(AppNumberFormat.compact(suggestion.tdee)),
             style: theme.textTheme.headlineMedium?.copyWith(
               fontWeight: FontWeight.w800,
               letterSpacing: -0.7,
@@ -793,7 +757,7 @@ class _SuggestionPreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 3),
           Text(
-            '${loc.nutritionSuggestBmr}: ${_format(suggestion.bmr)} kcal',
+            '${loc.nutritionSuggestBmr}: ${AppNumberFormat.compact(suggestion.bmr)} kcal',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -829,13 +793,6 @@ class _SuggestionPreviewCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _format(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 
@@ -884,7 +841,7 @@ class _MacroStat extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '${_format(value)} g',
+            '${AppNumberFormat.compact(value)} g',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -892,13 +849,6 @@ class _MacroStat extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _format(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 

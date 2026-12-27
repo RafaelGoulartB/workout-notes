@@ -1238,7 +1238,6 @@
   "nutritionSuggestMacroEnergyError": "Proteína e gordura ultrapassam as calorias de manutenção. Reduza um dos valores para aplicar.",
   "nutritionSuggestGoalPreview": "Gasto de manutenção",
   "nutritionSuggestApply": "Aplicar gasto diário",
-  "nutritionSuggestApplied": "Gasto diário (TDEE) aplicado",
 
   "nutritionProgressFiber": "Fibra",
   "nutritionProgressSugars": "Açúcares",

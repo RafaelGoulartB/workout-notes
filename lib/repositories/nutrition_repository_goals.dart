@@ -3,17 +3,7 @@ part of 'nutrition_repository.dart';
 /// The single active nutrition goal.
 extension NutritionRepositoryGoals on NutritionRepository {
   /// Returns the active goal or null when none is configured.
-  Future<NutritionGoal?> getActiveGoal() async {
-    final db = await this.db;
-    final rows = await db.query(
-      'nutrition_goals',
-      where: 'is_active = 1',
-      orderBy: 'updated_at DESC',
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return NutritionGoal.fromMap(rows.first);
-  }
+  Future<NutritionGoal?> getActiveGoal() async => getActiveGoalIn(await db);
 
   /// Stores a new active goal. Any previously active goal is marked
   /// inactive to enforce the "at most one" rule.
@@ -38,10 +28,11 @@ extension NutritionRepositoryGoals on NutritionRepository {
     double? tdee,
     String? adjustmentKind,
     double? adjustmentPercent,
+    Map<String, String>? profile,
   }) async {
     final db = await this.db;
-    return db.transaction(
-      (txn) => saveGoalIn(
+    return db.transaction((txn) async {
+      final goal = await saveGoalIn(
         txn,
         calories: calories,
         proteinG: proteinG,
@@ -50,8 +41,16 @@ extension NutritionRepositoryGoals on NutritionRepository {
         tdee: tdee,
         adjustmentKind: adjustmentKind,
         adjustmentPercent: adjustmentPercent,
-      ),
-    );
+      );
+      // A suggested goal and its profile must succeed or fail together.
+      if (profile != null) {
+        await DatabaseHelper.instance.settingsRepo.setSettings(
+          profile,
+          executor: txn,
+        );
+      }
+      return goal;
+    });
   }
 
   /// [saveGoal] on an explicit executor, so callers can fold it into their own
@@ -68,13 +67,8 @@ extension NutritionRepositoryGoals on NutritionRepository {
     String? adjustmentKind,
     double? adjustmentPercent,
   }) async {
-    // Derive the goal calories from TDEE + adjustment when the caller
-    // configured the goal via the new TDEE-driven flow.
-    final tdeeDriven = tdee != null && tdee > 0 && adjustmentPercent != null;
-    final derivedCalories = tdeeDriven
-        ? tdee * (1 + adjustmentPercent / 100)
-        : null;
-    final resolvedCalories = calories ?? derivedCalories;
+    final resolvedCalories =
+        calories ?? NutritionGoal.adjustedCalories(tdee, adjustmentPercent);
 
     if ((resolvedCalories ?? 0) <= 0 &&
         (proteinG ?? 0) <= 0 &&
@@ -98,11 +92,7 @@ extension NutritionRepositoryGoals on NutritionRepository {
     // A deficit adjustment is negative by design, so it only needs a sane
     // band rather than the non-negative rule above.
     final percent = adjustmentPercent;
-    if (percent != null &&
-        (percent.isNaN ||
-            percent.isInfinite ||
-            percent <= -100 ||
-            percent >= 100)) {
+    if (percent != null && !NutritionGoal.isValidAdjustment(percent)) {
       throw const NutritionValidationException(
         'goal_invalid_adjustment_percent',
       );
