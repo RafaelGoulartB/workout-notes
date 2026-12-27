@@ -39,33 +39,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Java
-        uses: actions/setup-java@v6
+      - uses: ./.github/actions/setup
         with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
+          android: "true"
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          # Keep in sync with validate.yml; bump both in an explicit change.
-          flutter-version: "3.47.5"
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get --enforce-lockfile
-
-      - name: Run static analysis
-        run: flutter analyze --no-pub
-
-      - name: Run tests
-        run: flutter test --no-pub
-
-      - name: Run Android unit tests
-        working-directory: android
-        run: ./gradlew :app:testDebugUnitTest
+      - name: Validate Dart and Android
+        run: ./tool/check all
 
       - name: Calculate release version
         id: version
@@ -136,6 +115,7 @@ jobs:
         run: >-
           flutter build appbundle
           --release
+          --no-pub
           --obfuscate
           --split-debug-info=build/symbols/aab
           --build-name=${{ steps.version.outputs.version }}
@@ -145,6 +125,7 @@ jobs:
         run: >-
           flutter build apk
           --release
+          --no-pub
           --split-per-abi
           --target-platform android-arm,android-arm64
           --obfuscate
