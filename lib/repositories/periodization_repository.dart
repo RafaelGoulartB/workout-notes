@@ -549,31 +549,6 @@ class PeriodizationRepository extends BaseRepository {
     );
   }
 
-  Future<void> updatePlan(PeriodizationPlan plan) async {
-    _validateNameAndDates(plan.name, plan.startDate, plan.endDate);
-    final phases = await getPhases(plan.id);
-    if (phases.any(
-      (phase) =>
-          phase.startDate.isBefore(plan.startDate) ||
-          phase.endDate.isAfter(plan.endDate),
-    )) {
-      throw const PeriodizationValidationException('plan_excludes_phases');
-    }
-    final database = await db;
-    await database.update(
-      'periodization_plans',
-      {
-        'name': plan.name.trim(),
-        'start_date': dateKey(plan.startDate),
-        'end_date': dateKey(plan.endDate),
-        'notes': optionalText(plan.notes),
-        'updated_at': DateTime.now().toIso8601String(),
-      },
-      where: 'id = ?',
-      whereArgs: [plan.id],
-    );
-  }
-
   Future<void> setPlanStatus(String id, PeriodizationPlanStatus status) async {
     final database = await db;
     await database.transaction((txn) async {

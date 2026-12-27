@@ -1,59 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/strength_insights_format.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
-/// One workout of the exercise, from `AnalyticsRepository.getExerciseHistory`.
-class ExerciseSession {
-  final String workoutId;
-  final DateTime date;
-  final List<({double weight, int reps, double? e1rm})> sets;
-  final double maxWeight;
-  final double volume;
-  final int totalReps;
-  final double? e1rm;
-  final double bestSetWeight;
-  final int bestSetReps;
-
-  const ExerciseSession({
-    required this.workoutId,
-    required this.date,
-    required this.sets,
-    required this.maxWeight,
-    required this.volume,
-    required this.totalReps,
-    required this.e1rm,
-    required this.bestSetWeight,
-    required this.bestSetReps,
-  });
-
-  factory ExerciseSession.fromRow(Map<String, dynamic> row) {
-    final best = (row['best_set'] as Map?) ?? const {};
-    return ExerciseSession(
-      workoutId: row['workout_id'] as String,
-      date: DateTime.parse(row['date'] as String),
-      sets: [
-        for (final s in (row['sets'] as List? ?? const []))
-          (
-            weight: ((s as Map)['weight'] as num?)?.toDouble() ?? 0,
-            reps: (s['reps'] as num?)?.toInt() ?? 0,
-            e1rm: (s['e1rm'] as num?)?.toDouble(),
-          ),
-      ],
-      maxWeight: (row['max_weight'] as num?)?.toDouble() ?? 0,
-      volume: (row['total_volume'] as num?)?.toDouble() ?? 0,
-      totalReps: (row['total_reps'] as num?)?.toInt() ?? 0,
-      e1rm: (row['estimated_1rm'] as num?)?.toDouble(),
-      bestSetWeight: (best['weight'] as num?)?.toDouble() ?? 0,
-      bestSetReps: (best['reps'] as num?)?.toInt() ?? 0,
-    );
-  }
-
-  /// `80 kg × 8`, or just `12 reps` for a bodyweight set.
-  static String setLabel(AppLocalizations loc, double weight, int reps) =>
-      weight > 0
+extension ExerciseSetLabel on StrengthSetSample {
+  /// A weighted set or just the number of reps for bodyweight work.
+  String label(AppLocalizations loc) => weight > 0
       ? '${StrengthFormat.weight(weight)} kg × $reps'
       : '$reps ${loc.exerciseDetailMetricReps.toLowerCase()}';
 }
@@ -76,7 +31,9 @@ class ExerciseHistoryList extends StatelessWidget {
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context).toString();
     final currentYear = DateTime.now().year;
-    final ordered = sessions.reversed.toList();
+    final thisYear = DateFormat.MMMEd(locale);
+    final otherYear = DateFormat.yMMMEd(locale);
+    final ordered = sessions.reversed;
 
     return Column(
       children: [
@@ -85,11 +42,8 @@ class ExerciseHistoryList extends StatelessWidget {
           _SessionCard(
             session: s,
             isRecord: recordWorkoutIds.contains(s.workoutId),
-            dateLabel:
-                (s.date.year == currentYear
-                        ? DateFormat.MMMEd(locale)
-                        : DateFormat.yMMMEd(locale))
-                    .format(s.date),
+            dateLabel: (s.date.year == currentYear ? thisYear : otherYear)
+                .format(s.date),
             onTap: () => onOpen(s),
           ),
         ],
@@ -165,10 +119,10 @@ class _SessionCard extends StatelessWidget {
             children: [
               for (final set in s.sets)
                 _SetChip(
-                  label: ExerciseSession.setLabel(loc, set.weight, set.reps),
+                  label: set.label(loc),
                   best:
-                      set.weight == s.bestSetWeight &&
-                      set.reps == s.bestSetReps,
+                      set.weight == s.bestSet.weight &&
+                      set.reps == s.bestSet.reps,
                 ),
             ],
           ),

@@ -176,8 +176,6 @@ class StrengthWeekAnalytics {
 
   bool get trendIsMonthly => trendBuckets.any((b) => b.isMonthly);
 
-  int get sessionCount => totals.sessions;
-
   /// Average sessions per calendar week over the period.
   double get avgWeeklySessions =>
       periodWeekCount <= 0 ? 0 : totals.sessions / periodWeekCount;
@@ -477,8 +475,6 @@ class WorkoutWeekOverview {
     activeSeconds: 0,
     streakWeeks: 0,
   );
-
-  bool get hasActivityThisWeek => strengthSessions > 0 || cardioSessions > 0;
 
   factory WorkoutWeekOverview.compute({
     required List<StrengthWorkoutStamp> gym,

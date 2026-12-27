@@ -9,18 +9,18 @@ import 'package:workout_notes/services/ai_planning_tool_service.dart';
 import 'package:workout_notes/services/ai_profile_tool_service.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
   final today = dayOf(DateTime.now());
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   group('list_body_measurements', () {
     Future<void> measure(

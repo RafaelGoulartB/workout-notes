@@ -58,21 +58,34 @@ class EffectiveNutritionGoalService {
     final day = date ?? DateTime.now();
     final nutrition =
         nutritionRepository ?? DatabaseHelper.instance.nutritionRepo;
+    return applyPlan(
+      await nutrition.getActiveGoal(),
+      date: day,
+      periodizationRepository: periodizationRepository,
+    );
+  }
+
+  /// Apply a plan to an already loaded goal, including an explicit null.
+  /// The dashboard can show settings immediately while the plan loads.
+  static Future<EffectiveNutritionGoal> applyPlan(
+    NutritionGoal? base, {
+    required DateTime date,
+    PeriodizationRepository? periodizationRepository,
+  }) async {
     final periodization =
         periodizationRepository ?? DatabaseHelper.instance.periodizationRepo;
-    final base = await nutrition.getActiveGoal();
-    final phase = await periodization.getEffectivePhase(day);
+    final phase = await periodization.getEffectivePhase(date);
     if (phase == null) {
       return EffectiveNutritionGoal(goal: base);
     }
-    final target = await periodization.getEffectiveTarget(phase.id, date: day);
+    final target = await periodization.getEffectiveTarget(phase.id, date: date);
     if (target == null || target.nutritionJson.isEmpty) {
       return EffectiveNutritionGoal(goal: base);
     }
     // Rest days only differ when the phase has rest-day nutrition and a
     // template week saying which weekdays are training days.
     final trainingDay = target.hasRestDayNutrition
-        ? (await periodization.dayPlanFor(phase, target, day)).trainingDay
+        ? (await periodization.dayPlanFor(phase, target, date)).trainingDay
         : null;
     final values = target.nutritionFor(trainingDay: trainingDay ?? true);
     return EffectiveNutritionGoal(
@@ -86,7 +99,7 @@ class EffectiveNutritionGoalService {
         updatedAt: DateTime.now(),
       ),
       phase: phase,
-      weekNumber: phase.weekAt(day),
+      weekNumber: phase.weekAt(date),
       totalWeeks: phase.totalWeeks,
       trainingDay: trainingDay,
     );

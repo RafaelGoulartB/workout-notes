@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_permission_state.dart';
 import 'package:workout_notes/widgets/run/run_permission_onboarding_sheet.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,11 +18,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
+        TestApp.pt(
+          Scaffold(
             body: RunPermissionOnboardingSheet(
               initialState: permissionState,
               onRefresh: () async => permissionState,
@@ -72,11 +70,8 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      TestApp.pt(
+        Scaffold(
           body: RunPermissionOnboardingSheet(
             initialState: permissionState,
             onRefresh: () async => permissionState,

@@ -4,31 +4,16 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/workout/routine_day_editor_screen.dart';
 import 'package:workout_notes/screens/workout/routines_screen.dart';
-
 import 'package:workout_notes/widgets/strength/routines/routine_exercise_card.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_routines_seed.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
-Widget _app(Widget home, {String language = 'pt'}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: Locale(language),
-  home: home,
-);
-
-/// Lets real (sqflite ffi) I/O complete between frames.
-Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
+Widget _app(Widget home, {String language = 'pt'}) =>
+    TestApp(home, locale: Locale(language));
 
 void main() {
   late Database db;
@@ -39,11 +24,11 @@ void main() {
   });
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthRoutines(db);
   });
 
-  tearDown(() async => uninstallAiTestDb());
+  tearDown(uninstallTestDb);
 
   testWidgets('routines list pins the routine in use with its days', (
     tester,
@@ -51,18 +36,16 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.runAsync(
-      () => seedRoutineWorkout(
-        db,
-        'w1',
-        '2026-09-10',
-        routineId: 'r1',
-        dayId: 'd1',
-      ),
+    await seedRoutineWorkout(
+      db,
+      'w1',
+      '2026-09-10',
+      routineId: 'r1',
+      dayId: 'd1',
     );
 
     await tester.pumpWidget(_app(const RoutinesScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('EM USO'), findsOneWidget); // section header
     // Why it is in use, next to the section header.
@@ -86,13 +69,13 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_app(const RoutinesScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     // Open the menu of the "Full body" card (the last popup button).
     await tester.tap(find.byType(PopupMenuButton<String>).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Duplicar'));
-    await _settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Full body (cópia)'), findsOneWidget);
 
     await tester.tap(find.byType(PopupMenuButton<String>).last);
@@ -107,9 +90,9 @@ void main() {
   });
 
   testWidgets('empty state offers to create a routine', (tester) async {
-    await tester.runAsync(() => db.delete('routines'));
+    await db.delete('routines');
     await tester.pumpWidget(_app(const RoutinesScreen()));
-    await _settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Nenhuma rotina ainda'), findsOneWidget);
     expect(find.text('Nova rotina'), findsOneWidget);
   });
@@ -122,7 +105,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_app(const RoutineFormScreen(routineId: 'r1')));
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('desc'), findsOneWidget);
     expect(find.text('Músculos por semana'), findsOneWidget);
@@ -145,7 +128,7 @@ void main() {
     await tester.pumpWidget(
       _app(const RoutineFormScreen(routineId: 'r1'), language: language),
     );
-    await _settle(tester);
+    await tester.pumpAndSettle();
   }
 
   Future<void> openOptions(WidgetTester tester, String tooltip) async {
@@ -155,13 +138,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<List<String>?> dayNames(WidgetTester tester) =>
-      tester.runAsync(() async {
-        final days = await DatabaseHelper.instance.routineRepo.getRoutineDays(
-          'r1',
-        );
-        return days.map((d) => d['name'] as String).toList();
-      });
+  Future<List<String>> dayNames() async {
+    final days = await DatabaseHelper.instance.routineRepo.getRoutineDays('r1');
+    return days.map((d) => d['name'] as String).toList();
+  }
 
   testWidgets(
     'duplicate suggests a name, allows cancel and saves a renamed day',
@@ -186,13 +166,13 @@ void main() {
       );
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
-      expect(await dayNames(tester), ['Push', 'Pull']);
+      expect(await dayNames(), ['Push', 'Pull']);
       await duplicate();
       await tester.enterText(find.byType(TextField), '  Peito B ');
       await tester.pump();
       await tester.tap(find.text('Duplicar'));
-      await _settle(tester);
-      expect(await dayNames(tester), ['Push', 'Pull', 'Peito B']);
+      await tester.pumpAndSettle();
+      expect(await dayNames(), ['Push', 'Pull', 'Peito B']);
       expect(find.text('Peito B'), findsOneWidget);
       expect(find.byTooltip('Opções de Peito B'), findsOneWidget);
     },
@@ -206,8 +186,8 @@ void main() {
     expect(find.text('Move up'), findsNothing);
     expect(find.text('Duplicate day'), findsOneWidget);
     await tester.tap(find.text('Move down'));
-    await _settle(tester);
-    expect(await dayNames(tester), ['Pull', 'Push']);
+    await tester.pumpAndSettle();
+    expect(await dayNames(), ['Pull', 'Push']);
     expect(
       tester.getTopLeft(find.text('Pull')).dy,
       lessThan(tester.getTopLeft(find.text('Push')).dy),
@@ -215,8 +195,8 @@ void main() {
     await openOptions(tester, 'Options for Push');
     expect(find.text('Move down'), findsNothing);
     await tester.tap(find.text('Move up'));
-    await _settle(tester);
-    expect(await dayNames(tester), ['Push', 'Pull']);
+    await tester.pumpAndSettle();
+    expect(await dayNames(), ['Push', 'Pull']);
   });
 
   testWidgets(
@@ -224,11 +204,9 @@ void main() {
     (tester) async {
       await openDays(tester);
       await openOptions(tester, 'Opções de Push');
-      await tester.runAsync(
-        () => DatabaseHelper.instance.routineRepo.deleteRoutineDay('d2'),
-      );
+      await DatabaseHelper.instance.routineRepo.deleteRoutineDay('d2');
       await tester.tap(find.text('Mover para baixo'));
-      await _settle(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Erro ao reordenar.'), findsOneWidget);
       expect(find.text('Pull'), findsNothing);
       expect(find.textContaining('Toque e segure'), findsNothing);
@@ -253,8 +231,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await gesture.up();
     await tester.pumpAndSettle();
-    await _settle(tester, rounds: 10);
-    expect(await dayNames(tester), ['Pull', 'Push']);
+    expect(await dayNames(), ['Pull', 'Push']);
   });
 
   testWidgets('day editor summarizes the day and confirms removals', (
@@ -273,7 +250,7 @@ void main() {
         ),
       ),
     );
-    await _settle(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('bench'), findsOneWidget);
     expect(find.text('1:00'), findsOneWidget); // rest of the exercise

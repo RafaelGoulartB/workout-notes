@@ -151,7 +151,7 @@ class SavedMealCaloriesRow extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          _formatKcal(calories),
+          AppNumberFormat.compact(calories),
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w800,
             height: 1.0,
@@ -167,13 +167,6 @@ class SavedMealCaloriesRow extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _formatKcal(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 
@@ -194,13 +187,13 @@ class SavedMealPerPortionRow extends StatelessWidget {
     final theme = Theme.of(context);
     final parts = <String>[];
     final kcal = (totals.calories ?? 0) / portions;
-    parts.add('${_formatGrams(kcal)} kcal');
+    parts.add('${AppNumberFormat.compact(kcal)} kcal');
     final protein = (totals.proteinG ?? 0) / portions;
     final carbs = (totals.carbsG ?? 0) / portions;
     final fat = (totals.fatG ?? 0) / portions;
-    if (protein > 0) parts.add('P ${_formatGrams(protein)} g');
-    if (carbs > 0) parts.add('C ${_formatGrams(carbs)} g');
-    if (fat > 0) parts.add('G ${_formatGrams(fat)} g');
+    if (protein > 0) parts.add('P ${AppNumberFormat.compact(protein)} g');
+    if (carbs > 0) parts.add('C ${AppNumberFormat.compact(carbs)} g');
+    if (fat > 0) parts.add('G ${AppNumberFormat.compact(fat)} g');
     return RichText(
       text: TextSpan(
         style: theme.textTheme.bodySmall?.copyWith(
@@ -215,13 +208,6 @@ class SavedMealPerPortionRow extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _formatGrams(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 

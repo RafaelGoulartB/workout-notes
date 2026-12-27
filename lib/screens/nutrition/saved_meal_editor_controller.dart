@@ -96,9 +96,7 @@ class SavedMealIngredient {
       foodVariantId: foodVariantId,
       foodNameSnapshot: name,
       brandSnapshot: brand,
-      quantity: quantity,
-      unit: unit,
-      snapshotJson: snapshot.encode(),
+      snapshot: snapshot,
       createdAt: DateTime.now(),
     );
   }

@@ -137,6 +137,4 @@ class RunGoalSnapshot {
         progress: 0,
         remaining: 0,
       );
-
-  bool get isActive => goal.enabled;
 }

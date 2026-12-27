@@ -6,10 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.workoutnotes.workout_notes.MainActivity
 import com.workoutnotes.workout_notes.common.AlarmRestorePolicy
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
@@ -76,7 +77,7 @@ object SleepAlarmScheduler {
         activity.startActivity(
             Intent(
                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                Uri.parse("package:${activity.packageName}"),
+                "package:${activity.packageName}".toUri(),
             ),
         )
     }
@@ -89,7 +90,7 @@ object SleepAlarmScheduler {
         activity.startActivity(
             Intent(
                 Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                Uri.parse("package:${activity.packageName}"),
+                "package:${activity.packageName}".toUri(),
             ),
         )
     }
@@ -161,28 +162,28 @@ object SleepAlarmScheduler {
             AlarmManager.AlarmClockInfo(alarmAtMillis, showIntent),
             operation,
         )
-        preferences(context).edit()
-            .putLong(KEY_ALARM_AT, alarmAtMillis)
-            .putString(KEY_SESSION_ID, sessionId)
-            .putString(KEY_MONITOR_MODE, monitorMode)
-            .putString(KEY_MISSION_TYPE, missionType)
-            .putString(KEY_MISSION_HASH, missionHash)
-            .putString(KEY_MISSION_SALT, missionSalt)
-            .putString(KEY_MISSION_FORMAT, missionFormat)
-            .putInt(KEY_MAX_SNOOZES, maxSnoozes.coerceIn(0, 10))
-            .putInt(KEY_SNOOZE_COUNT, snoozeCount.coerceAtLeast(0))
-            .putInt(
+        preferences(context).edit {
+            putLong(KEY_ALARM_AT, alarmAtMillis)
+            putString(KEY_SESSION_ID, sessionId)
+            putString(KEY_MONITOR_MODE, monitorMode)
+            putString(KEY_MISSION_TYPE, missionType)
+            putString(KEY_MISSION_HASH, missionHash)
+            putString(KEY_MISSION_SALT, missionSalt)
+            putString(KEY_MISSION_FORMAT, missionFormat)
+            putInt(KEY_MAX_SNOOZES, maxSnoozes.coerceIn(0, 10))
+            putInt(KEY_SNOOZE_COUNT, snoozeCount.coerceAtLeast(0))
+            putInt(
                 KEY_SMART_WINDOW_MINUTES,
                 smartWindowMinutes.coerceIn(0, MAX_SMART_WINDOW_MINUTES),
             )
-            .putFloat(KEY_SMART_THRESHOLD, smartThreshold.coerceIn(0.05, 0.95).toFloat())
-            .putString(KEY_STATE, STATE_SCHEDULED)
-            .putInt(KEY_EMERGENCY_TAPS, 0)
-            .remove(KEY_EMERGENCY_DEADLINE)
-            .remove(KEY_BARCODE_DEADLINE)
-            .remove(KEY_BARCODE_PAUSE_ATTEMPTS)
-            .remove(KEY_BARCODE_PAUSE_ACTIVE)
-            .apply()
+            putFloat(KEY_SMART_THRESHOLD, smartThreshold.coerceIn(0.05, 0.95).toFloat())
+            putString(KEY_STATE, STATE_SCHEDULED)
+            putInt(KEY_EMERGENCY_TAPS, 0)
+            remove(KEY_EMERGENCY_DEADLINE)
+            remove(KEY_BARCODE_DEADLINE)
+            remove(KEY_BARCODE_PAUSE_ATTEMPTS)
+            remove(KEY_BARCODE_PAUSE_ACTIVE)
+        }
     }
 
     fun cancel(context: Context) {
@@ -207,18 +208,19 @@ object SleepAlarmScheduler {
                 expectedAlarmAtMillis,
             )
         ) return false
-        val editor = preferences(context).edit().putString(KEY_STATE, STATE_RINGING)
-        // A mission started during the snooze keeps going when the snooze
-        // rings: the ringing service stays paused until its deadline.
-        if (!isEmergencyChallengeActive(context)) {
-            editor.putInt(KEY_EMERGENCY_TAPS, 0).remove(KEY_EMERGENCY_DEADLINE)
+        preferences(context).edit {
+            putString(KEY_STATE, STATE_RINGING)
+            // A mission started during a snooze stays active until its deadline.
+            if (!isEmergencyChallengeActive(context)) {
+                putInt(KEY_EMERGENCY_TAPS, 0)
+                remove(KEY_EMERGENCY_DEADLINE)
+            }
+            if (!isBarcodeChallengeActive(context)) {
+                remove(KEY_BARCODE_DEADLINE)
+                remove(KEY_BARCODE_PAUSE_ATTEMPTS)
+                remove(KEY_BARCODE_PAUSE_ACTIVE)
+            }
         }
-        if (!isBarcodeChallengeActive(context)) {
-            editor.remove(KEY_BARCODE_DEADLINE)
-                .remove(KEY_BARCODE_PAUSE_ATTEMPTS)
-                .remove(KEY_BARCODE_PAUSE_ACTIVE)
-        }
-        editor.apply()
         SleepSnoozeNotification.cancel(context)
         return true
     }
@@ -238,14 +240,14 @@ object SleepAlarmScheduler {
         // Keep the immutable snapshot long enough for Flutter to import the
         // dismissal metadata after a cold start. A later session overwrites it
         // when it schedules its own alarm.
-        preferences(context).edit()
-            .putString(KEY_STATE, STATE_COMPLETED)
-            .putInt(KEY_EMERGENCY_TAPS, 0)
-            .remove(KEY_EMERGENCY_DEADLINE)
-            .remove(KEY_BARCODE_DEADLINE)
-            .remove(KEY_BARCODE_PAUSE_ATTEMPTS)
-            .remove(KEY_BARCODE_PAUSE_ACTIVE)
-            .apply()
+        preferences(context).edit {
+            putString(KEY_STATE, STATE_COMPLETED)
+            putInt(KEY_EMERGENCY_TAPS, 0)
+            remove(KEY_EMERGENCY_DEADLINE)
+            remove(KEY_BARCODE_DEADLINE)
+            remove(KEY_BARCODE_PAUSE_ATTEMPTS)
+            remove(KEY_BARCODE_PAUSE_ACTIVE)
+        }
     }
 
     fun canSnooze(context: Context): Boolean {
@@ -380,7 +382,7 @@ object SleepAlarmScheduler {
     private fun unmarkFired(context: Context, alarmAtMillis: Long) {
         val snapshot = read(context) ?: return
         if (snapshot.state != STATE_RINGING || snapshot.alarmAtMillis != alarmAtMillis) return
-        preferences(context).edit().putString(KEY_STATE, STATE_SCHEDULED).apply()
+        preferences(context).edit { putString(KEY_STATE, STATE_SCHEDULED) }
     }
 
     /**
@@ -422,13 +424,13 @@ object SleepAlarmScheduler {
         val now = System.currentTimeMillis()
         val deadline = emergencyDeadline(context)
         if (deadline <= now) {
-            preferences(context).edit()
-                .putInt(KEY_EMERGENCY_TAPS, 0)
-                .putLong(
+            preferences(context).edit {
+                putInt(KEY_EMERGENCY_TAPS, 0)
+                putLong(
                     KEY_EMERGENCY_DEADLINE,
                     now + EmergencyChallengePolicy.DURATION_MILLIS,
                 )
-                .apply()
+            }
         }
         return true
     }
@@ -446,10 +448,10 @@ object SleepAlarmScheduler {
         EmergencyChallengePolicy.isActive(emergencyDeadline(context), System.currentTimeMillis())
 
     fun resetEmergencyChallenge(context: Context) {
-        preferences(context).edit()
-            .putInt(KEY_EMERGENCY_TAPS, 0)
-            .remove(KEY_EMERGENCY_DEADLINE)
-            .apply()
+        preferences(context).edit {
+            putInt(KEY_EMERGENCY_TAPS, 0)
+            remove(KEY_EMERGENCY_DEADLINE)
+        }
     }
 
     fun beginBarcodeChallenge(context: Context): Boolean {
@@ -463,25 +465,25 @@ object SleepAlarmScheduler {
         if (snapshot.isSnoozed) {
             // Nothing is ringing, so an early scan spends no pause attempt;
             // if the snooze rings mid-scan it stays quiet until the deadline.
-            preferences(context).edit()
-                .putBoolean(KEY_BARCODE_PAUSE_ACTIVE, true)
-                .putLong(KEY_BARCODE_DEADLINE, now + BARCODE_CHALLENGE_DURATION_MILLIS)
-                .apply()
+            preferences(context).edit {
+                putBoolean(KEY_BARCODE_PAUSE_ACTIVE, true)
+                putLong(KEY_BARCODE_DEADLINE, now + BARCODE_CHALLENGE_DURATION_MILLIS)
+            }
             return true
         }
 
         val previousAttempts = barcodePauseAttempts(context)
-        preferences(context).edit()
-            .putInt(
+        preferences(context).edit {
+            putInt(
                 KEY_BARCODE_PAUSE_ATTEMPTS,
                 EmergencyChallengePolicy.nextBarcodePauseAttempts(previousAttempts),
             )
-            .putBoolean(
+            putBoolean(
                 KEY_BARCODE_PAUSE_ACTIVE,
                 EmergencyChallengePolicy.shouldPauseBarcodeAttempt(previousAttempts),
             )
-            .putLong(KEY_BARCODE_DEADLINE, now + BARCODE_CHALLENGE_DURATION_MILLIS)
-            .apply()
+            putLong(KEY_BARCODE_DEADLINE, now + BARCODE_CHALLENGE_DURATION_MILLIS)
+        }
         return true
     }
 
@@ -501,16 +503,16 @@ object SleepAlarmScheduler {
         barcodeDeadline(context) > System.currentTimeMillis()
 
     fun resetBarcodeChallenge(context: Context) {
-        preferences(context).edit()
-            .remove(KEY_BARCODE_DEADLINE)
-            .remove(KEY_BARCODE_PAUSE_ACTIVE)
-            .apply()
+        preferences(context).edit {
+            remove(KEY_BARCODE_DEADLINE)
+            remove(KEY_BARCODE_PAUSE_ACTIVE)
+        }
     }
 
     fun incrementEmergencyTaps(context: Context): Int {
         if (!isEmergencyChallengeActive(context)) return 0
         val next = EmergencyChallengePolicy.nextTaps(emergencyTaps(context))
-        preferences(context).edit().putInt(KEY_EMERGENCY_TAPS, next).apply()
+        preferences(context).edit { putInt(KEY_EMERGENCY_TAPS, next) }
         return next
     }
 
@@ -599,7 +601,7 @@ object SleepAlarmScheduler {
     }
 
     private fun clear(context: Context) {
-        preferences(context).edit().clear().apply()
+        preferences(context).edit { clear() }
     }
 
     private fun preferences(context: Context) =

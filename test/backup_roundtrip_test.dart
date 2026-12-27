@@ -18,8 +18,6 @@ void main() {
   late Directory mediaRoot;
   late ExportService service;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({'accent_color': 42});
     sandbox = await Directory.systemTemp.createTemp('backup_roundtrip_');

@@ -21,8 +21,6 @@ void main() {
   // A Monday, so phase weeks line up with calendar weeks.
   final start = DateTime(2026, 1, 5);
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb();
     repository = PeriodizationRepository();

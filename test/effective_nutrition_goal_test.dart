@@ -12,8 +12,6 @@ void main() {
   late PeriodizationRepository periodization;
   late NutritionRepository nutrition;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     await installTestDb();
     periodization = PeriodizationRepository();

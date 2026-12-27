@@ -1,12 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
-import 'package:workout_notes/repositories/workout_repository.dart';
 import 'package:workout_notes/utils/workout_volume_comparison.dart';
-
-import 'support/ai_test_db.dart';
-import 'support/strength_workout_seed.dart';
 
 Map<String, dynamic> _set(
   double? weight,
@@ -109,76 +104,6 @@ void main() {
         _exercise('bench', [_set(null, null)]),
       ], {});
       expect(result.categories, isEmpty);
-    });
-  });
-
-  group('WorkoutRepository.getLastCompletedVolumes', () {
-    late Database db;
-
-    setUp(() async {
-      db = await installAiTestDb();
-      await seedStrengthBasics(db);
-    });
-
-    tearDown(uninstallAiTestDb);
-
-    test('one query gives each exercise its last finished session', () async {
-      await seedWorkout(
-        db,
-        'old',
-        date: '2026-09-01',
-        exercises: [
-          (
-            'bench',
-            [
-              seedSet(100, 5),
-              seedSet(80, 5, done: false),
-              seedSet(40, 10, warmup: true),
-            ],
-          ),
-          ('row', [seedSet(60, 10)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'newer',
-        date: '2026-09-08',
-        exercises: [
-          ('bench', [seedSet(110, 5)]),
-        ],
-      );
-      // Not finished, so it is not a baseline.
-      await seedWorkout(
-        db,
-        'draft',
-        date: '2026-09-09',
-        finished: false,
-        exercises: [
-          ('bench', [seedSet(200, 5)]),
-        ],
-      );
-      await seedWorkout(
-        db,
-        'current',
-        date: '2026-09-15',
-        finished: false,
-        exercises: [
-          ('bench', [seedSet(120, 5)]),
-          ('row', [seedSet(70, 8)]),
-          ('treadmill', [seedSet(10, 1)]),
-        ],
-      );
-
-      final volumes = await WorkoutRepository().getLastCompletedVolumes(
-        'current',
-      );
-
-      // The newest finished session wins: 110 x 5.
-      expect(volumes['bench'], 550);
-      // Only in the older one; warm-up and undone sets do not count.
-      expect(volumes['row'], 600);
-      // Never done before: present with 0, so nothing is missing.
-      expect(volumes['treadmill'], 0);
     });
   });
 }

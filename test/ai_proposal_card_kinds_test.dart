@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_proposal.dart';
 import 'package:workout_notes/models/nutrition/nutrition_values.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
@@ -11,6 +10,7 @@ import 'package:workout_notes/utils/ai_revision.dart';
 import 'package:workout_notes/widgets/ai/ai_proposal_card.dart';
 
 import 'support/ai_proposal_fixtures.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 /// Renders the card of every proposal kind from the preview the real handler
@@ -43,11 +43,8 @@ void main() {
     AiProposal proposal, {
     String locale = 'en',
   }) => tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: Locale(locale),
-      home: Scaffold(
+    TestApp(
+      Scaffold(
         body: SingleChildScrollView(
           child: AiProposalCard(
             proposal: proposal,
@@ -57,6 +54,7 @@ void main() {
           ),
         ),
       ),
+      locale: Locale(locale),
     ),
   );
 

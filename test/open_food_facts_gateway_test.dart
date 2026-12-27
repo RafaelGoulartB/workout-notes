@@ -7,98 +7,69 @@ import 'package:http/testing.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/services/open_food_facts_gateway.dart';
 
+OpenFoodFactsGateway _gateway(
+  Object body, {
+  void Function(Uri)? onRequest,
+  int status = 200,
+}) => OpenFoodFactsGateway(
+  client: MockClient((request) async {
+    onRequest?.call(request.url);
+    return http.Response(
+      body is String ? body : jsonEncode(body),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }),
+);
+
 void main() {
-  group('OpenFoodFactsGateway URL composition', () {
-    test('search URL uses search.pl with language and country', () async {
-      final captured = <Uri>[];
-      final client = MockClient((request) async {
-        captured.add(request.url);
-        return http.Response(
-          jsonEncode({'count': 0, 'products': []}),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      await gateway.search('arroz integral');
-      final url = captured.first;
+  test(
+    'search requests localized products and maps all nutrients per 100 g',
+    () async {
+      late Uri url;
+      final gateway = _gateway({
+        'products': [
+          {
+            'code': '7891234567890',
+            'product_name_pt_br': 'Arroz integral',
+            'product_name_en': 'Brown rice',
+            'brands': 'Tio João',
+            'url': 'https://world.openfoodfacts.org/product/7891234567890',
+            'nutriments': {
+              'energy-kcal_100g': 350,
+              'proteins_100g': 7.2,
+              'carbohydrates_100g': 77,
+              'fat_100g': 2.4,
+              'saturated-fat_100g': 0.6,
+              'monounsaturated-fat_100g': 0.8,
+              'polyunsaturated-fat_100g': 0.7,
+              'trans-fat_100g': 0.1,
+              'fiber_100g': 4,
+              'sugars_100g': 0.5,
+              'sodium_100g': 0.3,
+              'potassium_100g': 0.42,
+              'calcium_100g': 0.12,
+              'iron_100g': 0.0025,
+              'magnesium_100g': 0.019,
+              'zinc_100g': 0.004,
+              'vitamin-a_100g': 0.00009,
+              'vitamin-c_100g': 0.018,
+              'vitamin-d_100g': 0.0000025,
+              'vitamin-b12_100g': 0.0000006,
+            },
+            'serving_quantity_g': 50,
+            'serving_size': '1/2 xícara (50 g)',
+          },
+        ],
+      }, onRequest: (uri) => url = uri);
+      final result = await gateway.search('arroz integral', limit: 5);
       expect(url.path, '/cgi/search.pl');
       expect(url.queryParameters['search_terms'], 'arroz integral');
       expect(url.queryParameters['json'], '1');
       expect(url.queryParameters['lc'], 'pt');
       expect(url.queryParameters['cc'], 'br');
-      expect(url.queryParameters['fields'], isNotEmpty);
-    });
-
-    test('getFood URL embeds the barcode in the product endpoint', () async {
-      final captured = <Uri>[];
-      final client = MockClient((request) async {
-        captured.add(request.url);
-        return http.Response(
-          jsonEncode({'status': 0, 'product': {}}),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      await gateway.getFood(FoodSource.openFoodFacts, '7891234567890');
-      expect(captured.first.path, '/api/v2/product/7891234567890.json');
-    });
-  });
-
-  group('OpenFoodFactsGateway parsing', () {
-    test('maps a product to food, variant and values per 100 g', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'count': 1,
-            'products': [
-              {
-                'code': '7891234567890',
-                'product_name_pt_br': 'Arroz integral',
-                'product_name_en': 'Brown rice',
-                'brands': 'Tio João',
-                'url': 'https://world.openfoodfacts.org/product/7891234567890',
-                'nutriments': {
-                  'energy-kcal_100g': 350,
-                  'proteins_100g': 7.2,
-                  'carbohydrates_100g': 77,
-                  'fat_100g': 2.4,
-                  'saturated-fat_100g': 0.6,
-                  'monounsaturated-fat_100g': 0.8,
-                  'polyunsaturated-fat_100g': 0.7,
-                  'trans-fat_100g': 0.1,
-                  'fiber_100g': 4,
-                  'sugars_100g': 0.5,
-                  'sodium_100g': 0.3,
-                  'potassium_100g': 0.42,
-                  'calcium_100g': 0.12,
-                  'iron_100g': 0.0025,
-                  'vitamin-a_100g': 0.00009,
-                  'vitamin-c_100g': 0.018,
-                  'vitamin-d_100g': 0.0000025,
-                  'vitamin-b12_100g': 0.0000006,
-                },
-                'serving_quantity_g': 50,
-                'serving_size': '1/2 xícara (50 g)',
-              },
-            ],
-          }),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('arroz');
+      expect(url.queryParameters['page_size'], '5');
+      expect(url.queryParameters['fields'], contains('nutriments'));
       expect(result.ok, isTrue);
       expect(result.data, hasLength(1));
       final row = result.data!.first;
@@ -109,6 +80,7 @@ void main() {
       expect(row.food.brand, 'Tio João');
       expect(row.food.sourceUrl, contains('7891234567890'));
       final variant = row.primaryVariant!;
+      expect(variant.foodId, row.food.id);
       expect(variant.referenceAmount, 100);
       expect(variant.referenceUnit, 'g');
       expect(variant.values.calories, 350);
@@ -126,231 +98,131 @@ void main() {
       expect(variant.values.potassiumMg, 420);
       expect(variant.values.calciumMg, 120);
       expect(variant.values.ironMg, 2.5);
+      expect(variant.values.magnesiumMg, 19);
+      expect(variant.values.zincMg, 4);
       expect(variant.values.vitaminAUg, closeTo(90, 0.001));
       expect(variant.values.vitaminCMg, 18);
       expect(variant.values.vitaminDUg, closeTo(2.5, 0.001));
       expect(variant.values.vitaminB12Ug, closeTo(0.6, 0.001));
       expect(variant.isEstimated, isFalse);
-      expect(row.servings, hasLength(1));
-      expect(row.servings.first.gramsEquivalent, 50);
-      expect(row.servings.first.label, '1/2 xícara (50 g)');
-    });
+      final serving = row.servings[variant.id]!.single;
+      expect(serving.foodVariantId, variant.id);
+      expect(serving.gramsEquivalent, 50);
+      expect(serving.label, '1/2 xícara (50 g)');
+    },
+  );
 
-    test('scopes variant and serving ids to the product code', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'count': 2,
-            'products': [
-              {
-                'code': '111',
-                'product_name': 'Produto A',
-                'nutriments': {'energy-kcal_100g': 100},
-                'serving_quantity_g': 30,
-              },
-              {
-                'code': '222',
-                'product_name': 'Produto B',
-                'nutriments': {'energy-kcal_100g': 200},
-                'serving_quantity_g': 40,
-              },
-            ],
-          }),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('x');
-      final rows = result.data!;
-      expect(rows, hasLength(2));
-      // Shared constants would collide on the global PK and silently
-      // drop every product but the first during the cache upsert.
-      expect(
-        rows.first.primaryVariant!.id,
-        'open_food_facts::111::variant::off_111_100g',
-      );
-      expect(
-        rows.last.primaryVariant!.id,
-        'open_food_facts::222::variant::off_222_100g',
-      );
-      expect(
-        rows.first.servings.first.id,
-        'open_food_facts::111::serving_0::off_111_serving',
-      );
-      expect(
-        rows.last.servings.first.id,
-        'open_food_facts::222::serving_0::off_222_serving',
-      );
-    });
-
-    test('falls back to English name when pt-BR is missing', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'count': 1,
-            'products': [
-              {
-                'code': '123',
-                'product_name_en': 'Greek yogurt',
-                'nutriments': {'energy-kcal_100g': 60},
-              },
-            ],
-          }),
-          200,
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('yogurt');
-      expect(result.data!.first.food.name, 'Greek yogurt');
-    });
-
-    test('converts energy in kJ to kcal when kcal is missing', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'count': 1,
-            'products': [
-              {
-                'code': '456',
-                'product_name': 'Suco',
-                'nutriments': {'energy_100g': 209.2},
-              },
-            ],
-          }),
-          200,
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('suco');
-      expect(
-        result.data!.first.primaryVariant!.values.calories,
-        closeTo(50, 0.01),
-      );
-    });
-
-    test('skips products without code or name', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'count': 3,
-            'products': [
-              {'code': '1', 'product_name': 'Válido'},
-              {'code': '2'},
-              {'product_name': 'Sem código'},
-            ],
-          }),
-          200,
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('x');
-      expect(result.data, hasLength(1));
-      expect(result.data!.first.food.name, 'Válido');
-    });
-
-    test('getFood returns not_found when status is 0', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({'status': 0, 'status_verbose': 'product not found'}),
-          200,
-        );
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.getFood(
-        FoodSource.openFoodFacts,
-        '9999999999999',
-      );
-      expect(result.ok, isFalse);
-      expect(result.error?.code, 'not_found');
-    });
-
-    test('getFood parses a valid product', () async {
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'status': 1,
-            'product': {
-              'code': '7891234567890',
-              'product_name': 'Leite integral',
-              'nutriments': {'proteins_100g': 3.2},
+  test(
+    'product-scoped keys remain compatible with cached diary entries',
+    () async {
+      final gateway = _gateway({
+        'products': [
+          for (final code in ['111', '222'])
+            {
+              'code': code,
+              'product_name': 'Produto $code',
+              'serving_quantity_g': 30,
             },
-          }),
-          200,
-        );
+        ],
       });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.getFood(
-        FoodSource.openFoodFacts,
-        '7891234567890',
-      );
-      expect(result.ok, isTrue);
-      expect(result.data!.food.name, 'Leite integral');
-      expect(result.data!.primaryVariant!.values.proteinG, 3.2);
-    });
+      final rows = (await gateway.search('produto')).data!;
+      expect(rows.map((row) => row.food.externalId), ['111', '222']);
+      for (final row in rows) {
+        final code = row.food.externalId;
+        final variantId = 'open_food_facts::$code::variant::off_${code}_100g';
+        expect(row.primaryVariant!.id, variantId);
+        expect(
+          row.servings[variantId]!.single.id,
+          'open_food_facts::$code::serving_0::off_${code}_serving',
+        );
+      }
+    },
+  );
+
+  test(
+    'keeps valid results, falls back to English and converts kJ to kcal',
+    () async {
+      final result = await _gateway({
+        'products': [
+          null,
+          {'code': '2'},
+          {'product_name': 'Sem código'},
+          {'code': '1', 'product_name': 'Válido'},
+          {
+            'code': '3',
+            'product_name_pt_br': ' ',
+            'product_name_en': 'Greek yogurt',
+            'nutriments': {
+              'energy_100g': '209.2',
+              'fat_100g': -1,
+              'sodium_100g': 'NaN',
+            },
+            'serving_quantity_g': 0,
+          },
+        ],
+      }).search('yogurt');
+      expect(result.data!.map((row) => row.food.name), [
+        'Válido',
+        'Greek yogurt',
+      ]);
+      final yogurt = result.data!.last;
+      final values = yogurt.primaryVariant!.values;
+      expect(values.calories, closeTo(50, 0.01));
+      expect(values.fatG, isNull);
+      expect(values.sodiumMg, isNull);
+      expect(yogurt.servings, isEmpty);
+    },
+  );
+
+  test(
+    'barcode lookup uses the product endpoint and the same food mapping',
+    () async {
+      late Uri url;
+      final product = await _gateway({
+        'status': 1,
+        'product': {
+          'code': '7891234567890',
+          'product_name': 'Leite integral',
+          'nutriments': {'proteins_100g': 3.2},
+        },
+      }, onRequest: (uri) => url = uri).lookupBarcode(' 7891234567890 ');
+      expect(url.path, '/api/v2/product/7891234567890.json');
+      expect(product.ok, isTrue);
+      expect(product.data!.food.name, 'Leite integral');
+      expect(product.data!.primaryVariant!.values.proteinG, 3.2);
+    },
+  );
+
+  test('distinguishes an unknown barcode from a broken response', () async {
+    final missing = await _gateway({'status': 0}).lookupBarcode('999');
+    expect(missing.ok, isFalse);
+    expect(missing.error?.code, 'not_found');
+    final invalid = await _gateway({
+      'status': 1,
+      'product': {'code': '999'},
+    }).lookupBarcode('999');
+    expect(invalid.error?.code, 'malformed_response');
   });
 
-  group('OpenFoodFactsGateway error mapping', () {
-    test('maps 429 to rate_limited', () async {
-      final client = MockClient((request) async => http.Response('busy', 429));
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('rice');
-      expect(result.error?.code, 'rate_limited');
-    });
+  test('maps HTTP and decoding errors to the gateway contract', () async {
+    for (final (status, code) in const [
+      (429, 'rate_limited'),
+      (503, 'rate_limited'),
+      (404, 'not_found'),
+      (500, 'http_error'),
+      (200, 'malformed_response'),
+    ]) {
+      final result = await _gateway('not json', status: status).search('rice');
+      expect(result.error?.code, code, reason: 'HTTP $status');
+    }
+  });
 
-    test('maps 503 to rate_limited', () async {
-      final client = MockClient((request) async => http.Response('down', 503));
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('rice');
-      expect(result.error?.code, 'rate_limited');
-    });
-
-    test('maps network failures to network', () async {
-      final client = MockClient((request) async {
+  test('reports network failures separately', () async {
+    final gateway = OpenFoodFactsGateway(
+      client: MockClient((request) async {
         throw http.ClientException('connection refused', request.url);
-      });
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('rice');
-      expect(result.error?.code, 'network');
-    });
-
-    test('maps malformed JSON to malformed_response', () async {
-      final client = MockClient(
-        (request) async => http.Response('not json', 200),
-      );
-      final gateway = OpenFoodFactsGateway(
-        client: client,
-        baseUrl: 'https://world.openfoodfacts.org',
-      );
-      final result = await gateway.search('rice');
-      expect(result.error?.code, 'malformed_response');
-    });
+      }),
+    );
+    expect((await gateway.search('rice')).error?.code, 'network');
   });
 }

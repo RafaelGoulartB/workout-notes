@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_day_detail_screen.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/screens/planning/weekly_review_screen.dart';
@@ -11,6 +10,7 @@ import 'package:workout_notes/utils/date_utils.dart';
 
 import 'support/sql_capture.dart';
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 final monday = DateTime(2025, 12, 8);
@@ -83,15 +83,6 @@ Future<void> meal(
     'nutrition_snapshot_json': '{}',
     'created_at': date,
   });
-}
-
-Future<void> settleReview(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
 }
 
 void main() {
@@ -190,11 +181,11 @@ void main() {
       expect(review.current.averageCalories, 590);
       expect(review.current.averageProtein, 26);
       expect(review.current.protein.length, 2);
-      expect(review.current.sleepMinutes, 440);
-      expect(review.current.regularity, greaterThan(85));
+      expect(review.current.sleep.averageMinutes, 440);
+      expect(review.current.sleep.regularity, greaterThan(85));
       expect(review.previous.averageCalories, isNull);
-      expect(review.previous.sleepMinutes, isNull);
-      expect(review.previous.regularity, isNull);
+      expect(review.previous.sleep.averageMinutes, isNull);
+      expect(review.previous.sleep.regularity, isNull);
       expect(review.previous.distance, isNull);
       expect(review.current.volume, isNull);
       expect(review.liftGain, isNull);
@@ -222,16 +213,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.runAsync(() => AppLocale.apply(lang));
+    await AppLocale.apply(lang);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: AppLocale.flutterLocale(lang),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: home,
-      ),
+      TestApp(home, locale: AppLocale.flutterLocale(lang)),
     );
-    await settleReview(tester);
+    await tester.pumpAndSettle();
   }
 
   testWidgets(
@@ -239,7 +225,7 @@ void main() {
     (tester) async {
       await pump(tester, 'en', const PeriodizationHomeScreen());
       await tester.tap(find.text('Weekly recap'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.byType(WeeklyReviewScreen), findsOneWidget);
       expect(find.text('No entries this week'), findsOneWidget);
       IconButton next() => tester.widget(
@@ -250,10 +236,10 @@ void main() {
       );
       expect(next().onPressed, isNull);
       await tester.tap(find.byTooltip('Previous week'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(next().onPressed, isNotNull);
       await tester.tap(find.byTooltip('Next week'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(next().onPressed, isNull);
       expect(tester.takeException(), isNull);
     },
@@ -264,11 +250,9 @@ void main() {
     (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 1.6;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.runAsync(() async {
-        await meal(db, 0, 2100, 120);
-        await night(db, 0, 452, 1420);
-        await night(db, -7, 465, 1410);
-      });
+      await meal(db, 0, 2100, 120);
+      await night(db, 0, 452, 1420);
+      await night(db, -7, 465, 1410);
       await pump(tester, 'en', WeeklyReviewScreen(initialDate: monday));
       await tester.scrollUntilVisible(find.text('2100 kcal'), 300);
       expect(find.textContaining('Previously 7h'), findsOneWidget);
@@ -280,29 +264,27 @@ void main() {
   testWidgets(
     'Portuguese recap on narrow screen opens the selected diary day',
     (tester) async {
-      await tester.runAsync(() async {
-        await runEntry(db, 0, 5120);
-        await meal(db, 0, 560, 31.5);
-        await night(db, 0, 455, 1400);
-        await seedWorkout(
-          db,
-          'bench',
-          date: _date(0),
-          exercises: [
-            ('bench', [seedSet(60, 8)]),
-          ],
-        );
-      });
+      await runEntry(db, 0, 5120);
+      await meal(db, 0, 560, 31.5);
+      await night(db, 0, 455, 1400);
+      await seedWorkout(
+        db,
+        'bench',
+        date: _date(0),
+        exercises: [
+          ('bench', [seedSet(60, 8)]),
+        ],
+      );
       await pump(tester, 'pt', WeeklyReviewScreen(initialDate: monday));
       expect(find.text('Resumo da semana'), findsOneWidget);
       expect(find.text('1 dia de treino'), findsOneWidget);
       expect(find.text('5,12 km'), findsOneWidget);
       expect(find.text('31,5 g'), findsOneWidget);
       await tester.tap(find.text('8').first);
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Diário alimentar'), findsOneWidget);
       await tester.tap(find.text('Diário alimentar'));
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<NutritionDayDetailScreen>(
@@ -312,9 +294,9 @@ void main() {
         monday,
       );
       // Changes made in a detail route must be reflected on return.
-      await tester.runAsync(() => meal(db, 0, 470, 24, type: 'dinner'));
+      await meal(db, 0, 470, 24, type: 'dinner');
       await tester.binding.handlePopRoute();
-      await settleReview(tester);
+      await tester.pumpAndSettle();
       expect(find.text('1030 kcal'), findsOneWidget);
       expect(find.text('55,5 g'), findsOneWidget);
       expect(tester.takeException(), isNull);

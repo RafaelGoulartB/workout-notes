@@ -192,7 +192,6 @@ class BodyGoalProgress {
 /// Everything the body stats screen needs for one measurement type, derived
 /// from the raw `body_measurements` rows.
 class BodyProgressAnalytics {
-  final BodyStatsPeriod period;
   final DateTime now;
 
   /// Daily averages inside the period, oldest first.
@@ -213,7 +212,6 @@ class BodyProgressAnalytics {
   final int entryCount;
   final double? firstValue;
   final double? lastValue;
-  final DateTime? firstDate;
   final DateTime? lastDate;
   final double? minValue;
   final double? maxValue;
@@ -231,7 +229,6 @@ class BodyProgressAnalytics {
   final int weekStreak;
 
   const BodyProgressAnalytics({
-    required this.period,
     required this.now,
     required this.daily,
     required this.smoothed,
@@ -241,7 +238,6 @@ class BodyProgressAnalytics {
     required this.entryCount,
     required this.firstValue,
     required this.lastValue,
-    required this.firstDate,
     required this.lastDate,
     required this.minValue,
     required this.maxValue,
@@ -252,9 +248,6 @@ class BodyProgressAnalytics {
   });
 
   bool get isEmpty => daily.isEmpty;
-
-  /// Number of distinct days with data.
-  int get dayCount => daily.length;
 
   double? get totalChange {
     if (firstValue == null || lastValue == null) return null;
@@ -389,7 +382,6 @@ class BodyProgressAnalytics {
     }
 
     return BodyProgressAnalytics(
-      period: period,
       now: clock,
       daily: daily,
       smoothed: _trailingMean(values, window: 7),
@@ -402,7 +394,6 @@ class BodyProgressAnalytics {
       entryCount: entryCount,
       firstValue: values.isEmpty ? null : values.first,
       lastValue: values.isEmpty ? null : values.last,
-      firstDate: daily.isEmpty ? null : daily.first.date,
       lastDate: daily.isEmpty ? null : daily.last.date,
       minValue: minValue,
       maxValue: maxValue,

@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_goal_suggest_sheet.dart';
 import 'package:workout_notes/screens/nutrition/nutrition_settings_controller.dart';
-import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
+import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/widgets/nutrition/settings/goal_preview_card.dart';
 import 'package:workout_notes/widgets/nutrition/settings/meal_type_widgets.dart';
 import 'package:workout_notes/widgets/nutrition/settings/nutrition_settings_sheets.dart';
@@ -33,8 +32,6 @@ class NutritionSettingsScreen extends StatefulWidget {
 }
 
 class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
-  final _bodyRepo = DatabaseHelper.instance.bodyMeasurementRepo;
-  final _settingsRepo = DatabaseHelper.instance.settingsRepo;
   late final NutritionSettingsController _controller;
 
   NutritionGoal? get _current => _controller.current;
@@ -52,53 +49,38 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
     super.dispose();
   }
 
-  // ===================================================================
-  // Goal saving
-  // ===================================================================
-
-  Future<void> _saveGoalField({
-    double? calories,
-    double? proteinG,
-    double? carbsG,
-    double? fatG,
-    double? tdee,
-    String? adjustmentKind,
-    double? adjustmentPercent,
-    String? successMessage,
-  }) async {
-    final loc = AppLocalizations.of(context)!;
+  Future<void> _run(Future<void> action, {String? success}) async {
     try {
-      await _controller.saveGoalField(
-        calories: calories,
-        proteinG: proteinG,
-        carbsG: carbsG,
-        fatG: fatG,
-        tdee: tdee,
-        adjustmentKind: adjustmentKind,
-        adjustmentPercent: adjustmentPercent,
+      await action;
+      if (mounted && success != null) showAppSnack(context, success);
+    } catch (error, stack) {
+      debugPrint(
+        'Nutrition settings action failed: ${error.runtimeType}\n$stack',
       );
-      if (!mounted) return;
-      if (successMessage != null) showAppSnack(context, successMessage);
-    } catch (e, stack) {
-      debugPrint('nutrition_settings_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      showAppSnack(context, loc.commonSomethingWentWrong);
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppLocalizations.of(context)!.commonSomethingWentWrong,
+        );
+      }
     }
   }
 
-  Future<void> _editNumericValue({
-    required String title,
-    required double? currentValue,
-    required String unit,
-    required ValueChanged<double?> onSubmit,
-  }) async {
+  Future<void> _editMacro(
+    NutritionMacro macro,
+    String title,
+    double? value,
+  ) async {
     final result = await _openNumberEditor(
       title: title,
-      unit: unit,
-      initial: currentValue,
+      unit: 'g',
+      initial: value,
     );
-    if (result == null) return;
-    onSubmit(result.$1);
+    if (result == null || !mounted) return;
+    await _run(
+      _controller.saveMacro(macro, result.$1),
+      success: AppLocalizations.of(context)!.nutritionSettingsSaved,
+    );
   }
 
   Future<void> _clearGoal() async {
@@ -111,81 +93,30 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       cancelLabel: loc.nutritionCancel,
       destructive: true,
     );
-    if (confirm != true) return;
-    await _controller.clearGoal();
-    if (!mounted) return;
-    showAppSnack(context, loc.nutritionSettingsCleared);
+    if (confirm != true || !mounted) return;
+    await _run(_controller.clearGoal(), success: loc.nutritionSettingsCleared);
   }
 
-  // ===================================================================
-  // Auto-suggest
-  // ===================================================================
-
-  Future<void> _openSuggestion() async {
-    await NutritionGoalSuggestSheet.show(
-      context,
-      bodyRepo: _bodyRepo,
-      settingsRepo: _settingsRepo,
-      onApply: (suggestion) async {
-        if (!mounted) return;
-        // The suggest tool only computes the maintenance expenditure;
-        // the deficit/surplus adjustment is owned by this screen, so the
-        // current one is preserved (defaulting to maintenance).
-        final current = _current;
-        await _saveTdeeGoal(
-          tdee: suggestion.tdee,
-          adjustmentKind:
-              current?.adjustmentKind ?? NutritionObjective.maintenance.name,
-          adjustmentPercent: current?.adjustmentPercent ?? 0,
-          proteinG: suggestion.proteinG,
-          carbsG: suggestion.carbsG,
-          fatG: suggestion.fatG,
-          successMessage: AppLocalizations.of(
-            context,
-          )!.nutritionSettingsGoalApplied,
-        );
-      },
-    );
-  }
-
-  // ===================================================================
-  // TDEE goal
-  // ===================================================================
-
-  Future<void> _editTdee({required double? currentTdee}) async {
+  Future<void> _editTdee() async {
     final loc = AppLocalizations.of(context)!;
     final result = await _openNumberEditor(
       title: loc.nutritionSettingsEditTdeeTitle,
       unit: 'kcal',
-      initial: currentTdee,
+      initial: _current?.tdee,
     );
-    if (result == null) return;
-    final newTdee = result.$1;
-    final current = _current;
-    if (current != null) {
-      await _saveTdeeGoal(
-        tdee: newTdee,
-        adjustmentKind: current.adjustmentKind,
-        adjustmentPercent: current.adjustmentPercent,
-        proteinG: current.proteinG,
-        carbsG: current.carbsG,
-        fatG: current.fatG,
-        successMessage: loc.nutritionSettingsSaved,
-      );
-    } else if (newTdee != null) {
-      await _saveTdeeGoal(
-        tdee: newTdee,
-        adjustmentKind: NutritionObjective.maintenance.name,
-        adjustmentPercent: 0,
-        successMessage: loc.nutritionSettingsSaved,
-      );
+    if (result == null || !mounted || (_current == null && result.$1 == null)) {
+      return;
     }
+    await _run(
+      _controller.updateTdee(result.$1),
+      success: loc.nutritionSettingsSaved,
+    );
   }
 
   Future<void> _openAdjustmentPicker() async {
     final current = _current;
     if (current == null) return;
-    final picked = await showModalBottomSheet<AdjustmentDraft>(
+    final picked = await showModalBottomSheet<double>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -195,63 +126,17 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       ),
     );
     if (picked == null || !mounted) return;
-    await _saveTdeeGoal(
-      tdee: current.tdee,
-      adjustmentKind: NutritionAdjustment.kindForPercent(picked.percent).name,
-      adjustmentPercent: picked.percent,
-      proteinG: current.proteinG,
-      carbsG: current.carbsG,
-      fatG: current.fatG,
-      successMessage: AppLocalizations.of(context)!.nutritionSettingsSaved,
+    await _run(
+      _controller.updateAdjustment(picked),
+      success: AppLocalizations.of(context)!.nutritionSettingsSaved,
     );
   }
-
-  Future<void> _saveTdeeGoal({
-    required double? tdee,
-    required String? adjustmentKind,
-    required double? adjustmentPercent,
-    double? proteinG,
-    double? carbsG,
-    double? fatG,
-    String? successMessage,
-  }) async {
-    final loc = AppLocalizations.of(context)!;
-    try {
-      await _controller.saveTdeeGoal(
-        tdee: tdee,
-        adjustmentKind: adjustmentKind,
-        adjustmentPercent: adjustmentPercent,
-        proteinG: proteinG,
-        carbsG: carbsG,
-        fatG: fatG,
-      );
-      if (!mounted) return;
-      if (successMessage != null) showAppSnack(context, successMessage);
-    } catch (e, stack) {
-      debugPrint('nutrition_settings_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      showAppSnack(context, loc.commonSomethingWentWrong);
-    }
-  }
-
-  // ===================================================================
-  // Meal types catalog
-  // ===================================================================
 
   Future<void> _addMealType() async {
     final loc = AppLocalizations.of(context)!;
     final name = await _promptMealTypeName(title: loc.nutritionNewMealTitle);
-    if (name == null) return;
-    if (!mounted) return;
-    try {
-      await _controller.addMealType(name);
-      if (!mounted) return;
-      showAppSnack(context, loc.nutritionMealAdded);
-    } catch (e, stack) {
-      debugPrint('nutrition_settings_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      showAppSnack(context, loc.commonSomethingWentWrong);
-    }
+    if (name == null || !mounted) return;
+    await _run(_controller.addMealType(name), success: loc.nutritionMealAdded);
   }
 
   Future<void> _renameMealType(MealTypeDefinition type) async {
@@ -260,15 +145,8 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       title: loc.nutritionRenameMealTitle,
       initial: type.displayName(loc),
     );
-    if (name == null) return;
-    if (!mounted) return;
-    try {
-      await _controller.renameMealType(type, name);
-    } catch (e, stack) {
-      debugPrint('nutrition_settings_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      showAppSnack(context, loc.commonSomethingWentWrong);
-    }
+    if (name == null || !mounted) return;
+    await _run(_controller.renameMealType(type, name));
   }
 
   Future<void> _deleteMealType(MealTypeDefinition type) async {
@@ -281,15 +159,8 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       cancelLabel: loc.nutritionCancel,
       destructive: true,
     );
-    if (confirmed != true) return;
-    if (!mounted) return;
-    try {
-      await _controller.deleteMealType(type);
-    } catch (e, stack) {
-      debugPrint('nutrition_settings_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      showAppSnack(context, loc.commonSomethingWentWrong);
-    }
+    if (confirmed != true || !mounted) return;
+    await _run(_controller.deleteMealType(type));
   }
 
   Future<void> _openMealActions(MealTypeDefinition type, int index) async {
@@ -303,8 +174,8 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
         canMoveDown: index < _controller.mealTypes.length - 1,
         onRename: () => _renameMealType(type),
         onDelete: () => _deleteMealType(type),
-        onMoveUp: () => _controller.moveMealType(type, -1),
-        onMoveDown: () => _controller.moveMealType(type, 1),
+        onMoveUp: () => _run(_controller.moveMealType(type, -1)),
+        onMoveDown: () => _run(_controller.moveMealType(type, 1)),
         titleOverride: loc.nutritionSettingsMealTypeActions,
       ),
     );
@@ -319,10 +190,6 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       builder: (ctx) => MealTypeNameDialog(title: title, initial: initial),
     );
   }
-
-  // ===================================================================
-  // Helpers
-  // ===================================================================
 
   /// Resolves to null when the sheet is dismissed without saving, otherwise
   /// to `(value,)` where a null value clears the target.
@@ -339,13 +206,6 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
           NumberEditorSheet(title: title, unit: unit, initial: initial),
     );
   }
-
-  static String _formatNum(double value) =>
-      NutritionSettingsController.formatNum(value);
-
-  // ===================================================================
-  // Build
-  // ===================================================================
 
   @override
   Widget build(BuildContext context) {
@@ -371,13 +231,7 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
                 label: effective.fromPlan
                     ? loc.nutritionSettingsBasePreviewLabel
                     : loc.nutritionSettingsPreviewLabel,
-                tdee: _current?.tdee,
-                adjustmentKind: _current?.adjustmentKind,
-                adjustmentPercent: _current?.adjustmentPercent,
-                calories: _current?.effectiveCalories,
-                proteinG: _current?.proteinG,
-                carbsG: _current?.carbsG,
-                fatG: _current?.fatG,
+                goal: _current,
               ),
               if (effective.fromPlan)
                 Padding(
@@ -396,9 +250,9 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
                     subtitle: loc.nutritionSettingsTdeeSubtitle,
                     value: _current?.tdee,
                     formatValue: (v) =>
-                        loc.nutritionConsumedKcal(_formatNum(v)),
+                        loc.nutritionConsumedKcal(AppNumberFormat.compact(v)),
                     notSetText: loc.nutritionSettingsNotSet,
-                    onTap: () => _editTdee(currentTdee: _current?.tdee),
+                    onTap: _editTdee,
                   ),
                   const SettingsCardDivider(),
                   SettingsValueTile(
@@ -407,85 +261,50 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
                     subtitle: _adjustmentSubtitle(loc),
                     value: _current?.calories,
                     formatValue: (v) =>
-                        loc.nutritionConsumedKcal(_formatNum(v)),
+                        loc.nutritionConsumedKcal(AppNumberFormat.compact(v)),
                     notSetText: loc.nutritionSettingsNotSet,
                     onTap: _openAdjustmentPicker,
                   ),
-                  const SettingsCardDivider(),
-                  SettingsValueTile(
-                    icon: Icons.fitness_center_outlined,
-                    title: loc.nutritionProgressProtein,
-                    subtitle: loc.nutritionSettingsProteinSubtitle,
-                    value: _current?.proteinG,
-                    formatValue: (v) =>
-                        loc.nutritionSettingsGramsValue(_formatNum(v)),
-                    notSetText: loc.nutritionSettingsNotSet,
-                    onTap: () => _editNumericValue(
-                      title: loc.nutritionSettingsEditProteinTitle,
-                      currentValue: _current?.proteinG,
-                      unit: 'g',
-                      onSubmit: (v) => _saveGoalField(
-                        calories: _current?.calories,
-                        tdee: _current?.tdee,
-                        adjustmentKind: _current?.adjustmentKind,
-                        adjustmentPercent: _current?.adjustmentPercent,
-                        proteinG: v,
-                        carbsG: _current?.carbsG,
-                        fatG: _current?.fatG,
-                        successMessage: loc.nutritionSettingsSaved,
-                      ),
+                  for (final item in [
+                    (
+                      macro: NutritionMacro.protein,
+                      icon: Icons.fitness_center_outlined,
+                      title: loc.nutritionProgressProtein,
+                      subtitle: loc.nutritionSettingsProteinSubtitle,
+                      editTitle: loc.nutritionSettingsEditProteinTitle,
+                      value: _current?.proteinG,
                     ),
-                  ),
-                  const SettingsCardDivider(),
-                  SettingsValueTile(
-                    icon: Icons.grain_outlined,
-                    title: loc.nutritionProgressCarbs,
-                    subtitle: loc.nutritionSettingsCarbsSubtitle,
-                    value: _current?.carbsG,
-                    formatValue: (v) =>
-                        loc.nutritionSettingsGramsValue(_formatNum(v)),
-                    notSetText: loc.nutritionSettingsNotSet,
-                    onTap: () => _editNumericValue(
-                      title: loc.nutritionSettingsEditCarbsTitle,
-                      currentValue: _current?.carbsG,
-                      unit: 'g',
-                      onSubmit: (v) => _saveGoalField(
-                        calories: _current?.calories,
-                        tdee: _current?.tdee,
-                        adjustmentKind: _current?.adjustmentKind,
-                        adjustmentPercent: _current?.adjustmentPercent,
-                        proteinG: _current?.proteinG,
-                        carbsG: v,
-                        fatG: _current?.fatG,
-                        successMessage: loc.nutritionSettingsSaved,
-                      ),
+                    (
+                      macro: NutritionMacro.carbs,
+                      icon: Icons.grain_outlined,
+                      title: loc.nutritionProgressCarbs,
+                      subtitle: loc.nutritionSettingsCarbsSubtitle,
+                      editTitle: loc.nutritionSettingsEditCarbsTitle,
+                      value: _current?.carbsG,
                     ),
-                  ),
-                  const SettingsCardDivider(),
-                  SettingsValueTile(
-                    icon: Icons.opacity_outlined,
-                    title: loc.nutritionProgressFat,
-                    subtitle: loc.nutritionSettingsFatSubtitle,
-                    value: _current?.fatG,
-                    formatValue: (v) =>
-                        loc.nutritionSettingsGramsValue(_formatNum(v)),
-                    notSetText: loc.nutritionSettingsNotSet,
-                    onTap: () => _editNumericValue(
-                      title: loc.nutritionSettingsEditFatTitle,
-                      currentValue: _current?.fatG,
-                      unit: 'g',
-                      onSubmit: (v) => _saveGoalField(
-                        calories: _current?.calories,
-                        tdee: _current?.tdee,
-                        adjustmentKind: _current?.adjustmentKind,
-                        adjustmentPercent: _current?.adjustmentPercent,
-                        proteinG: _current?.proteinG,
-                        carbsG: _current?.carbsG,
-                        fatG: v,
-                        successMessage: loc.nutritionSettingsSaved,
-                      ),
+                    (
+                      macro: NutritionMacro.fat,
+                      icon: Icons.opacity_outlined,
+                      title: loc.nutritionProgressFat,
+                      subtitle: loc.nutritionSettingsFatSubtitle,
+                      editTitle: loc.nutritionSettingsEditFatTitle,
+                      value: _current?.fatG,
                     ),
-                  ),
+                  ]) ...[
+                    const SettingsCardDivider(),
+                    SettingsValueTile(
+                      icon: item.icon,
+                      title: item.title,
+                      subtitle: item.subtitle,
+                      value: item.value,
+                      formatValue: (v) => loc.nutritionSettingsGramsValue(
+                        AppNumberFormat.compact(v),
+                      ),
+                      notSetText: loc.nutritionSettingsNotSet,
+                      onTap: () =>
+                          _editMacro(item.macro, item.editTitle, item.value),
+                    ),
+                  ],
                 ],
               ),
               AppSectionHeader(
@@ -499,7 +318,8 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
                     iconColor: theme.colorScheme.primary,
                     title: loc.nutritionSettingsSuggestSection,
                     subtitle: loc.nutritionSettingsSuggestBody,
-                    onTap: _openSuggestion,
+                    onTap: () =>
+                        NutritionGoalSuggestSheet.show(context, _controller),
                   ),
                 ],
               ),
@@ -563,24 +383,10 @@ class _NutritionSettingsScreenState extends State<NutritionSettingsScreen> {
       current.adjustmentKind,
     );
     final percent = current.adjustmentPercent;
-    final kindLabel = _adjustmentKindLabel(loc, kind);
+    final kindLabel = kind.label(loc);
     final percentLabel = percent == null
         ? ''
         : ' · ${NutritionSettingsController.formatPercent(percent)}';
     return '$kindLabel$percentLabel';
-  }
-
-  static String _adjustmentKindLabel(
-    AppLocalizations loc,
-    NutritionObjective kind,
-  ) {
-    switch (kind) {
-      case NutritionObjective.cut:
-        return loc.nutritionSuggestObjectiveCut;
-      case NutritionObjective.maintenance:
-        return loc.nutritionSuggestObjectiveMaintenance;
-      case NutritionObjective.bulk:
-        return loc.nutritionSuggestObjectiveBulk;
-    }
   }
 }

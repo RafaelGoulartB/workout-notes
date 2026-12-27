@@ -306,9 +306,6 @@ class RunElevationSummary {
   });
 
   bool get hasData => runsWithData > 0;
-
-  double? get avgGainPerRunMeters =>
-      runsWithData == 0 ? null : totalGainMeters / runsWithData;
 }
 
 enum RunDayPart {

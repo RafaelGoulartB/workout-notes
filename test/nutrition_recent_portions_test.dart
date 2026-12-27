@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/food_variant.dart';
@@ -13,6 +12,7 @@ import 'package:workout_notes/screens/nutrition/food_quantity_sheet.dart';
 import 'package:workout_notes/utils/app_locale.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 final _food = Food(
@@ -93,13 +93,14 @@ void main() {
       await log(999, variant: _variant.copyWith(id: 'other'));
       final batch = db.batch();
       for (var i = 0; i < 35; i++) {
-        batch.insert('meal_log_items', last.copyWith(id: 'copy-$i').toMap());
+        batch.insert('meal_log_items', {...last.toMap(), 'id': 'copy-$i'});
       }
       for (final raw in ['{', '{}']) {
-        batch.insert(
-          'meal_log_items',
-          last.copyWith(id: raw, snapshotJson: raw).toMap(),
-        );
+        batch.insert('meal_log_items', {
+          ...last.toMap(),
+          'id': raw,
+          'nutrition_snapshot_json': raw,
+        });
       }
       await batch.commit(noResult: true);
 
@@ -171,26 +172,8 @@ void main() {
     expect((await recent(variant: variant)).single.quantity, 125);
   });
 
-  Future<void> waitForChips(WidgetTester tester) async {
-    for (
-      var i = 0;
-      i < 100 && find.byType(ChoiceChip).evaluate().isEmpty;
-      i++
-    ) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
-  }
-
-  Widget app(Widget child, {String language = 'en'}) => MaterialApp(
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: Locale(language),
-    home: Scaffold(body: child),
-  );
+  Widget app(Widget child, {String language = 'en'}) =>
+      TestApp(Scaffold(body: child), locale: Locale(language));
 
   String field(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
@@ -201,11 +184,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 800);
       addTearDown(tester.view.reset);
-      await tester.runAsync(() async {
-        await AppLocale.apply('pt');
-        await log(72.125);
-        await log(1.5, serving: _pot);
-      });
+      await AppLocale.apply('pt');
+      await log(72.125);
+      await log(1.5, serving: _pot);
       addTearDown(() => AppLocale.apply('en'));
       NutritionQuantitySelection? selection;
       await tester.pumpWidget(
@@ -232,7 +213,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(field(tester), '100');
       await tester.enterText(find.byType(TextField), '55');
-      await waitForChips(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Porções recentes'), findsOneWidget);
       expect(field(tester), '55');
       await tester.tap(find.text('72,125 g'));
@@ -243,9 +224,7 @@ void main() {
       expect(field(tester), '1,5');
       expect(find.text('216'), findsOneWidget);
       expect(selection, isNull);
-      await tester.runAsync(() async {
-        expect(await db.query('meal_log_items'), hasLength(2));
-      });
+      expect(await db.query('meal_log_items'), hasLength(2));
       await tester.tap(find.text('Salvar'));
       await tester.pumpAndSettle();
       expect(selection!.conversion.serving, same(_pot));
@@ -258,11 +237,9 @@ void main() {
     'distinguishes equal labels and clears the serving on a gram pick',
     (tester) async {
       final large = _cup.copyWith(label: _pot.label);
-      await tester.runAsync(() async {
-        await log(80.5);
-        await log(1, serving: _pot);
-        await log(1, serving: large);
-      });
+      await log(80.5);
+      await log(1, serving: _pot);
+      await log(1, serving: large);
       await tester.pumpWidget(
         app(
           FoodQuantitySheet(
@@ -272,7 +249,7 @@ void main() {
           ),
         ),
       );
-      await waitForChips(tester);
+      await tester.pumpAndSettle();
       expect(find.text('Recent portions'), findsOneWidget);
       expect(find.text('1 × Pote · 200 g'), findsOneWidget);
       await tester.tap(find.text('1 × Pote · 160 g'));
@@ -296,7 +273,7 @@ void main() {
   testWidgets('existing entries and saved meal ingredients omit history', (
     tester,
   ) async {
-    final item = await tester.runAsync(() => log(45));
+    final item = await log(45);
     for (final existing in [item, null]) {
       await tester.pumpWidget(
         app(
@@ -310,7 +287,6 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(recent);
       await tester.pumpAndSettle();
       expect(find.text('Recent portions'), findsNothing);
       expect(field(tester), existing == null ? '100' : '45');

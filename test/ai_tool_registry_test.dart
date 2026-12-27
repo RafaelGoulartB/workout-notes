@@ -6,7 +6,7 @@ import 'package:workout_notes/models/ai_tool_domain.dart';
 import 'package:workout_notes/services/ai_tool_registry.dart';
 import 'package:workout_notes/services/ai_workout_tool_service.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 /// A workout service whose query blows up with a message that must never
 /// reach the model.
@@ -54,11 +54,11 @@ void main() {
   late AiToolRegistry registry;
 
   setUp(() async {
-    await installAiTestDb();
+    await installTestDb();
     registry = AiToolRegistry();
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   group('catalog', () {
     test('has the consolidated read tools, each in its domain', () {
@@ -228,7 +228,6 @@ void main() {
     test('the whole compact catalog stays within 11000 characters', () {
       final length = jsonEncode(registry.readToolsSchema()).length;
       expect(length, lessThanOrEqualTo(11000), reason: '$length chars');
-      expect(registry.readToolsSchemaCharacters(), length);
     });
   });
 

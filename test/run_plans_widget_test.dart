@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/models/run_voice_settings.dart';
@@ -15,43 +13,18 @@ import 'package:workout_notes/screens/run/run_plans_screen.dart';
 import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/widgets/run/run_plan_ui.dart';
 
+import 'support/run_plan_fixtures.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: child,
-);
-
-/// Runs real-async work from inside a `testWidgets` body.
-///
-/// `sqflite_common_ffi` resolves on the real event loop, while a widget-test
-/// body sits in a fake clock — awaiting a DB future directly there hangs
-/// forever. Every seeding step has to go through here.
-Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
-  late T result;
-  await tester.runAsync(() async {
-    result = await body();
-  });
-  return result;
-}
-
-/// Pumps a screen that loads from SQLite, letting the load actually complete.
 Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
-  await tester.runAsync(() async {
-    await tester.pumpWidget(_app(screen));
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    await tester.pump();
-  });
+  await tester.pumpWidget(TestApp.pt(screen));
+  await tester.pumpAndSettle();
 }
 
 Future<void> tapAndLoad(WidgetTester tester, Finder finder) async {
-  await tester.runAsync(() async {
-    await tester.tap(finder);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    await tester.pump();
-  });
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -59,62 +32,23 @@ void main() {
   late RunPlanRepository repo;
 
   setUpAll(() {
-    initSqfliteFfiForTests();
     // Decimals follow the app locale, which main.dart sets in production.
     Intl.defaultLocale = 'pt_BR';
   });
 
   tearDownAll(() => Intl.defaultLocale = null);
 
-  setUp(() async {
-    database = await installTestDb();
-    repo = RunPlanRepository();
-  });
-
-  tearDown(uninstallTestDb);
-
-  /// `2 km warmup + 6x(800 m / 2 min) + 1 km cooldown`.
-  Future<RunPlanWorkout> seedIntervalSession(String planId) async {
-    final session = await repo.addWorkout(
-      planId: planId,
-      weekIndex: 0,
-      name: '6x800m',
-      kind: RunWorkoutKind.interval,
-      dayOfWeek: 2,
-    );
-    await repo.addStep(
-      workoutId: session.id,
-      role: RunStepRole.warmup,
-      metric: RunIntervalMetric.distance,
-      value: 2000,
-    );
-    await repo.addStep(
-      workoutId: session.id,
-      role: RunStepRole.work,
-      metric: RunIntervalMetric.distance,
-      value: 800,
-      repeatGroup: 1,
-      repeatCount: 6,
-      targetPaceMinSecPerKm: 235,
-    );
-    await repo.addStep(
-      workoutId: session.id,
-      role: RunStepRole.recovery,
-      metric: RunIntervalMetric.time,
-      value: 120,
-      repeatGroup: 1,
-      repeatCount: 6,
-    );
-    await repo.addStep(
-      workoutId: session.id,
-      role: RunStepRole.cooldown,
-      metric: RunIntervalMetric.distance,
-      value: 1000,
-    );
-    return (await repo.getWorkout(session.id))!;
+  void usePlanDatabase() {
+    setUp(() async {
+      database = await installTestDb();
+      repo = RunPlanRepository();
+    });
+    tearDown(uninstallTestDb);
   }
 
   group('RunPlansScreen', () {
+    usePlanDatabase();
+
     testWidgets('shows the empty state with no plan', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -129,13 +63,10 @@ void main() {
     testWidgets('lists an existing plan with goal and weeks', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await real(
-        tester,
-        () => repo.createPlan(
-          name: '10 km em 12 semanas',
-          goalKind: RunPlanGoalKind.tenK,
-          weeks: 12,
-        ),
+      await repo.createPlan(
+        name: '10 km em 12 semanas',
+        goalKind: RunPlanGoalKind.tenK,
+        weeks: 12,
       );
 
       await pumpScreen(tester, const RunPlansScreen());
@@ -148,10 +79,8 @@ void main() {
     testWidgets('archived plans are hidden until toggled', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Antigo');
-        await repo.updatePlan(plan.id, status: RunPlanStatus.archived);
-      });
+      final plan = await repo.createPlan(name: 'Antigo');
+      await repo.updatePlan(plan.id, status: RunPlanStatus.archived);
 
       await pumpScreen(tester, const RunPlansScreen());
       expect(find.text('Antigo'), findsNothing);
@@ -165,39 +94,37 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await real(tester, () async {
-        for (var count = 1; count <= 2; count++) {
-          final plan = await repo.createPlan(name: 'Completo $count', weeks: 1);
-          final session = await repo.addWorkout(
-            planId: plan.id,
-            weekIndex: 0,
-            name: 'Corrida final',
-            dayOfWeek: 2,
+      for (var count = 1; count <= 2; count++) {
+        final plan = await repo.createPlan(name: 'Completo $count', weeks: 1);
+        final session = await repo.addWorkout(
+          planId: plan.id,
+          weekIndex: 0,
+          name: 'Corrida final',
+          dayOfWeek: 2,
+        );
+        final activityId = 'badge-activity-$count';
+        final now = DateTime.now().toIso8601String();
+        await database.insert('run_activities', {
+          'id': activityId,
+          'started_at': now,
+          'status': 'completed',
+          'created_at': now,
+          'updated_at': now,
+        });
+        await repo.markPlanWorkoutCompleted(
+          planWorkoutId: session.id,
+          date: DateTime.now(),
+          runActivityId: activityId,
+        );
+        if (count == 2) {
+          await database.update(
+            'run_plans',
+            {'completion_count': 2},
+            where: 'id = ?',
+            whereArgs: [plan.id],
           );
-          final activityId = 'badge-activity-$count';
-          final now = DateTime.now().toIso8601String();
-          await database.insert('run_activities', {
-            'id': activityId,
-            'started_at': now,
-            'status': 'completed',
-            'created_at': now,
-            'updated_at': now,
-          });
-          await repo.markPlanWorkoutCompleted(
-            planWorkoutId: session.id,
-            date: DateTime.now(),
-            runActivityId: activityId,
-          );
-          if (count == 2) {
-            await database.update(
-              'run_plans',
-              {'completion_count': 2},
-              where: 'id = ?',
-              whereArgs: [plan.id],
-            );
-          }
         }
-      });
+      }
 
       await pumpScreen(tester, const RunPlansScreen());
 
@@ -209,30 +136,29 @@ void main() {
   });
 
   group('RunPlanDetailScreen', () {
+    usePlanDatabase();
+
     testWidgets('renders the week strip and the session outline', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(
-          name: '10 km',
-          goalKind: RunPlanGoalKind.tenK,
-          weeks: 4,
-        );
-        await seedIntervalSession(plan.id);
-        await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Longão',
-          kind: RunWorkoutKind.long,
-          dayOfWeek: 7,
-          targetDistanceMeters: 14000,
-        );
-        return plan.id;
-      });
+      final plan = await repo.createPlan(
+        name: '10 km',
+        goalKind: RunPlanGoalKind.tenK,
+        weeks: 4,
+      );
+      await seedIntervalSession(repo, plan.id);
+      await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Longão',
+        kind: RunWorkoutKind.long,
+        dayOfWeek: 7,
+        targetDistanceMeters: 14000,
+      );
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
 
       expect(find.text('6x800m'), findsOneWidget);
       expect(find.text('Longão'), findsWidgets);
@@ -249,13 +175,10 @@ void main() {
     testWidgets('switching week shows that week as empty', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: '10 km', weeks: 3);
-        await seedIntervalSession(plan.id);
-        return plan.id;
-      });
+      final plan = await repo.createPlan(name: '10 km', weeks: 3);
+      await seedIntervalSession(repo, plan.id);
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
       expect(find.text('6x800m'), findsOneWidget);
 
       await tapAndLoad(tester, find.text('2'));
@@ -268,19 +191,15 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      late RunPlanWorkout session;
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Base', weeks: 1);
-        session = await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Rodagem leve',
-          dayOfWeek: DateTime.tuesday,
-        );
-        return plan.id;
-      });
+      final plan = await repo.createPlan(name: 'Base', weeks: 1);
+      final session = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Rodagem leve',
+        dayOfWeek: DateTime.tuesday,
+      );
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
 
       final source = find.byKey(ValueKey('run-plan-session-${session.id}'));
       final target = find.byKey(const ValueKey('run-plan-day-4'));
@@ -289,12 +208,9 @@ void main() {
       await gesture.moveTo(tester.getCenter(target));
       await tester.pump();
       await gesture.up();
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        await tester.pump();
-      });
+      await tester.pump();
 
-      final moved = await real(tester, () => repo.getWorkout(session.id));
+      final moved = await repo.getWorkout(session.id);
       expect(moved!.dayOfWeek, DateTime.thursday);
     });
 
@@ -303,38 +219,35 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Base', weeks: 1);
-        final completed = await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Rodagem concluída',
-          dayOfWeek: 2,
-        );
-        await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Longão pendente',
-          dayOfWeek: 7,
-        );
-        await repo.activatePlan(plan.id);
-        final now = DateTime.now().toIso8601String();
-        await database.insert('run_activities', {
-          'id': 'activity-widget',
-          'started_at': now,
-          'status': 'completed',
-          'created_at': now,
-          'updated_at': now,
-        });
-        await repo.markPlanWorkoutCompleted(
-          planWorkoutId: completed.id,
-          date: DateTime.now(),
-          runActivityId: 'activity-widget',
-        );
-        return plan.id;
+      final plan = await repo.createPlan(name: 'Base', weeks: 1);
+      final completed = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Rodagem concluída',
+        dayOfWeek: 2,
+      );
+      await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Longão pendente',
+        dayOfWeek: 7,
+      );
+      await repo.activatePlan(plan.id);
+      final now = DateTime.now().toIso8601String();
+      await database.insert('run_activities', {
+        'id': 'activity-widget',
+        'started_at': now,
+        'status': 'completed',
+        'created_at': now,
+        'updated_at': now,
       });
+      await repo.markPlanWorkoutCompleted(
+        planWorkoutId: completed.id,
+        date: DateTime.now(),
+        runActivityId: 'activity-widget',
+      );
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
 
       // One badge says it: no strike-through and no second "done" label.
       expect(find.text('Concluído'), findsOneWidget);
@@ -348,32 +261,29 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Meta completa', weeks: 1);
-        final session = await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Corrida final',
-          dayOfWeek: 2,
-        );
-        await repo.activatePlan(plan.id);
-        final now = DateTime.now().toIso8601String();
-        await database.insert('run_activities', {
-          'id': 'activity-finish',
-          'started_at': now,
-          'status': 'completed',
-          'created_at': now,
-          'updated_at': now,
-        });
-        await repo.markPlanWorkoutCompleted(
-          planWorkoutId: session.id,
-          date: DateTime.now(),
-          runActivityId: 'activity-finish',
-        );
-        return plan.id;
+      final plan = await repo.createPlan(name: 'Meta completa', weeks: 1);
+      final session = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Corrida final',
+        dayOfWeek: 2,
+      );
+      await repo.activatePlan(plan.id);
+      final now = DateTime.now().toIso8601String();
+      await database.insert('run_activities', {
+        'id': 'activity-finish',
+        'started_at': now,
+        'status': 'completed',
+        'created_at': now,
+        'updated_at': now,
       });
+      await repo.markPlanWorkoutCompleted(
+        planWorkoutId: session.id,
+        date: DateTime.now(),
+        runActivityId: 'activity-finish',
+      );
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
 
       expect(find.text('PLANO CONCLUÍDO'), findsOneWidget);
       expect(find.textContaining('concluiu todos os treinos'), findsOneWidget);
@@ -382,6 +292,8 @@ void main() {
   });
 
   group('followed plans', () {
+    usePlanDatabase();
+
     Future<RunPlan> seedWeek({
       required String name,
       required DateTime monday,
@@ -424,10 +336,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       // 2026-09-28 is a Monday; "today" is the Wednesday.
-      final plan = await real(
-        tester,
-        () => seedWeek(name: 'Base', monday: DateTime(2026, 9, 28)),
-      );
+      final plan = await seedWeek(name: 'Base', monday: DateTime(2026, 9, 28));
 
       await pumpScreen(
         tester,
@@ -454,20 +363,17 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Modelo', weeks: 2);
-        await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Treino',
-          dayOfWeek: 2,
-        );
-        return plan.id;
-      });
+      final plan = await repo.createPlan(name: 'Modelo', weeks: 2);
+      await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Treino',
+        dayOfWeek: 2,
+      );
 
       await pumpScreen(
         tester,
-        RunPlanDetailScreen(planId: planId, today: DateTime(2026, 9, 30)),
+        RunPlanDetailScreen(planId: plan.id, today: DateTime(2026, 9, 30)),
       );
 
       expect(find.text('Agendar esta semana'), findsOneWidget);
@@ -482,10 +388,7 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(
-        tester,
-        () => seedWeek(name: 'Antigo', monday: DateTime(2026, 6, 1)),
-      );
+      final plan = await seedWeek(name: 'Antigo', monday: DateTime(2026, 6, 1));
 
       await pumpScreen(
         tester,
@@ -507,28 +410,22 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(tester, () async {
-        final plan = await seedWeek(
-          name: 'Base',
-          monday: DateTime(2026, 9, 28),
-        );
-        final first = (await repo.getPlan(plan.id))!.workoutsForWeek(0).first;
-        await database.insert('run_activities', {
-          'id': 'act-done',
-          'started_at': DateTime(2026, 9, 28, 7).toIso8601String(),
-          'status': 'completed',
-          'created_at': '2026-09-28T07:00:00',
-          'updated_at': '2026-09-28T07:00:00',
-          'distance_meters': 5210.0,
-          'avg_pace_sec_per_km': 330.0,
-        });
-        await repo.markPlanWorkoutCompleted(
-          planWorkoutId: first.id,
-          date: DateTime(2026, 9, 28),
-          runActivityId: 'act-done',
-        );
-        return plan;
+      final plan = await seedWeek(name: 'Base', monday: DateTime(2026, 9, 28));
+      final first = (await repo.getPlan(plan.id))!.workoutsForWeek(0).first;
+      await database.insert('run_activities', {
+        'id': 'act-done',
+        'started_at': DateTime(2026, 9, 28, 7).toIso8601String(),
+        'status': 'completed',
+        'created_at': '2026-09-28T07:00:00',
+        'updated_at': '2026-09-28T07:00:00',
+        'distance_meters': 5210.0,
+        'avg_pace_sec_per_km': 330.0,
       });
+      await repo.markPlanWorkoutCompleted(
+        planWorkoutId: first.id,
+        date: DateTime(2026, 9, 28),
+        runActivityId: 'act-done',
+      );
 
       await pumpScreen(
         tester,
@@ -547,26 +444,16 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final planId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Vazio', weeks: 1);
-        return plan.id;
-      });
+      final plan = await repo.createPlan(name: 'Vazio', weeks: 1);
 
-      await pumpScreen(tester, RunPlanDetailScreen(planId: planId));
+      await pumpScreen(tester, RunPlanDetailScreen(planId: plan.id));
       await tapAndLoad(tester, find.text('Adicionar treino').first);
-      // The editor is open on a fresh session; leave without editing.
-      await tester.runAsync(() async {
-        await tester.pump(const Duration(milliseconds: 600));
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.byType(RunPlanWorkoutEditorScreen), findsOneWidget);
-        await tester.tap(find.byType(BackButton));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        await tester.pump();
-      });
+      expect(find.byType(RunPlanWorkoutEditorScreen), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
 
-      final plan = await real(tester, () => repo.getPlan(planId));
-      expect(plan!.workouts, isEmpty);
+      final stored = await repo.getPlan(plan.id);
+      expect(stored!.workouts, isEmpty);
     });
 
     testWidgets('library pins the followed plan on top with a Start button', (
@@ -576,17 +463,20 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final now = DateTime.now();
       final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
-      await real(tester, () async {
-        // Updated last, so the plain library order would put it on top.
-        await seedWeek(
-          name: 'Plano seguido',
-          monday: monday,
-          weeks: 4,
-          days: [now.weekday],
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        await repo.createPlan(name: 'Plano guardado', weeks: 4);
-      });
+      await seedWeek(
+        name: 'Plano seguido',
+        monday: monday,
+        weeks: 4,
+        days: [now.weekday],
+      );
+      final saved = await repo.createPlan(name: 'Plano guardado', weeks: 4);
+      // The library sort alone would put the other plan first.
+      await database.update(
+        'run_plans',
+        {'updated_at': now.add(const Duration(days: 1)).toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [saved.id],
+      );
 
       await pumpScreen(tester, const RunPlansScreen());
 
@@ -605,10 +495,7 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await real(
-        tester,
-        () => seedWeek(name: 'Antigo', monday: DateTime(2025, 1, 6)),
-      );
+      await seedWeek(name: 'Antigo', monday: DateTime(2025, 1, 6));
 
       await pumpScreen(tester, const RunPlansScreen());
 
@@ -621,18 +508,17 @@ void main() {
   });
 
   group('RunPlanWorkoutEditorScreen', () {
+    usePlanDatabase();
+
     testWidgets('lists the steps of an interval session', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final sessionId = await real(tester, () async {
-        final plan = await repo.createPlan(name: '10 km');
-        final session = await seedIntervalSession(plan.id);
-        return session.id;
-      });
+      final plan = await repo.createPlan(name: '10 km');
+      final session = await seedIntervalSession(repo, plan.id);
 
       await pumpScreen(
         tester,
-        RunPlanWorkoutEditorScreen(workoutId: sessionId),
+        RunPlanWorkoutEditorScreen(workoutId: session.id),
       );
 
       expect(find.text('Aquecimento'), findsWidgets);
@@ -650,21 +536,18 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(430, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final sessionId = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Base');
-        final session = await repo.addWorkout(
-          planId: plan.id,
-          weekIndex: 0,
-          name: 'Longão',
-          kind: RunWorkoutKind.long,
-          targetDistanceMeters: 14000,
-        );
-        return session.id;
-      });
+      final plan = await repo.createPlan(name: 'Base');
+      final session = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        name: 'Longão',
+        kind: RunWorkoutKind.long,
+        targetDistanceMeters: 14000,
+      );
 
       await pumpScreen(
         tester,
-        RunPlanWorkoutEditorScreen(workoutId: sessionId),
+        RunPlanWorkoutEditorScreen(workoutId: session.id),
       );
 
       expect(find.text('Nenhuma etapa ainda'), findsOneWidget);
@@ -673,6 +556,8 @@ void main() {
   });
 
   group('templates', () {
+    usePlanDatabase();
+
     test('the 10k template fills every week with its sessions', () async {
       final plan = await RunPlanTemplates.create(
         repo,

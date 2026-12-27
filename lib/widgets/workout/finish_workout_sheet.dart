@@ -1,33 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/models/workout_summary.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/duration_format.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/strength_workout_format.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
-/// Summary data class for finished workout.
-class WorkoutSummary {
-  final int durationSeconds;
-  final double totalVolume;
-  final int totalSets;
-  final int completedSets;
-  final List<PR> prs;
-  final double totalDistance;
-  final int totalCardioTime;
-  final double? estimatedCalories;
-
-  const WorkoutSummary({
-    required this.durationSeconds,
-    required this.totalVolume,
-    required this.totalSets,
-    required this.completedSets,
-    this.prs = const [],
-    this.totalDistance = 0,
-    this.totalCardioTime = 0,
-    this.estimatedCalories,
-  });
-
+extension _SummaryLabels on WorkoutSummary {
   String get formattedDuration {
     if (durationSeconds <= 0) return '--';
     final h = durationSeconds ~/ 3600;
@@ -63,56 +43,21 @@ class WorkoutSummary {
     }
     return '${min}min';
   }
-
-  String get formattedCalories {
-    final calories = estimatedCalories;
-    if (calories == null || calories <= 0) return '--';
-    return calories.round().toString();
-  }
 }
 
-/// Personal record data class.
-///
-/// [type] is `e1rm`, `weight`, `volume` or `distance`; [value] is the new
-/// best already formatted, [previous] the one it beat (empty when unknown).
-class PR {
-  final String exerciseName;
-  final String type;
-  final String value;
-  final String previous;
-
-  const PR({
-    required this.exerciseName,
-    required this.type,
-    required this.value,
-    required this.previous,
-  });
-
+extension _RecordStyle on PersonalRecord {
   IconData get icon => switch (type) {
-    'volume' => Icons.bar_chart_rounded,
-    'distance' => Icons.route_rounded,
+    PersonalRecordKind.volume => Icons.bar_chart_rounded,
+    PersonalRecordKind.distance => Icons.route_rounded,
     _ => Icons.emoji_events_rounded,
   };
 
   String label(AppLocalizations loc) => switch (type) {
-    'e1rm' => loc.activeWorkoutPrKindE1rm,
-    'volume' => loc.activeWorkoutPrKindVolume,
-    'distance' => loc.activeWorkoutPrKindDistance,
-    _ => loc.activeWorkoutPrKindWeight,
+    PersonalRecordKind.e1rm => loc.activeWorkoutPrKindE1rm,
+    PersonalRecordKind.volume => loc.activeWorkoutPrKindVolume,
+    PersonalRecordKind.distance => loc.activeWorkoutPrKindDistance,
+    PersonalRecordKind.weight => loc.activeWorkoutPrKindWeight,
   };
-}
-
-/// Cardio bests data class for tracking distance/pace PRs.
-class CardioBests {
-  final String name;
-  final double distance;
-  final int timeSeconds;
-
-  const CardioBests({
-    required this.name,
-    required this.distance,
-    required this.timeSeconds,
-  });
 }
 
 /// A bottom sheet shown when finishing a workout.
@@ -259,7 +204,7 @@ class _FinishWorkoutSheetState extends State<FinishWorkoutSheet> {
                   AppMetricBox(
                     icon: Icons.local_fire_department_rounded,
                     label: loc.workoutEstimatedCalories,
-                    value: '${s.formattedCalories} kcal',
+                    value: '${calories.round()} kcal',
                   ),
               ],
             ),
@@ -437,7 +382,7 @@ class _FinishWorkoutSheetState extends State<FinishWorkoutSheet> {
 }
 
 class _PrRow extends StatelessWidget {
-  final PR pr;
+  final PersonalRecord pr;
 
   const _PrRow({required this.pr});
 

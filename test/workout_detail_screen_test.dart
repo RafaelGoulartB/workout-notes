@@ -12,15 +12,9 @@ import 'package:workout_notes/screens/workout/repeat_workout_sheet.dart';
 import 'package:workout_notes/screens/workout/workout_detail_screen.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_workout_seed.dart';
-
-Future<void> settle(WidgetTester tester, {int millis = 300}) async {
-  await tester.runAsync(() async {
-    await Future<void>.delayed(Duration(milliseconds: millis));
-    await tester.pump();
-  });
-}
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
@@ -29,7 +23,7 @@ void main() {
   tearDownAll(() => Intl.defaultLocale = null);
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthBasics(db);
     await seedWorkout(
       db,
@@ -67,38 +61,19 @@ void main() {
     );
   });
 
-  tearDown(uninstallAiTestDb);
+  tearDown(uninstallTestDb);
 
   Future<void> pump(WidgetTester tester, String id) async {
     await tester.binding.setSurfaceSize(const Size(360, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('pt'),
-          home: WorkoutDetailScreen(workoutId: id),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await tester.pump();
-    });
+    await tester.pumpWidget(TestApp.pt(WorkoutDetailScreen(workoutId: id)));
+    await tester.pumpAndSettle();
   }
 
   Future<void> openRepeat(WidgetTester tester) async {
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Repetir treino'));
-      for (
-        var i = 0;
-        i < 80 && find.byType(RepeatWorkoutSheet).evaluate().isEmpty;
-        i++
-      ) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-        await tester.pump();
-      }
-    });
+    await tester.tap(find.text('Repetir treino'));
     await tester.pumpAndSettle();
+    expect(find.byType(RepeatWorkoutSheet), findsOneWidget);
   }
 
   testWidgets(
@@ -117,10 +92,9 @@ void main() {
       );
       expect(confirm.onPressed, isNull);
       await tester.binding.handlePopRoute();
-      await settle(tester);
       await tester.pumpAndSettle();
       expect(find.byType(RepeatWorkoutSheet), findsNothing);
-      final rows = await tester.runAsync(() => db.query('workouts'));
+      final rows = await db.query('workouts');
       expect(rows, hasLength(3));
     },
   );
@@ -128,16 +102,14 @@ void main() {
   testWidgets(
     'repeat schedules only the selected exercises and opens the planner',
     (tester) async {
-      await tester.runAsync(
-        () => seedWorkout(
-          db,
-          'split',
-          date: '2026-08-02',
-          exercises: [
-            ('bench', [seedSet(55, 8), seedSet(70, 5, done: false)]),
-            ('row', [seedSet(30, 10)]),
-          ],
-        ),
+      await seedWorkout(
+        db,
+        'split',
+        date: '2026-08-02',
+        exercises: [
+          ('bench', [seedSet(55, 8), seedSet(70, 5, done: false)]),
+          ('row', [seedSet(30, 10)]),
+        ],
       );
       await pump(tester, 'split');
       await openRepeat(tester);
@@ -145,34 +117,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('repeat-entry-split-e1')));
       await tester.tap(find.text('Amanhã'));
       await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Agendar treino'));
-        for (
-          var i = 0;
-          i < 100 && find.byType(FutureWorkoutPlannerScreen).evaluate().isEmpty;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-          await tester.pump();
-        }
-      });
-      await settle(tester);
+      await tester.tap(find.text('Agendar treino'));
       await tester.pumpAndSettle();
       final planner = tester.widget<FutureWorkoutPlannerScreen>(
         find.byType(FutureWorkoutPlannerScreen),
       );
       final repo = WorkoutRepository();
-      await tester.runAsync(() async {
-        final workout = await repo.getWorkout(planner.workoutId);
-        expect(workout!['date'], dateKey(addDays(DateTime.now(), 1)));
-        final exercise = (await repo.getExercisesWithSets(
-          planner.workoutId,
-        )).single;
-        expect(exercise.exerciseId, 'bench');
-        expect(exercise.sets.single['weight'], 55);
-        expect(exercise.sets.single['is_complete'], 0);
-        expect((await repo.getWorkout('split'))!['end_time'], isNotNull);
-      });
+      final workout = await repo.getWorkout(planner.workoutId);
+      expect(workout!['date'], dateKey(addDays(DateTime.now(), 1)));
+      final exercise = (await repo.getExercisesWithSets(
+        planner.workoutId,
+      )).single;
+      expect(exercise.exerciseId, 'bench');
+      expect(exercise.sets.single['weight'], 55);
+      expect(exercise.sets.single['is_complete'], 0);
+      expect((await repo.getWorkout('split'))!['end_time'], isNotNull);
     },
   );
 
@@ -183,52 +142,37 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final navigator = GlobalKey<NavigatorState>();
       var returned = false;
-      await tester.runAsync(() async {
-        await seedWorkout(
-          db,
-          'live',
-          date: dateKey(DateTime.now()),
-          finished: false,
-          exercises: [
-            ('row', [seedSet(25, 8)]),
-          ],
-        );
-        await tester.pumpWidget(
-          MaterialApp(
-            navigatorKey: navigator,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('pt'),
-            home: const Scaffold(body: Text('history')),
-          ),
-        );
-        unawaited(
-          navigator.currentState!
-              .push<bool>(
-                MaterialPageRoute(
-                  builder: (_) => const WorkoutDetailScreen(workoutId: 'w1'),
-                ),
-              )
-              .then<void>((value) => returned = value == true),
-        );
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      });
+      await seedWorkout(
+        db,
+        'live',
+        date: dateKey(DateTime.now()),
+        finished: false,
+        exercises: [
+          ('row', [seedSet(25, 8)]),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('pt'),
+          home: const Scaffold(body: Text('history')),
+        ),
+      );
+      unawaited(
+        navigator.currentState!
+            .push<bool>(
+              MaterialPageRoute(
+                builder: (_) => const WorkoutDetailScreen(workoutId: 'w1'),
+              ),
+            )
+            .then<void>((value) => returned = value == true),
+      );
       await tester.pumpAndSettle();
       await openRepeat(tester);
       expect(find.textContaining('treino em aberto'), findsOneWidget);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Criar treino de hoje'));
-        for (
-          var i = 0;
-          i < 100 && find.byType(ActiveWorkoutScreen).evaluate().isEmpty;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-          await tester.pump();
-        }
-      });
-      await settle(tester);
+      await tester.tap(find.text('Criar treino de hoje'));
       await tester.pumpAndSettle();
       expect(returned, isFalse);
       final active = tester.widget<ActiveWorkoutScreen>(
@@ -236,24 +180,21 @@ void main() {
       );
       expect(active.workoutId, isNot(anyOf('w1', 'live', isNull)));
       await tester.binding.handlePopRoute();
-      await settle(tester);
       await tester.pumpAndSettle();
       expect(find.text('history'), findsOneWidget);
       expect(returned, isTrue);
-      await tester.runAsync(() async {
-        final repo = WorkoutRepository();
-        final entries = await repo.getActiveWorkouts();
-        expect(
-          entries.map((e) => e['id']),
-          unorderedEquals(['live', active.workoutId]),
-        );
-        expect(
-          (await repo.getExercisesWithSets(
-            'live',
-          )).single.sets.single['is_complete'],
-          1,
-        );
-      });
+      final repo = WorkoutRepository();
+      final entries = await repo.getActiveWorkouts();
+      expect(
+        entries.map((e) => e['id']),
+        unorderedEquals(['live', active.workoutId]),
+      );
+      expect(
+        (await repo.getExercisesWithSets(
+          'live',
+        )).single.sets.single['is_complete'],
+        1,
+      );
     },
   );
 
@@ -315,9 +256,7 @@ void main() {
     // Cancel keeps the workout.
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
-    final still = await tester.runAsync(
-      () => WorkoutRepository().getWorkout('w3'),
-    );
+    final still = await WorkoutRepository().getWorkout('w3');
     expect(still, isNotNull);
 
     await tester.tap(find.byTooltip('Mais opções'));
@@ -325,11 +264,8 @@ void main() {
     await tester.tap(find.text('Excluir Treino'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Excluir'));
-    await settle(tester);
     await tester.pumpAndSettle();
-    final gone = await tester.runAsync(
-      () => WorkoutRepository().getWorkout('w3'),
-    );
+    final gone = await WorkoutRepository().getWorkout('w3');
     expect(gone, isNull);
   });
 }

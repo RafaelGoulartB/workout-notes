@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+suite=${1:-dart}
+if [[ $# -gt 1 || ! $suite =~ ^(dart|android|all)$ ]]; then
+  echo "Usage: $0 [dart|android|all]" >&2
+  exit 2
+fi
+
+# Gradle needs the Flutter SDK path and the resolved plugin list too.
+flutter pub get --enforce-lockfile
+
+if [[ $suite != android ]]; then
+  flutter gen-l10n
+  dart format --output=none --set-exit-if-changed lib test tool
+  flutter analyze --no-pub
+  flutter test --no-pub
+  AI_EVAL_DRY=1 flutter test --no-pub tool/ai_eval/ai_eval.dart
+fi
+
+if [[ $suite != dart ]]; then
+  cd android
+  ./gradlew :app:testDebugUnitTest :app:lintDebug
+fi

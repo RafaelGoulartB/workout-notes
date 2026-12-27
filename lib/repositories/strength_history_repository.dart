@@ -260,8 +260,7 @@ class StrengthHistoryRepository extends BaseRepository {
   }) : _workouts = workouts ?? DatabaseHelper.instance.workoutRepo,
        _records = records ?? DatabaseHelper.instance.strengthRecordsRepo;
 
-  static const _anaerobic =
-      "IFNULL(c.energy_system, 'anaerobic') = 'anaerobic'";
+  static const _anaerobic = WorkoutSql.anaerobic;
   static const _workingSet = WorkoutSql.workSet;
 
   Future<_Where> _where(

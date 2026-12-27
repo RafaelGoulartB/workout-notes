@@ -76,9 +76,6 @@ class SleepMissionConfig {
 
   bool get isReady => enabled && isConfigured;
 
-  SleepMissionStatus get status =>
-      isReady ? SleepMissionStatus.ready : SleepMissionStatus.unconfigured;
-
   SleepMissionConfig copyWith({
     bool? enabled,
     String? type,
@@ -98,7 +95,7 @@ class SleepMissionConfig {
     );
   }
 
-  Map<String, dynamic> toSettings() => {
+  Map<String, String> toSettings() => {
     'sleep_mission_enabled': enabled ? 'true' : 'false',
     'sleep_mission_type': type,
     'sleep_mission_barcode_hash': hash ?? '',

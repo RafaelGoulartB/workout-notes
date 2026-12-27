@@ -1,0 +1,21 @@
+name: Set up the build tools
+description: Install the shared Flutter SDK and optional Android build tools
+inputs:
+  android:
+    description: Set up Java and the Gradle cache
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      if: inputs.android == 'true'
+      with:
+        distribution: temurin
+        java-version: "17"
+        cache: gradle
+
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: "3.47.5"
+        cache: true

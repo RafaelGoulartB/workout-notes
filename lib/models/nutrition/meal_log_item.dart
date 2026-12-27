@@ -1,6 +1,11 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
+import 'package:workout_notes/models/nutrition/food.dart';
+import 'package:workout_notes/models/nutrition/food_serving.dart';
+import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/models/nutrition/nutrition_values.dart';
+import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 /// Immutable snapshot of a [Food]/[FoodVariant] at the moment the user
 /// logged it. Stored as JSON on the [MealLogItem] row so that future
@@ -94,11 +99,9 @@ class NutritionSnapshot {
 
 /// One consumed item in a [MealLog].
 ///
-/// The numeric nutritional columns ([calories], [proteinG], ...) are
-/// denormalised for fast aggregation and **must** always match
-/// [snapshot.consumed]. [snapshotJson] is the source of truth used to
-/// preserve the meal even when the underlying food is edited or
-/// deleted.
+/// New rows derive the indexed values and the JSON from the same snapshot.
+/// Read the stored columns directly for lists and totals. A historical row
+/// can be copied verbatim without decoding its JSON or fetching the food.
 class MealLogItem {
   final String id;
   final String mealLogId;
@@ -108,190 +111,86 @@ class MealLogItem {
   final String? brandSnapshot;
   final double quantity;
   final String unit;
-  final double? calories;
-  final double? proteinG;
-  final double? carbsG;
-  final double? fatG;
-  final double? saturatedFatG;
-  final double? monounsaturatedFatG;
-  final double? polyunsaturatedFatG;
-  final double? transFatG;
-  final double? fiberG;
-  final double? sugarsG;
-  final double? sodiumMg;
-  final double? potassiumMg;
-  final double? calciumMg;
-  final double? ironMg;
-  final double? magnesiumMg;
-  final double? zincMg;
-  final double? vitaminAUg;
-  final double? vitaminCMg;
-  final double? vitaminDUg;
-  final double? vitaminB12Ug;
+  final NutritionValues values;
   final String snapshotJson;
   final DateTime createdAt;
 
-  const MealLogItem({
+  MealLogItem({
     required this.id,
     required this.mealLogId,
-    this.foodId,
-    this.foodVariantId,
+    required this.foodId,
+    required this.foodVariantId,
     required this.foodNameSnapshot,
-    this.brandSnapshot,
-    required this.quantity,
-    required this.unit,
-    this.calories,
-    this.proteinG,
-    this.carbsG,
-    this.fatG,
-    this.saturatedFatG,
-    this.monounsaturatedFatG,
-    this.polyunsaturatedFatG,
-    this.transFatG,
-    this.fiberG,
-    this.sugarsG,
-    this.sodiumMg,
-    this.potassiumMg,
-    this.calciumMg,
-    this.ironMg,
-    this.magnesiumMg,
-    this.zincMg,
-    this.vitaminAUg,
-    this.vitaminCMg,
-    this.vitaminDUg,
-    this.vitaminB12Ug,
-    required this.snapshotJson,
+    required this.brandSnapshot,
+    required NutritionSnapshot snapshot,
     required this.createdAt,
-  });
+  }) : quantity = snapshot.quantity,
+       unit = snapshot.unit,
+       values = snapshot.consumed,
+       snapshotJson = snapshot.encode();
 
-  NutritionSnapshot get snapshot => NutritionSnapshot.decode(snapshotJson);
-
-  NutritionValues get values => NutritionValues(
-    calories: calories,
-    proteinG: proteinG,
-    carbsG: carbsG,
-    fatG: fatG,
-    saturatedFatG: saturatedFatG,
-    monounsaturatedFatG: monounsaturatedFatG,
-    polyunsaturatedFatG: polyunsaturatedFatG,
-    transFatG: transFatG,
-    fiberG: fiberG,
-    sugarsG: sugarsG,
-    sodiumMg: sodiumMg,
-    potassiumMg: potassiumMg,
-    calciumMg: calciumMg,
-    ironMg: ironMg,
-    magnesiumMg: magnesiumMg,
-    zincMg: zincMg,
-    vitaminAUg: vitaminAUg,
-    vitaminCMg: vitaminCMg,
-    vitaminDUg: vitaminDUg,
-    vitaminB12Ug: vitaminB12Ug,
-  );
-
-  bool get hasMissingValues => snapshot.hasMissingValues;
-
-  bool get isEstimated => snapshot.isEstimated;
-
-  MealLogItem copyWith({
-    String? id,
-    String? mealLogId,
-    Object? foodId = _sentinel,
-    Object? foodVariantId = _sentinel,
-    String? foodNameSnapshot,
-    Object? brandSnapshot = _sentinel,
-    double? quantity,
-    String? unit,
-    Object? calories = _sentinel,
-    Object? proteinG = _sentinel,
-    Object? carbsG = _sentinel,
-    Object? fatG = _sentinel,
-    Object? saturatedFatG = _sentinel,
-    Object? monounsaturatedFatG = _sentinel,
-    Object? polyunsaturatedFatG = _sentinel,
-    Object? transFatG = _sentinel,
-    Object? fiberG = _sentinel,
-    Object? sugarsG = _sentinel,
-    Object? sodiumMg = _sentinel,
-    Object? potassiumMg = _sentinel,
-    Object? calciumMg = _sentinel,
-    Object? ironMg = _sentinel,
-    Object? magnesiumMg = _sentinel,
-    Object? zincMg = _sentinel,
-    Object? vitaminAUg = _sentinel,
-    Object? vitaminCMg = _sentinel,
-    Object? vitaminDUg = _sentinel,
-    Object? vitaminB12Ug = _sentinel,
-    String? snapshotJson,
-    DateTime? createdAt,
+  /// Capture both the converted amounts and the serving selected at log time.
+  factory MealLogItem.fromFood({
+    required String id,
+    required String mealLogId,
+    required DateTime createdAt,
+    required Food food,
+    required FoodVariant variant,
+    required NutritionConversion conversion,
+    List<FoodServing> availableServings = const [],
   }) {
+    final consumed = conversion.apply(variant.values);
+    // The conversion already carries the exact serving chosen in the
+    // quantity sheet. Looking it up by the generic `serving` unit is
+    // ambiguous when a food defines more than one portion.
+    final serving =
+        conversion.serving ??
+        availableServings.firstWhereOrNull(
+          (s) => s.label == conversion.unit || s.unit == conversion.unit,
+        );
+    final snapshot = NutritionSnapshot(
+      version: NutritionSnapshot.currentVersion,
+      source: food.source,
+      externalId: food.externalId,
+      foodName: food.name,
+      foodBrand: food.brand,
+      variantLabel: variant.label,
+      referenceAmount: variant.referenceAmount,
+      referenceUnit: variant.referenceUnit,
+      quantity: conversion.quantity,
+      unit: conversion.unit,
+      gramsEquivalent: serving?.gramsEquivalent,
+      mlEquivalent: serving?.mlEquivalent,
+      consumed: consumed,
+      isEstimated: variant.isEstimated,
+      hasMissingValues: consumed.hasMissingFields,
+    );
     return MealLogItem(
-      id: id ?? this.id,
-      mealLogId: mealLogId ?? this.mealLogId,
-      foodId: identical(foodId, _sentinel) ? this.foodId : foodId as String?,
-      foodVariantId: identical(foodVariantId, _sentinel)
-          ? this.foodVariantId
-          : foodVariantId as String?,
-      foodNameSnapshot: foodNameSnapshot ?? this.foodNameSnapshot,
-      brandSnapshot: identical(brandSnapshot, _sentinel)
-          ? this.brandSnapshot
-          : brandSnapshot as String?,
-      quantity: quantity ?? this.quantity,
-      unit: unit ?? this.unit,
-      calories: identical(calories, _sentinel)
-          ? this.calories
-          : calories as double?,
-      proteinG: identical(proteinG, _sentinel)
-          ? this.proteinG
-          : proteinG as double?,
-      carbsG: identical(carbsG, _sentinel) ? this.carbsG : carbsG as double?,
-      fatG: identical(fatG, _sentinel) ? this.fatG : fatG as double?,
-      saturatedFatG: identical(saturatedFatG, _sentinel)
-          ? this.saturatedFatG
-          : saturatedFatG as double?,
-      monounsaturatedFatG: identical(monounsaturatedFatG, _sentinel)
-          ? this.monounsaturatedFatG
-          : monounsaturatedFatG as double?,
-      polyunsaturatedFatG: identical(polyunsaturatedFatG, _sentinel)
-          ? this.polyunsaturatedFatG
-          : polyunsaturatedFatG as double?,
-      transFatG: identical(transFatG, _sentinel)
-          ? this.transFatG
-          : transFatG as double?,
-      fiberG: identical(fiberG, _sentinel) ? this.fiberG : fiberG as double?,
-      sugarsG: identical(sugarsG, _sentinel)
-          ? this.sugarsG
-          : sugarsG as double?,
-      sodiumMg: identical(sodiumMg, _sentinel)
-          ? this.sodiumMg
-          : sodiumMg as double?,
-      potassiumMg: identical(potassiumMg, _sentinel)
-          ? this.potassiumMg
-          : potassiumMg as double?,
-      calciumMg: identical(calciumMg, _sentinel)
-          ? this.calciumMg
-          : calciumMg as double?,
-      ironMg: identical(ironMg, _sentinel) ? this.ironMg : ironMg as double?,
-      magnesiumMg: identical(magnesiumMg, _sentinel)
-          ? this.magnesiumMg
-          : magnesiumMg as double?,
-      zincMg: identical(zincMg, _sentinel) ? this.zincMg : zincMg as double?,
-      vitaminAUg: identical(vitaminAUg, _sentinel)
-          ? this.vitaminAUg
-          : vitaminAUg as double?,
-      vitaminCMg: identical(vitaminCMg, _sentinel)
-          ? this.vitaminCMg
-          : vitaminCMg as double?,
-      vitaminDUg: identical(vitaminDUg, _sentinel)
-          ? this.vitaminDUg
-          : vitaminDUg as double?,
-      vitaminB12Ug: identical(vitaminB12Ug, _sentinel)
-          ? this.vitaminB12Ug
-          : vitaminB12Ug as double?,
-      snapshotJson: snapshotJson ?? this.snapshotJson,
-      createdAt: createdAt ?? this.createdAt,
+      id: id,
+      mealLogId: mealLogId,
+      foodId: food.id,
+      foodVariantId: variant.id,
+      foodNameSnapshot: food.name,
+      brandSnapshot: food.brand,
+      snapshot: snapshot,
+      createdAt: createdAt,
     );
   }
+
+  MealLogItem.fromMap(Map<String, dynamic> map)
+    : id = map['id'] as String,
+      mealLogId = map['meal_log_id'] as String,
+      foodId = map['food_id'] as String?,
+      foodVariantId = map['food_variant_id'] as String?,
+      foodNameSnapshot = map['food_name_snapshot'] as String,
+      brandSnapshot = map['brand_snapshot'] as String?,
+      quantity = (map['quantity'] as num).toDouble(),
+      unit = map['unit'] as String,
+      values = NutritionValues.fromMap(map),
+      snapshotJson = map['nutrition_snapshot_json'] as String,
+      createdAt = DateTime.parse(map['created_at'] as String);
+
+  NutritionSnapshot get snapshot => NutritionSnapshot.decode(snapshotJson);
 
   Map<String, dynamic> toMap() => {
     'id': id,
@@ -302,64 +201,8 @@ class MealLogItem {
     'brand_snapshot': brandSnapshot,
     'quantity': quantity,
     'unit': unit,
-    'calories': calories,
-    'protein_g': proteinG,
-    'carbs_g': carbsG,
-    'fat_g': fatG,
-    'saturated_fat_g': saturatedFatG,
-    'monounsaturated_fat_g': monounsaturatedFatG,
-    'polyunsaturated_fat_g': polyunsaturatedFatG,
-    'trans_fat_g': transFatG,
-    'fiber_g': fiberG,
-    'sugars_g': sugarsG,
-    'sodium_mg': sodiumMg,
-    'potassium_mg': potassiumMg,
-    'calcium_mg': calciumMg,
-    'iron_mg': ironMg,
-    'magnesium_mg': magnesiumMg,
-    'zinc_mg': zincMg,
-    'vitamin_a_ug': vitaminAUg,
-    'vitamin_c_mg': vitaminCMg,
-    'vitamin_d_ug': vitaminDUg,
-    'vitamin_b12_ug': vitaminB12Ug,
+    ...values.toMap(),
     'nutrition_snapshot_json': snapshotJson,
     'created_at': createdAt.toIso8601String(),
   };
-
-  factory MealLogItem.fromMap(Map<String, dynamic> map) {
-    return MealLogItem(
-      id: map['id'] as String,
-      mealLogId: map['meal_log_id'] as String,
-      foodId: map['food_id'] as String?,
-      foodVariantId: map['food_variant_id'] as String?,
-      foodNameSnapshot: map['food_name_snapshot'] as String,
-      brandSnapshot: map['brand_snapshot'] as String?,
-      quantity: (map['quantity'] as num).toDouble(),
-      unit: map['unit'] as String,
-      calories: (map['calories'] as num?)?.toDouble(),
-      proteinG: (map['protein_g'] as num?)?.toDouble(),
-      carbsG: (map['carbs_g'] as num?)?.toDouble(),
-      fatG: (map['fat_g'] as num?)?.toDouble(),
-      saturatedFatG: (map['saturated_fat_g'] as num?)?.toDouble(),
-      monounsaturatedFatG: (map['monounsaturated_fat_g'] as num?)?.toDouble(),
-      polyunsaturatedFatG: (map['polyunsaturated_fat_g'] as num?)?.toDouble(),
-      transFatG: (map['trans_fat_g'] as num?)?.toDouble(),
-      fiberG: (map['fiber_g'] as num?)?.toDouble(),
-      sugarsG: (map['sugars_g'] as num?)?.toDouble(),
-      sodiumMg: (map['sodium_mg'] as num?)?.toDouble(),
-      potassiumMg: (map['potassium_mg'] as num?)?.toDouble(),
-      calciumMg: (map['calcium_mg'] as num?)?.toDouble(),
-      ironMg: (map['iron_mg'] as num?)?.toDouble(),
-      magnesiumMg: (map['magnesium_mg'] as num?)?.toDouble(),
-      zincMg: (map['zinc_mg'] as num?)?.toDouble(),
-      vitaminAUg: (map['vitamin_a_ug'] as num?)?.toDouble(),
-      vitaminCMg: (map['vitamin_c_mg'] as num?)?.toDouble(),
-      vitaminDUg: (map['vitamin_d_ug'] as num?)?.toDouble(),
-      vitaminB12Ug: (map['vitamin_b12_ug'] as num?)?.toDouble(),
-      snapshotJson: map['nutrition_snapshot_json'] as String,
-      createdAt: DateTime.parse(map['created_at'] as String),
-    );
-  }
 }
-
-const Object _sentinel = Object();

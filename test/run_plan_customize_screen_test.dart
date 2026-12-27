@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_template.dart';
 import 'package:workout_notes/repositories/run_plan_repository.dart';
@@ -9,14 +7,13 @@ import 'package:workout_notes/screens/run/run_plan_customize_screen.dart';
 import 'package:workout_notes/services/run_plan_history.dart';
 import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/widgets/run/run_plan_volume_sparkline.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 Widget _app({RunPlanTemplate? template, RunPlanHistoryInsights? history}) =>
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('pt'),
-      home: RunPlanCustomizeScreen(
+    TestApp.pt(
+      RunPlanCustomizeScreen(
         template: template ?? RunPlanTemplates.tenK,
         history: history ?? const RunPlanHistoryInsights(),
       ),
@@ -316,36 +313,12 @@ void main() {
   group('creating a plan', () {
     late RunPlanRepository repo;
 
-    setUpAll(initSqfliteFfiForTests);
-
     setUp(() async {
       await installTestDb();
       repo = RunPlanRepository();
     });
 
     tearDown(uninstallTestDb);
-
-    /// Runs real-async work from inside a `testWidgets` body (see
-    /// run_plans_widget_test.dart for why).
-    Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
-      late T result;
-      await tester.runAsync(() async => result = await body());
-      return result;
-    }
-
-    /// Lets the DB-backed work finish on the real event loop, until [done]
-    /// (default: the wizard closed) or the time budget runs out.
-    Future<void> settle(WidgetTester tester, {bool Function()? done}) async {
-      final finished =
-          done ?? () => find.byType(RunPlanCustomizeScreen).evaluate().isEmpty;
-      for (var i = 0; i < 300 && !finished(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.pump(const Duration(milliseconds: 100));
-    }
 
     Future<RunPlan?> runWizard(
       WidgetTester tester, {
@@ -367,20 +340,20 @@ void main() {
         await tester.tap(_nextButton);
         await tester.pump();
       }
+      final field = find.widgetWithText(TextField, 'Nome do plano');
+      expect(
+        tester.widget<TextField>(field).controller?.text,
+        RunPlanTemplates.keepFit.title(true),
+      );
       if (name != null) {
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Nome do plano'),
-          name,
-        );
+        await tester.enterText(field, name);
         await tester.pump();
       }
       await tester.tap(find.widgetWithText(FilledButton, 'Criar plano'));
       await tester.pump();
       if (declineSwitch) {
-        await settle(
-          tester,
-          done: () => find.text('Trocar o plano ativo?').evaluate().isNotEmpty,
-        );
+        // The create button keeps spinning behind the confirmation dialog.
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Trocar o plano ativo?'), findsOneWidget);
         await tester.tap(
           find.descendant(
@@ -389,39 +362,31 @@ void main() {
           ),
         );
       }
-      await settle(tester);
+      await tester.pumpAndSettle();
       return result;
     }
 
-    testWidgets('names the plan after the template until edited', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1200, 1600));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(_app(template: RunPlanTemplates.keepFit));
-      for (var i = 0; i < 3; i++) {
-        await tester.tap(_nextButton);
-        await tester.pump();
-      }
-      final field = tester.widget<TextField>(
-        find.widgetWithText(TextField, 'Nome do plano'),
-      );
-      expect(field.controller?.text, RunPlanTemplates.keepFit.title(true));
-    });
+    testWidgets(
+      'creation trims the name and undo keeps the plan without following it',
+      (tester) async {
+        final plan = await runWizard(tester, name: '  Meu 10 km  ');
 
-    testWidgets('the typed name and an active plan come out of creation', (
-      tester,
-    ) async {
-      final plan = await runWizard(tester, name: '  Meu 10 km  ');
+        expect(plan, isNotNull);
+        expect(plan!.name, 'Meu 10 km');
+        final stored = await repo.getPlan(plan.id);
+        expect(stored?.name, 'Meu 10 km');
+        expect(stored?.isActivated, isTrue);
+        expect(find.byType(RunPlanCustomizeScreen), findsNothing);
+        expect(find.textContaining('Plano ativado'), findsOneWidget);
 
-      expect(plan, isNotNull);
-      expect(plan!.name, 'Meu 10 km');
-      final stored = await real(tester, () => repo.getPlan(plan.id));
-      expect(stored?.name, 'Meu 10 km');
-      expect(stored?.isActivated, isTrue);
-      expect(find.byType(RunPlanCustomizeScreen), findsNothing);
-      expect(find.textContaining('Plano ativado'), findsOneWidget);
-    });
+        await tester.tap(find.text('Desfazer'));
+        await tester.pumpAndSettle();
+
+        final afterUndo = await repo.getPlan(plan.id);
+        expect(afterUndo, isNotNull);
+        expect(afterUndo!.isActivated, isFalse);
+      },
+    );
 
     testWidgets('a blank name falls back to the template title', (
       tester,
@@ -431,39 +396,17 @@ void main() {
       expect(plan?.name, RunPlanTemplates.keepFit.title(true));
     });
 
-    testWidgets('undo stops following the plan but keeps it', (tester) async {
-      final plan = await runWizard(tester);
-      expect(plan, isNotNull);
-      expect(
-        (await real(tester, () => repo.getPlan(plan!.id)))?.isActivated,
-        isTrue,
-      );
-
-      await tester.tap(find.text('Desfazer'));
-      await settle(tester, done: () => true);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-
-      final stored = await real(tester, () => repo.getPlan(plan!.id));
-      expect(stored, isNotNull);
-      expect(stored!.isActivated, isFalse);
-    });
-
     testWidgets('never replaces another active plan without asking', (
       tester,
     ) async {
-      final other = await real(tester, () async {
-        final plan = await repo.createPlan(name: 'Plano atual');
-        await repo.activatePlan(plan.id);
-        return plan;
-      });
+      final other = await repo.createPlan(name: 'Plano atual');
+      await repo.activatePlan(other.id);
 
       final plan = await runWizard(tester, declineSwitch: true);
 
       expect(plan, isNotNull);
-      final created = await real(tester, () => repo.getPlan(plan!.id));
-      final previous = await real(tester, () => repo.getPlan(other.id));
+      final created = await repo.getPlan(plan!.id);
+      final previous = await repo.getPlan(other.id);
       expect(created?.isActivated, isFalse);
       expect(previous?.isActivated, isTrue);
       expect(find.text('Plano criado'), findsOneWidget);
@@ -475,11 +418,8 @@ void main() {
 Widget _host({
   required void Function(RunPlan?) onResult,
   RunPlanTemplate? template,
-}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Builder(
+}) => TestApp.pt(
+  Builder(
     builder: (context) => Scaffold(
       body: Center(
         child: FilledButton(

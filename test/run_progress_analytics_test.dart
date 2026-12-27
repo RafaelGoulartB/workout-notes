@@ -97,7 +97,7 @@ void main() {
       now: now,
     );
     expect(fourWeeks.runCount, 1);
-    expect(fourWeeks.activities.single.id, 'recent');
+    expect(fourWeeks.longestRun?.id, 'recent');
 
     final all = RunProgressAnalytics.fromActivities(
       activities,
@@ -159,10 +159,11 @@ void main() {
       now: now,
     );
 
-    expect(stats.weeklyBuckets.length, 4);
-    expect(stats.weeklyBuckets.last.runCount, 1);
-    expect(stats.weeklyBuckets.last.distanceMeters, 5000);
-    expect(stats.weeklyBuckets.take(3).every((b) => b.runCount == 0), isTrue);
+    expect(stats.trendIsMonthly, isFalse);
+    expect(stats.trendBuckets.length, 4);
+    expect(stats.trendBuckets.last.runCount, 1);
+    expect(stats.trendBuckets.last.distanceMeters, 5000);
+    expect(stats.trendBuckets.take(3).every((b) => b.runCount == 0), isTrue);
   });
 
   test('ignores sub-1km runs for pace trend and best pace', () {
@@ -317,31 +318,6 @@ void main() {
     expect(stats.weekStreak, 2);
   });
 
-  test('weekly average and this-week ratio use the period window', () {
-    final stats = RunProgressAnalytics.fromActivities(
-      [
-        _run(
-          id: 'a',
-          startedAt: DateTime(2026, 8, 18, 7),
-          distanceMeters: 8000,
-          movingTimeSeconds: 2400,
-        ),
-        _run(
-          id: 'b',
-          startedAt: DateTime(2026, 8, 11, 7),
-          distanceMeters: 4000,
-          movingTimeSeconds: 1200,
-        ),
-      ],
-      period: RunStatsPeriod.weeks4,
-      now: now,
-    );
-
-    // 12 km over a 4-week window.
-    expect(stats.avgWeeklyDistanceMeters, closeTo(3000, 0.01));
-    expect(stats.thisWeekVsAverageRatio, closeTo(8000 / 3000, 0.0001));
-  });
-
   test('best km split takes the fastest split in the period', () {
     final fast = _run(
       id: 'fast',
@@ -363,6 +339,7 @@ void main() {
     );
 
     expect(stats.bestKmSplitSecPerKm, 280);
+    expect(stats.bestKmSplitRun?.id, 'fast');
   });
 
   test('treadmill counts toward volume but not GPS-only metrics', () {
@@ -411,28 +388,7 @@ void main() {
       period: RunStatsPeriod.weeks4,
       now: now,
     );
-    expect(stats.isEmpty, isTrue);
-  });
-
-  test('bestKmSplitRun points at the run holding the best split', () {
-    final fast = _run(
-      id: 'fast',
-      startedAt: DateTime(2026, 8, 18, 7),
-      distanceMeters: 5000,
-      movingTimeSeconds: 1500,
-    ).copyWith(bestSplitPaceSecPerKm: 280);
-    final slow = _run(
-      id: 'slow',
-      startedAt: DateTime(2026, 8, 19, 7),
-      distanceMeters: 5000,
-      movingTimeSeconds: 1600,
-    ).copyWith(bestSplitPaceSecPerKm: 310);
-    final stats = RunProgressAnalytics.fromActivities(
-      [slow, fast],
-      period: RunStatsPeriod.weeks4,
-      now: now,
-    );
-    expect(stats.bestKmSplitRun?.id, 'fast');
+    expect(stats.runCount, 0);
   });
 
   test('weekly averages share one basis and match the buckets', () {
@@ -452,11 +408,11 @@ void main() {
       now: now,
     );
     expect(stats.periodWeekCount, 12);
-    expect(stats.weeklyBuckets.length, stats.periodWeekCount);
+    expect(stats.trendBuckets.length, stats.periodWeekCount);
     expect(stats.avgRunsPerWeek, closeTo(4 / 12, 1e-9));
     expect(stats.avgWeeklyDistanceMeters, closeTo(1000, 1e-9));
     expect(
-      stats.weeklyBuckets.fold<double>(0, (a, b) => a + b.distanceMeters),
+      stats.trendBuckets.fold<double>(0, (a, b) => a + b.distanceMeters),
       stats.totalDistanceMeters,
     );
   });
@@ -476,48 +432,50 @@ void main() {
       now: now,
     );
     expect(stats.runCount, 1);
-    expect(stats.weeklyBuckets.first.distanceMeters, 5000);
+    expect(stats.trendBuckets.first.distanceMeters, 5000);
   });
 
-  test('all-time keeps every week and groups long ranges by month', () {
-    final stats = RunProgressAnalytics.fromActivities(
-      [
-        _run(
-          id: 'old',
-          startedAt: DateTime(2024, 3, 5, 7),
-          distanceMeters: 5000,
-          movingTimeSeconds: 1500,
-        ),
-        _run(
-          id: 'new',
-          startedAt: DateTime(2026, 8, 18, 7),
-          distanceMeters: 7000,
-          movingTimeSeconds: 2100,
-        ),
-      ],
-      period: RunStatsPeriod.all,
-      now: now,
-    );
+  test(
+    'all-time uses calendar weeks for averages and months for the chart',
+    () {
+      final stats = RunProgressAnalytics.fromActivities(
+        [
+          _run(
+            id: 'old',
+            startedAt: DateTime(2024, 3, 5, 7),
+            distanceMeters: 5000,
+            movingTimeSeconds: 1500,
+          ),
+          _run(
+            id: 'new',
+            startedAt: DateTime(2026, 8, 18, 7),
+            distanceMeters: 7000,
+            movingTimeSeconds: 2100,
+          ),
+        ],
+        period: RunStatsPeriod.all,
+        now: now,
+      );
 
-    // 2024-03-04 to 2026-08-17 is far more than the old 52-week cap.
-    expect(stats.weeklyBuckets.length, greaterThan(100));
-    expect(stats.periodWeekCount, stats.weeklyBuckets.length);
-    expect(
-      stats.weeklyBuckets.fold<double>(0, (a, b) => a + b.distanceMeters),
-      stats.totalDistanceMeters,
-    );
-    expect(stats.trendIsMonthly, isTrue);
-    expect(stats.trendBuckets.first.weekStart, DateTime(2024, 3));
-    expect(stats.trendBuckets.last.weekStart, DateTime(2026, 8));
-    expect(
-      stats.trendBuckets.fold<double>(0, (a, b) => a + b.distanceMeters),
-      12000,
-    );
-    expect(
-      stats.avgWeeklyDistanceMeters,
-      closeTo(12000 / stats.periodWeekCount, 1e-9),
-    );
-  });
+      // 2024-03-04 to 2026-08-17 inclusive spans 129 calendar weeks.
+      expect(stats.periodWeekCount, 129);
+      expect(stats.trendBuckets, hasLength(30));
+      expect(stats.trendBuckets[11].spanDays, 28);
+      expect(stats.trendBuckets.first.movingTimeSeconds, 1500);
+      expect(stats.trendBuckets.last.runCount, 1);
+      expect(stats.trendIsMonthly, isTrue);
+      expect(stats.trendBuckets.first.weekStart, DateTime(2024, 3));
+      expect(stats.trendBuckets.last.weekStart, DateTime(2026, 8));
+      expect(
+        stats.trendBuckets.fold<double>(0, (a, b) => a + b.distanceMeters),
+        12000,
+      );
+      expect(
+        stats.avgWeeklyDistanceMeters,
+        closeTo(12000 / stats.periodWeekCount, 1e-9),
+      );
+    },
+  );
 
   test('week comparison is absent when neither week has a run', () {
     final stats = RunProgressAnalytics.fromActivities(

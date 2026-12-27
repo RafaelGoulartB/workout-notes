@@ -1,25 +1,15 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_chat_message.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 import 'package:workout_notes/models/ai_tool_call.dart';
 
+import 'test_app.dart';
+
 /// A localized `MaterialApp` around [child] for AI widget tests.
 Widget aiTestApp(Widget child, {String locale = 'en', bool scaffold = true}) =>
-    MaterialApp(
-      locale: Locale(locale),
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: scaffold ? Scaffold(body: child) : child,
-    );
+    TestApp(scaffold ? Scaffold(body: child) : child, locale: Locale(locale));
 
 final DateTime _base = DateTime(2026, 9, 30, 9);
 

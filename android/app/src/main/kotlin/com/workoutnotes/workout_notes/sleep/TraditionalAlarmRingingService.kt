@@ -1,7 +1,6 @@
 package com.workoutnotes.workout_notes.sleep
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -19,8 +18,7 @@ import com.workoutnotes.workout_notes.R
 import com.workoutnotes.workout_notes.common.AlarmRinger
 import com.workoutnotes.workout_notes.common.AlarmVolumeRamp
 import com.workoutnotes.workout_notes.common.AlarmWakePrefs
-import com.workoutnotes.workout_notes.common.NotificationChannels
-import com.workoutnotes.workout_notes.common.NotificationChannels.silent
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
 
 class TraditionalAlarmRingingService : Service() {
@@ -32,7 +30,6 @@ class TraditionalAlarmRingingService : Service() {
 
         /** Broadcast inside the app when a ring ends, so its screen can close. */
         const val ACTION_RING_ENDED = "traditional_alarm.ring_ended"
-        private const val CHANNEL_ID = "traditional_alarm"
         private const val NOTIFICATION_ID = 1210
         private const val REQUEST_OPEN = 1211
         private const val REQUEST_SNOOZE = 1212
@@ -120,7 +117,6 @@ class TraditionalAlarmRingingService : Service() {
         if (snapshot.state != "ringing") {
             return if (action == ACTION_START) abandonStart() else idle()
         }
-        ensureChannel()
         try {
             startForeground(NOTIFICATION_ID, notification(snapshot))
         } catch (error: Throwable) {
@@ -167,7 +163,6 @@ class TraditionalAlarmRingingService : Service() {
      * already going on must not be cut.
      */
     private fun abandonStart(): Int {
-        ensureChannel()
         val current = ringingId?.let { TraditionalAlarmScheduler.read(this, it) }
         try {
             startForeground(
@@ -263,24 +258,11 @@ class TraditionalAlarmRingingService : Service() {
     }
 
     private fun placeholder(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+        AppNotificationChannel.ALARM.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(getString(R.string.traditional_alarm_notification_title))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
-
-    private fun ensureChannel() {
-        NotificationChannels.ensure(
-            this,
-            CHANNEL_ID,
-            getString(R.string.traditional_alarm_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ) {
-            description = getString(R.string.traditional_alarm_channel_description)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            silent()
-        }
-    }
 
     private fun serviceIntent(action: String, id: String) =
         Intent(this, TraditionalAlarmRingingService::class.java).apply {
@@ -308,7 +290,7 @@ class TraditionalAlarmRingingService : Service() {
                 R.string.traditional_alarm_wake_title
             },
         )
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = AppNotificationChannel.ALARM.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setColor(Color.rgb(91, 82, 171))
             .setContentTitle(getString(R.string.traditional_alarm_notification_title))

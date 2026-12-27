@@ -36,7 +36,10 @@ Future<bool> repeatMeal(
         final theme = Theme.of(context);
         final kcal = source.items
             .where((e) => selected.contains(e.id))
-            .fold<double>(0, (total, item) => total + (item.calories ?? 0));
+            .fold<double>(
+              0,
+              (total, item) => total + (item.values.calories ?? 0),
+            );
         return SafeArea(
           top: false,
           child: Padding(
@@ -74,8 +77,8 @@ Future<bool> repeatMeal(
                               nutritionQuantity(loc, item),
                               if (item.brandSnapshot?.trim().isNotEmpty == true)
                                 item.brandSnapshot!,
-                              if (item.calories != null)
-                                '${nutritionNumber(item.calories!.roundToDouble())} kcal',
+                              if (item.values.calories != null)
+                                '${nutritionNumber(item.values.calories!.roundToDouble())} kcal',
                             ].join(' · '),
                           ),
                           onChanged: (checked) => update(() {

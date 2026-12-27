@@ -4,26 +4,21 @@ import 'dart:typed_data';
 import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/database/database_seed.dart';
 import 'package:workout_notes/database/migrations/database_migrations.dart';
+import 'package:workout_notes/models/nutrition/food.dart';
 import 'package:workout_notes/repositories/base_repository.dart';
 import 'package:workout_notes/services/run_route_codec.dart';
 
-/// Repository for data export and import operations.
-///
-/// Export produces a JSON map with every table's rows plus a version
-/// marker. Import performs a full restore: it clears all tables, then
-/// inserts the backup rows inside a single transaction so the database
-/// ends up in an exact copy of the exported state.
+typedef _Rows = List<Map<String, Object?>>;
+
+/// Reads and restores a consistent snapshot of the portable user data.
 class ExportImportRepository extends BaseRepository {
   static const int currentBackupVersion = 19;
   static const int minimumSupportedBackupVersion = 2;
   static const String backupType = 'workout_notes_full_backup';
 
-  /// Collections that must be present in backups produced by this version.
-  /// Keeping the manifest explicit prevents a newly-created but truncated JSON
-  /// object from being interpreted as an intentionally empty database.
-  static const List<String> currentCollectionKeys = [
-    'categories',
-    'exercises',
+  // Parents precede children for restore. Clear in reverse order. Clearing
+  // history keeps the exercise catalog, workout goals and app settings.
+  static const _history = [
     'workouts',
     'exercise_entries',
     'sets',
@@ -32,9 +27,26 @@ class ExportImportRepository extends BaseRepository {
     'routine_exercises',
     'predefined_sets',
     'body_measurements',
-    'user_goals',
     'sleep_entries',
     'sleep_monitor_sessions',
+    'traditional_alarms',
+    'periodization_plans',
+    'periodization_phases',
+    'phase_targets',
+    'periodization_checkins',
+    'run_gear',
+    'run_activities',
+    'run_route_data',
+    'run_splits',
+    'run_laps',
+    'run_plans',
+    'run_plan_workouts',
+    'run_workout_steps',
+    'scheduled_runs',
+    'run_activity_steps',
+    'run_plan_adaptations',
+    'medications',
+    'medication_doses',
     'foods',
     'food_variants',
     'food_servings',
@@ -44,26 +56,23 @@ class ExportImportRepository extends BaseRepository {
     'nutrition_goals',
     'saved_meals',
     'saved_meal_items',
-    'traditional_alarms',
-    'periodization_plans',
-    'periodization_phases',
-    'phase_targets',
-    'periodization_checkins',
-    'run_activities',
-    'run_route_data',
-    'run_splits',
-    'run_plans',
-    'run_plan_workouts',
-    'run_workout_steps',
-    'scheduled_runs',
-    'run_activity_steps',
-    'run_plan_adaptations',
-    'run_gear',
-    'run_laps',
-    'medications',
-    'medication_doses',
+  ];
+
+  /// Only these collections can become table names, never arbitrary input
+  /// keys. Strict backups must include empty collections as well.
+  static const currentCollectionKeys = [
+    'categories',
+    'exercises',
+    ..._history,
+    'user_goals',
     'settings',
   ];
+
+  static String _table(String key) => switch (key) {
+    'categories' => 'exercise_categories',
+    'settings' => 'app_settings',
+    _ => key,
+  };
 
   /// Backup version that first exported each collection added after the
   /// strict v15 manifest. Older backups legitimately lack these keys.
@@ -103,58 +112,24 @@ class ExportImportRepository extends BaseRepository {
     return db.transaction(_readSnapshot);
   }
 
-  Future<Map<String, dynamic>> _readSnapshot(DatabaseExecutor db) async {
-    final nutrition = await _exportNutrition(db);
-    final data = <String, dynamic>{
+  static Future<Map<String, dynamic>> _readSnapshot(DatabaseExecutor db) async {
+    final collections = <String, _Rows>{
+      for (final key in currentCollectionKeys)
+        key: await switch (key) {
+          'sleep_monitor_sessions' => _exportSleepSessions(db),
+          'run_route_data' => _exportRunRoutes(db),
+          _ => db.query(_table(key)),
+        },
+    };
+    _omitUnusedFoods(collections);
+    return {
       'backup_type': backupType,
       'version': currentBackupVersion,
       'exported_at': DateTime.now().toIso8601String(),
-      'categories': await db.query('exercise_categories'),
-      'exercises': await db.query('exercises'),
-      'workouts': await db.query('workouts'),
-      'exercise_entries': await db.query('exercise_entries'),
-      'sets': await db.query('sets'),
-      'routines': await db.query('routines'),
-      'routine_days': await db.query('routine_days'),
-      'routine_exercises': await db.query('routine_exercises'),
-      'predefined_sets': await db.query('predefined_sets'),
-      'body_measurements': await db.query('body_measurements'),
-      'user_goals': await db.query('user_goals'),
-      'sleep_entries': await db.query('sleep_entries'),
-      'sleep_monitor_sessions': await _exportSleepSessions(db),
-      'foods': nutrition['foods'],
-      'food_variants': nutrition['food_variants'],
-      'food_servings': nutrition['food_servings'],
-      'meal_types': await db.query('meal_types'),
-      'meal_logs': await db.query('meal_logs'),
-      'meal_log_items': await db.query('meal_log_items'),
-      'nutrition_goals': await db.query('nutrition_goals'),
-      'saved_meals': await db.query('saved_meals'),
-      'saved_meal_items': await db.query('saved_meal_items'),
-      'traditional_alarms': await db.query('traditional_alarms'),
-      'periodization_plans': await db.query('periodization_plans'),
-      'periodization_phases': await db.query('periodization_phases'),
-      'phase_targets': await db.query('phase_targets'),
-      'periodization_checkins': await db.query('periodization_checkins'),
-      // Runs and running plans (backup v14). Activities and track points are
-      // included because `scheduled_runs` and `run_activity_steps` reference
-      // them — restoring the plans without them would break the FKs.
-      'run_activities': await db.query('run_activities'),
-      'run_route_data': await _exportRunRoutes(db),
-      'run_splits': await db.query('run_splits'),
-      'run_plans': await db.query('run_plans'),
-      'run_plan_workouts': await db.query('run_plan_workouts'),
-      'run_workout_steps': await db.query('run_workout_steps'),
-      'scheduled_runs': await db.query('scheduled_runs'),
-      'run_activity_steps': await db.query('run_activity_steps'),
-      'run_plan_adaptations': await db.query('run_plan_adaptations'),
-      // Shoes and manual laps (backup v18).
-      'run_gear': await db.query('run_gear'),
-      'run_laps': await db.query('run_laps'),
-      // Medication reminders and the dose log (backup v19).
-      'medications': await db.query('medications'),
-      'medication_doses': await db.query('medication_doses'),
-      'settings': await db.query('app_settings'),
+      ...collections,
+      'record_counts': {
+        for (final entry in collections.entries) entry.key: entry.value.length,
+      },
       // Platform preferences and portable file bytes are filled by
       // ExportService. Empty defaults keep this envelope valid for repository
       // callers and database-only tests.
@@ -174,17 +149,13 @@ class ExportImportRepository extends BaseRepository {
         'unused_remote_food_cache',
       ],
     };
-    data['record_counts'] = {
-      for (final key in currentCollectionKeys) key: (data[key] as List).length,
-    };
-    return data;
   }
 
   // ------------------------------------------------------------------
   // Full restore (clear + import)
   // ------------------------------------------------------------------
 
-  /// Completely replaces all data with the contents of [data].
+  /// Replace portable data with the contents of [data].
   ///
   /// This is a destructive operation – existing rows are deleted before
   /// the backup rows are inserted. The whole process runs inside a
@@ -194,170 +165,27 @@ class ExportImportRepository extends BaseRepository {
   Future<int> restoreFromBackup(Map<String, dynamic> data) async {
     validateBackup(data);
     final db = await this.db;
-    int totalRows = 0;
-
-    await db.transaction((txn) async {
-      // Checked at commit instead of per insert, after dangling references
-      // left by older app versions are resolved (see _resolveDanglingRefs).
+    return db.transaction((txn) async {
+      // Repair older backups with dangling references before the commit.
       await txn.execute('PRAGMA defer_foreign_keys = ON');
-
-      // 1. Clear all tables (order matters because of FKs)
-      for (final table in [
-        // AI conversations are not part of backups; they are cleared so no
-        // conversation refers to data that no longer exists. Memories are
-        // kept (facts about the user, not about the restored records).
+      // Conversations refer to the replaced records. Keep coach memories,
+      // which describe the user independently of this backup.
+      await _clear(txn, [
         'ai_proposals',
         'ai_chat_thread_summaries',
         'ai_chat_messages',
         'ai_chat_threads',
-        'periodization_checkins',
-        'phase_targets',
-        'periodization_phases',
-        'periodization_plans',
-        // Children before parents: schedule and step rows reference both the
-        // plan sessions and the recorded activities.
-        'run_activity_steps',
-        'scheduled_runs',
-        'run_workout_steps',
-        'run_plan_workouts',
-        'run_plan_adaptations',
-        'run_plans',
-        'run_laps',
-        'run_splits',
-        'run_route_data',
-        'run_activities',
-        'run_gear',
-      ]) {
-        await txn.delete(table);
-      }
-      await txn.delete('predefined_sets');
-      await txn.delete('routine_exercises');
-      await txn.delete('routine_days');
-      await txn.delete('routines');
-      await txn.delete('sets');
-      await txn.delete('exercise_entries');
-      await txn.delete('workouts');
-      await txn.delete('body_measurements');
-      await txn.delete('user_goals');
-      await txn.delete('sleep_monitor_sessions');
-      await txn.delete('sleep_entries');
-      for (final table in [
-        'meal_log_items',
-        'meal_logs',
-        'meal_types',
-        'food_servings',
-        'food_variants',
-        'foods',
-        'nutrition_goals',
-        'saved_meal_items',
-        'saved_meals',
-      ]) {
-        await txn.delete(table);
-      }
-      await txn.delete('traditional_alarms');
-      for (final table in ['medication_doses', 'medications']) {
-        await txn.delete(table);
-      }
-      await txn.delete('exercises');
-      await txn.delete('exercise_categories');
-      await txn.delete('app_settings');
+        ...currentCollectionKeys.reversed.map(_table),
+      ]);
 
-      // 2. Insert backup rows in FK-safe order
-      totalRows += await _insertAll(
-        txn,
-        'exercise_categories',
-        data['categories'],
-      );
-      totalRows += await _insertAll(txn, 'exercises', data['exercises']);
-      totalRows += await _insertAll(txn, 'workouts', data['workouts']);
-      totalRows += await _insertAll(
-        txn,
-        'exercise_entries',
-        data['exercise_entries'],
-      );
-      totalRows += await _insertAll(txn, 'sets', data['sets']);
-      totalRows += await _insertAll(txn, 'routines', data['routines']);
-      totalRows += await _insertAll(txn, 'routine_days', data['routine_days']);
-      totalRows += await _insertAll(
-        txn,
-        'routine_exercises',
-        data['routine_exercises'],
-      );
-      totalRows += await _insertAll(
-        txn,
-        'predefined_sets',
-        data['predefined_sets'],
-      );
-      for (final table in [
-        'periodization_plans',
-        'periodization_phases',
-        'phase_targets',
-        'periodization_checkins',
-        // Parents before children, mirroring the clear order above.
-        'run_gear',
-        'run_activities',
-      ]) {
-        totalRows += await _insertAll(txn, table, data[table]);
+      var inserted = 0;
+      for (final key in currentCollectionKeys) {
+        inserted += await _insertCollection(txn, key, data[key]);
       }
-      // Backups made before v57 hold native runs as UTC (`...Z`) instants.
+      // Backups made before v57 hold native runs as UTC instants.
       await DatabaseMigrations.normalizeRunTimestamps(txn);
-      totalRows += await _insertRunRoutes(txn, data['run_route_data']);
-      totalRows += await _insertAll(txn, 'run_splits', data['run_splits']);
-      totalRows += await _insertAll(txn, 'run_laps', data['run_laps']);
-      for (final table in [
-        'run_plans',
-        'run_plan_workouts',
-        'run_workout_steps',
-        'scheduled_runs',
-        'run_activity_steps',
-        'run_plan_adaptations',
-      ]) {
-        totalRows += await _insertAll(txn, table, data[table]);
-      }
-      totalRows += await _insertAll(
-        txn,
-        'body_measurements',
-        data['body_measurements'],
-      );
-      totalRows += await _insertAll(txn, 'user_goals', data['user_goals']);
-      totalRows += await _insertAll(
-        txn,
-        'sleep_entries',
-        data['sleep_entries'],
-      );
-      totalRows += await _insertSleepSessions(
-        txn,
-        data['sleep_monitor_sessions'],
-      );
-      for (final table in [
-        'foods',
-        'food_variants',
-        'food_servings',
-        'meal_types',
-        'meal_logs',
-        'meal_log_items',
-        'nutrition_goals',
-        'saved_meals',
-        'saved_meal_items',
-      ]) {
-        totalRows += await _insertAll(txn, table, data[table]);
-      }
-      totalRows += await _insertAll(
-        txn,
-        'traditional_alarms',
-        data['traditional_alarms'],
-      );
-      for (final table in ['medications', 'medication_doses']) {
-        totalRows += await _insertAll(txn, table, data[table]);
-      }
-      totalRows += await _insertAll(txn, 'app_settings', data['settings']);
-      // Backups before v6 had no mission settings; add the safe disabled
-      // defaults for any that are missing.
-      totalRows += await _insertMissingSleepSettings(txn);
-      totalRows -= await _resolveDanglingRefs(txn);
+      return inserted - await _resolveDanglingRefs(txn);
     });
-
-    return totalRows;
   }
 
   /// Older app versions could leave child rows whose parent was already gone
@@ -453,9 +281,7 @@ class ExportImportRepository extends BaseRepository {
   /// Preserves the monitored-night record and alarm metadata without carrying
   /// the low-priority sleep-stage analysis. The database defaults the restored
   /// session to `legacy_unavailable`, matching the intentionally absent epochs.
-  static Future<List<Map<String, Object?>>> _exportSleepSessions(
-    DatabaseExecutor database,
-  ) async {
+  static Future<_Rows> _exportSleepSessions(DatabaseExecutor database) async {
     final rows = await database.query('sleep_monitor_sessions');
     const stageAnalysisColumns = {
       'analysis_status',
@@ -485,71 +311,48 @@ class ExportImportRepository extends BaseRepository {
         .toList(growable: false);
   }
 
-  /// Keeps manual/favorite/used foods while omitting disposable remote search
-  /// cache rows. Referenced variants and servings are retained with parents so
-  /// meal history and saved meals remain fully usable after restoration.
-  static Future<Map<String, List<Map<String, Object?>>>> _exportNutrition(
-    DatabaseExecutor database,
-  ) async {
-    final foods = await database.query('foods');
-    final variants = await database.query('food_variants');
-    final servings = await database.query('food_servings');
-    if (foods.isEmpty) {
-      return {
-        'foods': const [],
-        'food_variants': const [],
-        'food_servings': const [],
-      };
-    }
-
-    final referencedFoodIds = <String>{};
-    final referencedVariantIds = <String>{};
+  /// Reuse the diary and recipe rows already in the snapshot. Older items
+  /// may only have a variant link, which must also keep its parent food.
+  static void _omitUnusedFoods(Map<String, _Rows> data) {
+    final foods = data['foods']!;
+    final variants = data['food_variants']!;
+    final referencedFoods = <String>{};
+    final referencedVariants = <String>{};
     for (final table in ['meal_log_items', 'saved_meal_items']) {
-      for (final row in await database.query(table)) {
-        final foodId = row['food_id'];
-        final variantId = row['food_variant_id'];
-        if (foodId is String) referencedFoodIds.add(foodId);
-        if (variantId is String) referencedVariantIds.add(variantId);
+      for (final item in data[table]!) {
+        if (item['food_id'] case final String id) referencedFoods.add(id);
+        if (item['food_variant_id'] case final String id) {
+          referencedVariants.add(id);
+        }
       }
     }
     for (final variant in variants) {
-      if (referencedVariantIds.contains(variant['id'])) {
-        final foodId = variant['food_id'];
-        if (foodId is String) referencedFoodIds.add(foodId);
+      if (referencedVariants.contains(variant['id'])) {
+        referencedFoods.add(variant['food_id'] as String);
       }
     }
-
-    final keptFoods = foods
-        .where((food) {
-          return food['source'] == 'manual' ||
-              food['is_favorite'] == 1 ||
-              referencedFoodIds.contains(food['id']);
-        })
-        .toList(growable: false);
-    final keptFoodIds = keptFoods
-        .map((food) => food['id'])
-        .whereType<String>()
-        .toSet();
-    final keptVariants = variants
-        .where((variant) => keptFoodIds.contains(variant['food_id']))
-        .toList(growable: false);
-    final keptVariantIds = keptVariants
+    data['foods'] = [
+      for (final food in foods)
+        if (FoodSource.userCreated.contains(food['source']) ||
+            food['is_favorite'] == 1 ||
+            referencedFoods.contains(food['id']))
+          food,
+    ];
+    final foodIds = data['foods']!.map((food) => food['id']).toSet();
+    data['food_variants'] = [
+      for (final variant in variants)
+        if (foodIds.contains(variant['food_id'])) variant,
+    ];
+    final variantIds = data['food_variants']!
         .map((variant) => variant['id'])
-        .whereType<String>()
         .toSet();
-    final keptServings = servings
-        .where((serving) => keptVariantIds.contains(serving['food_variant_id']))
-        .toList(growable: false);
-    return {
-      'foods': keptFoods,
-      'food_variants': keptVariants,
-      'food_servings': keptServings,
-    };
+    data['food_servings'] = [
+      for (final serving in data['food_servings']!)
+        if (variantIds.contains(serving['food_variant_id'])) serving,
+    ];
   }
 
-  static Future<List<Map<String, Object?>>> _exportRunRoutes(
-    DatabaseExecutor database,
-  ) async {
+  static Future<_Rows> _exportRunRoutes(DatabaseExecutor database) async {
     final rows = await database.query('run_route_data');
     return rows
         .map((row) {
@@ -565,215 +368,91 @@ class ExportImportRepository extends BaseRepository {
         .toList(growable: false);
   }
 
-  /// Rows written per `Batch` commit; keeps the pending statements bounded.
-  static const _insertChunkSize = 200;
-
-  /// Column names of [table] as SQLite reports them. The identifier always
-  /// comes from this file, never from the backup.
-  static Future<Set<String>> _tableColumns(
-    DatabaseExecutor executor,
-    String table,
+  /// Restore a known collection. Discard fields unknown to the current
+  /// schema and keep batches small for the larger route payloads.
+  static Future<int> _insertCollection(
+    Transaction txn,
+    String key,
+    Object? data,
   ) async {
-    final info = await executor.rawQuery('PRAGMA table_info("$table")');
-    return info.map((row) => row['name'] as String).toSet();
-  }
-
-  /// Inserts [rows] into [table], returning the count. Keys that are not
-  /// columns of the current schema (older backups, crafted files) are dropped.
-  Future<int> _insertAll(
-    Transaction txn,
-    String table,
-    dynamic rows, {
-    void Function(Map<String, dynamic> row)? prepare,
-  }) async {
-    if (rows == null || rows is! List || rows.isEmpty) return 0;
-    final columns = await _tableColumns(txn, table);
-    return _insertRows(txn, table, columns, rows.cast<Map>(), prepare: prepare);
-  }
-
-  /// Writes [rows] in chunks of [chunkSize] through `Batch.commit`
-  /// (`noResult`), which avoids one awaited round trip per row.
-  static Future<int> _insertRows(
-    Transaction txn,
-    String table,
-    Set<String> columns,
-    Iterable<Map> rows, {
-    void Function(Map<String, dynamic> row)? prepare,
-    int chunkSize = _insertChunkSize,
-  }) async {
-    var count = 0;
+    final rows = data is List ? data.cast<Map>() : const <Map>[];
+    if (rows.isEmpty && key != 'settings') return 0;
+    final table = _table(key);
+    final info = await txn.rawQuery('PRAGMA table_info("$table")');
+    final columns = info.map((column) => column['name'] as String).toSet();
+    final chunkSize = key == 'run_route_data' ? 25 : 200;
     var batch = txn.batch();
-    var pending = 0;
-    for (final raw in rows) {
-      final row = <String, dynamic>{
+    var count = 0;
+    final source = key == 'settings' ? _withSleepDefaults(rows) : rows;
+    for (final raw in source) {
+      final row = <String, Object?>{
         for (final entry in raw.entries)
-          if (entry.key is String) entry.key as String: entry.value,
+          if (columns.contains(entry.key)) entry.key as String: entry.value,
       };
-      prepare?.call(row);
-      row.removeWhere((key, _) => !columns.contains(key));
+      switch (key) {
+        case 'run_route_data':
+          row['payload'] = _decodeRoute(raw);
+        case 'sleep_monitor_sessions':
+          // Older backups only stored the alarm, without a monitor mode.
+          row['monitor_mode'] ??= row['alarm_at'] == null
+              ? 'monitoring_only'
+              : 'alarm_without_mission';
+      }
       batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
       count++;
-      if (++pending >= chunkSize) {
+      if (batch.length >= chunkSize) {
         await batch.commit(noResult: true);
         batch = txn.batch();
-        pending = 0;
       }
     }
-    if (pending > 0) await batch.commit(noResult: true);
+    if (batch.length > 0) await batch.commit(noResult: true);
     return count;
   }
 
-  Future<int> _insertRunRoutes(Transaction txn, dynamic rows) async {
-    if (rows == null || rows is! List || rows.isEmpty) return 0;
-    final columns = await _tableColumns(txn, 'run_route_data');
-    return _insertRows(
-      txn,
-      'run_route_data',
-      columns,
-      rows.cast<Map>(),
-      // Payloads are large: commit smaller chunks.
-      chunkSize: 25,
-      prepare: (row) {
-        final encoded = row.remove('payload_base64');
-        if (encoded is! String) {
-          throw const FormatException('Invalid compact run route backup.');
-        }
-        final Uint8List payload;
-        try {
-          payload = base64Decode(encoded);
-        } on FormatException {
-          throw const FormatException('Invalid compact run route backup.');
-        }
-        final expectedChecksum = row['checksum'];
-        if (expectedChecksum is! int ||
-            RunRouteCodec.checksum(payload) != expectedChecksum) {
-          throw const FormatException('Invalid compact run route checksum.');
-        }
-        row['payload'] = payload;
-      },
-    );
-  }
-
-  Future<int> _insertSleepSessions(Transaction txn, dynamic rows) => _insertAll(
-    txn,
-    'sleep_monitor_sessions',
-    rows,
-    // Older backups may carry columns this schema no longer has (dropped
-    // by _insertAll) and lack the mode, which is derived from the alarm.
-    prepare: (row) {
-      row['monitor_mode'] ??= row['alarm_at'] == null
-          ? 'monitoring_only'
-          : 'alarm_without_mission';
-    },
-  );
-
-  Future<int> _insertMissingSleepSettings(Transaction txn) async {
-    const defaults = <String, String>{
-      'sleep_mission_enabled': 'false',
-      'sleep_mission_type': 'barcode',
-      'sleep_mission_barcode_hash': '',
-      'sleep_mission_barcode_salt': '',
-      'sleep_mission_barcode_format': '',
-      'sleep_mission_registered_at': '',
-      'sleep_monitor_default_mode': 'alarm_without_mission',
-    };
-    var inserted = 0;
-    for (final entry in defaults.entries) {
-      final existing = await txn.query(
-        'app_settings',
-        where: 'key = ?',
-        whereArgs: [entry.key],
-        limit: 1,
-      );
-      if (existing.isEmpty) {
-        await txn.insert('app_settings', {
-          'key': entry.key,
-          'value': entry.value,
-        });
-        inserted++;
-      }
+  static Uint8List _decodeRoute(Map row) {
+    const invalid = FormatException('Invalid compact run route backup.');
+    final encoded = row['payload_base64'];
+    if (encoded is! String) throw invalid;
+    final Uint8List payload;
+    try {
+      payload = base64Decode(encoded);
+    } on FormatException {
+      throw invalid;
     }
-    return inserted;
+    final checksum = row['checksum'];
+    if (checksum is! int || RunRouteCodec.checksum(payload) != checksum) {
+      throw const FormatException('Invalid compact run route checksum.');
+    }
+    return payload;
   }
 
-  // ------------------------------------------------------------------
-  // Delete all user data (keeps seed categories & exercises)
-  // ------------------------------------------------------------------
+  /// Fill missing pre-v6 sleep settings in the same batch as restored values.
+  static Iterable<Map> _withSleepDefaults(List<Map> rows) sync* {
+    final missing = Map.of(DatabaseSeed.sleepDefaults);
+    for (final row in rows) {
+      missing.remove(row['key']);
+      yield row;
+    }
+    for (final entry in missing.entries) {
+      yield {'key': entry.key, 'value': entry.value};
+    }
+  }
 
-  /// Deletes every workout, run, sleep, medication, alarm and nutrition row in
-  /// one transaction (all or nothing) and restores the default meal types the
-  /// diary needs; those are only seeded when the database is created.
+  static Future<void> _clear(Transaction txn, Iterable<String> tables) async {
+    final batch = txn.batch();
+    for (final table in tables) {
+      batch.delete(table);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Delete the user's history and restore the diary's default meal types
+  /// in the same transaction. Catalogs, workout goals and settings survive.
   Future<void> deleteAllData() async {
-    final db = await this.db;
-    await db.transaction((txn) async {
-      await _deleteWorkoutRows(txn);
-      await _deleteNutritionRows(txn);
+    final database = await db;
+    await database.transaction((txn) async {
+      await _clear(txn, _history.reversed);
+      await DatabaseSeed.seedMealTypes(txn);
     });
-  }
-
-  Future<void> deleteAllWorkoutData() async {
-    final db = await this.db;
-    await db.transaction(_deleteWorkoutRows);
-  }
-
-  static Future<void> _deleteWorkoutRows(Transaction txn) async {
-    for (final table in [
-      'periodization_checkins',
-      'phase_targets',
-      'periodization_phases',
-      'periodization_plans',
-      // Children before parents: schedule and step rows reference both the
-      // plan sessions and the recorded activities.
-      'run_activity_steps',
-      'scheduled_runs',
-      'run_workout_steps',
-      'run_plan_workouts',
-      'run_plan_adaptations',
-      'run_plans',
-      'run_laps',
-      'run_splits',
-      'run_route_data',
-      'run_activities',
-      'run_gear',
-    ]) {
-      await txn.delete(table);
-    }
-    await txn.delete('predefined_sets');
-    await txn.delete('routine_exercises');
-    await txn.delete('routine_days');
-    await txn.delete('routines');
-    await txn.delete('sets');
-    await txn.delete('exercise_entries');
-    await txn.delete('workouts');
-    await txn.delete('body_measurements');
-    await txn.delete('sleep_monitor_sessions');
-    await txn.delete('sleep_entries');
-    await txn.delete('traditional_alarms');
-    for (final table in ['medication_doses', 'medications']) {
-      await txn.delete(table);
-    }
-  }
-
-  /// Removes user-generated nutrition data (foods, meal logs, goals).
-  /// Food cache rows created from manual entries are also dropped, but
-  /// the user can re-enter them. Used by the "delete everything" path
-  /// so the action really represents full app reset. The default meal types
-  /// are seeded again so the diary keeps working.
-  Future<void> deleteAllNutritionData() async {
-    final db = await this.db;
-    await db.transaction(_deleteNutritionRows);
-  }
-
-  static Future<void> _deleteNutritionRows(Transaction txn) async {
-    await txn.delete('meal_log_items');
-    await txn.delete('meal_logs');
-    await txn.delete('meal_types');
-    await txn.delete('food_servings');
-    await txn.delete('food_variants');
-    await txn.delete('foods');
-    await txn.delete('nutrition_goals');
-    await txn.delete('saved_meal_items');
-    await txn.delete('saved_meals');
-    await DatabaseSeed.seedMealTypes(txn);
   }
 }

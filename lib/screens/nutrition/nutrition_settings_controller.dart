@@ -1,10 +1,21 @@
 import 'package:flutter/foundation.dart';
+import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/meal_type.dart';
 import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/services/effective_nutrition_goal_service.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
+
+enum NutritionMacro { protein, carbs, fat }
+
+extension NutritionObjectiveLabel on NutritionObjective {
+  String label(AppLocalizations loc) => switch (this) {
+    NutritionObjective.cut => loc.nutritionSuggestObjectiveCut,
+    NutritionObjective.maintenance => loc.nutritionSuggestObjectiveMaintenance,
+    NutritionObjective.bulk => loc.nutritionSuggestObjectiveBulk,
+  };
+}
 
 /// State and persistence of the nutrition settings screen: the stored daily
 /// goal (TDEE + adjustment + macros), the plan override that may replace it,
@@ -35,20 +46,24 @@ class NutritionSettingsController extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      final results = await Future.wait([
+      final (goal, types) = await (
         repository.getActiveGoal(),
         repository.getMealTypes(),
-        // Detects whether an active plan is overriding the settings goal.
-        EffectiveNutritionGoalService.resolve(nutritionRepository: repository),
-      ]);
+      ).wait;
+      final effective = await EffectiveNutritionGoalService.applyPlan(
+        goal,
+        date: DateTime.now(),
+      );
       if (_disposed) return;
-      _current = results[0] as NutritionGoal?;
-      _mealTypes = results[1] as List<MealTypeDefinition>;
-      _effective = results[2] as EffectiveNutritionGoal;
+      _current = goal;
+      _mealTypes = types;
+      _effective = effective;
       _isLoading = false;
       notifyListeners();
     } catch (error, stack) {
-      debugPrint('Nutrition settings failed to load: $error\n$stack');
+      debugPrint(
+        'Nutrition settings failed to load: ${error.runtimeType}\n$stack',
+      );
       if (_disposed) return;
       _isLoading = false;
       _loadFailed = true;
@@ -56,30 +71,47 @@ class NutritionSettingsController extends ChangeNotifier {
     }
   }
 
-  // ===================================================================
-  // Goal saving
-  // ===================================================================
-
-  Future<void> saveGoalField({
-    double? calories,
-    double? proteinG,
-    double? carbsG,
-    double? fatG,
-    double? tdee,
-    String? adjustmentKind,
-    double? adjustmentPercent,
-  }) async {
+  /// Editing a single macro leaves the other manually entered values alone.
+  Future<void> saveMacro(NutritionMacro macro, double? value) async {
+    final current = _current;
     final goal = await repository.saveGoal(
-      calories: calories,
-      proteinG: proteinG,
-      carbsG: carbsG,
-      fatG: fatG,
-      tdee: tdee,
-      adjustmentKind: adjustmentKind,
-      adjustmentPercent: adjustmentPercent,
+      calories: current?.calories,
+      proteinG: macro == NutritionMacro.protein ? value : current?.proteinG,
+      carbsG: macro == NutritionMacro.carbs ? value : current?.carbsG,
+      fatG: macro == NutritionMacro.fat ? value : current?.fatG,
+      tdee: current?.tdee,
+      adjustmentKind: current?.adjustmentKind,
+      adjustmentPercent: current?.adjustmentPercent,
     );
     _setCurrent(goal);
   }
+
+  Future<void> updateTdee(double? value) => _saveTdeeGoal(
+    tdee: value,
+    adjustmentKind: _current == null
+        ? NutritionObjective.maintenance.name
+        : _current?.adjustmentKind,
+    adjustmentPercent: _current == null ? 0 : _current?.adjustmentPercent,
+  );
+
+  Future<void> updateAdjustment(double percent) => _saveTdeeGoal(
+    tdee: _current?.tdee,
+    adjustmentKind: NutritionObjective.fromPercent(percent).name,
+    adjustmentPercent: percent,
+  );
+
+  /// The profile estimates maintenance. Keep any user-selected adjustment.
+  Future<void> applySuggestion(
+    NutritionGoalSuggestion suggestion,
+    Map<String, String> profile,
+  ) => _saveTdeeGoal(
+    tdee: suggestion.tdee,
+    adjustmentKind:
+        _current?.adjustmentKind ?? NutritionObjective.maintenance.name,
+    adjustmentPercent: _current?.adjustmentPercent ?? 0,
+    suggestion: suggestion,
+    profile: profile,
+  );
 
   /// Carbohydrates always absorb the energy left by protein and fat, so a TDEE
   /// or adjustment change re-derives them to keep the macro split consistent
@@ -91,24 +123,21 @@ class NutritionSettingsController extends ChangeNotifier {
     required double? fatG,
     required double? carbsG,
   }) {
-    final goalKcal = (tdee != null && tdee > 0 && adjustmentPercent != null)
-        ? tdee * (1 + adjustmentPercent / 100)
-        : null;
-    return (goalKcal != null && proteinG != null && fatG != null)
-        ? ((goalKcal - proteinG * 4 - fatG * 9) / 4)
-              .clamp(0, double.infinity)
-              .roundToDouble()
+    final calories = NutritionGoal.adjustedCalories(tdee, adjustmentPercent);
+    return (calories != null && proteinG != null && fatG != null)
+        ? remainingCarbs(calories, proteinG, fatG)
         : carbsG;
   }
 
-  Future<void> saveTdeeGoal({
+  Future<void> _saveTdeeGoal({
     required double? tdee,
     required String? adjustmentKind,
     required double? adjustmentPercent,
-    double? proteinG,
-    double? carbsG,
-    double? fatG,
+    NutritionGoalSuggestion? suggestion,
+    Map<String, String>? profile,
   }) async {
+    final proteinG = suggestion?.proteinG ?? _current?.proteinG;
+    final fatG = suggestion?.fatG ?? _current?.fatG;
     final goal = await repository.saveGoal(
       tdee: tdee,
       adjustmentKind: adjustmentKind,
@@ -119,9 +148,10 @@ class NutritionSettingsController extends ChangeNotifier {
         adjustmentPercent: adjustmentPercent,
         proteinG: proteinG,
         fatG: fatG,
-        carbsG: carbsG,
+        carbsG: suggestion?.carbsG ?? _current?.carbsG,
       ),
       fatG: fatG,
+      profile: profile,
     );
     _setCurrent(goal);
   }
@@ -137,11 +167,7 @@ class NutritionSettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ===================================================================
-  // Meal types catalog
-  // ===================================================================
-
-  Future<void> loadMealTypes() async {
+  Future<void> _loadMealTypes() async {
     final types = await repository.getMealTypes();
     if (_disposed) return;
     _mealTypes = types;
@@ -150,17 +176,17 @@ class NutritionSettingsController extends ChangeNotifier {
 
   Future<void> addMealType(String name) async {
     await repository.createMealType(name);
-    await loadMealTypes();
+    await _loadMealTypes();
   }
 
   Future<void> renameMealType(MealTypeDefinition type, String name) async {
     await repository.renameMealType(type.id, name);
-    await loadMealTypes();
+    await _loadMealTypes();
   }
 
   Future<void> deleteMealType(MealTypeDefinition type) async {
     await repository.deleteMealType(type.id);
-    await loadMealTypes();
+    await _loadMealTypes();
   }
 
   /// Moves [type] by [delta] positions, updating the list optimistically and
@@ -177,25 +203,14 @@ class NutritionSettingsController extends ChangeNotifier {
     try {
       await repository.reorderMealTypes([for (final t in reordered) t.id]);
     } catch (_) {
-      await loadMealTypes();
+      await _loadMealTypes();
     }
-  }
-
-  // ===================================================================
-  // Formatting helpers
-  // ===================================================================
-
-  static String formatNum(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 
   static String formatPercent(double percent) {
-    final rounded = percent.round();
-    if (rounded > 0) return '+${AppNumberFormat.decimal(rounded, 0)}%';
-    return '${AppNumberFormat.decimal(rounded, 0)}%';
+    if (percent == 0) return '0%';
+    final sign = percent > 0 ? '+' : '';
+    return '$sign${AppNumberFormat.exact(percent)}%';
   }
 
   static NutritionObjective parseAdjustmentKind(String? raw) {

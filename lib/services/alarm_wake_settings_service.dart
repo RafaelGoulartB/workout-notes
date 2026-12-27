@@ -23,31 +23,34 @@ class AlarmWakeSettingsService {
   final SettingsRepository _settings;
 
   Future<AlarmWakeSettings> load() async {
-    final window = int.tryParse(await _settings.getSetting(windowKey) ?? '');
-    final ramp = int.tryParse(await _settings.getSetting(rampKey) ?? '');
+    final values = await _settings.getSettings(
+      keys: const [windowKey, sensitivityKey, rampKey, boostKey],
+    );
+    final window = int.tryParse(values[windowKey] ?? '');
+    final ramp = int.tryParse(values[rampKey] ?? '');
     return AlarmWakeSettings(
       windowMinutes: _option(
         window,
         AlarmWakeSettings.windowOptions,
         AlarmWakeSettings.defaultWindowMinutes,
       ),
-      sensitivity: SmartWakeSensitivity.fromWire(
-        await _settings.getSetting(sensitivityKey),
-      ),
+      sensitivity: SmartWakeSensitivity.fromWire(values[sensitivityKey]),
       rampSeconds: _option(
         ramp,
         AlarmWakeSettings.rampOptions,
         AlarmWakeSettings.defaultRampSeconds,
       ),
-      boost: await _settings.getSetting(boostKey) != 'false',
+      boost: values[boostKey] != 'false',
     );
   }
 
   Future<void> save(AlarmWakeSettings value) async {
-    await _settings.setSetting(windowKey, value.windowMinutes.toString());
-    await _settings.setSetting(sensitivityKey, value.sensitivity.wireValue);
-    await _settings.setSetting(rampKey, value.rampSeconds.toString());
-    await _settings.setSetting(boostKey, value.boost ? 'true' : 'false');
+    await _settings.setSettings({
+      windowKey: value.windowMinutes.toString(),
+      sensitivityKey: value.sensitivity.wireValue,
+      rampKey: value.rampSeconds.toString(),
+      boostKey: value.boost.toString(),
+    });
     await syncNative(value);
   }
 

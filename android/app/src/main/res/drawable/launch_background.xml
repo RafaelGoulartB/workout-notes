@@ -3,8 +3,6 @@
     <item android:drawable="@color/brand_background" />
 
     <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/launch_image" />
+        <bitmap android:gravity="center" android:src="@mipmap/launch_image" />
     </item>
 </layer-list>

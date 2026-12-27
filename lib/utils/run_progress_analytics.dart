@@ -12,9 +12,6 @@ extension RunStatsPeriodDays on RunStatsPeriod {
     RunStatsPeriod.year => 52,
     RunStatsPeriod.all => null,
   };
-
-  /// Null means no lower bound (all time).
-  int? get lookbackDays => weekCount == null ? null : weekCount! * 7;
 }
 
 /// One bar of the trend charts: a calendar week, or a calendar month when the
@@ -95,22 +92,13 @@ class RunLinearFit {
 class RunWindowTotals {
   final int runCount;
   final double distanceMeters;
-  final int movingTimeSeconds;
   final double? avgPaceSecPerKm;
 
   const RunWindowTotals({
     required this.runCount,
     required this.distanceMeters,
-    required this.movingTimeSeconds,
     required this.avgPaceSecPerKm,
   });
-
-  static const empty = RunWindowTotals(
-    runCount: 0,
-    distanceMeters: 0,
-    movingTimeSeconds: 0,
-    avgPaceSecPerKm: null,
-  );
 
   bool get isEmpty => runCount == 0;
 }
@@ -128,8 +116,6 @@ class RunProgressAnalytics {
   /// Above this many weeks the trend charts group by month.
   static const int maxWeeklyChartBuckets = 60;
 
-  final RunStatsPeriod period;
-  final List<RunActivity> activities;
   final DateTime now;
 
   final int runCount;
@@ -153,11 +139,8 @@ class RunProgressAnalytics {
   /// Calendar weeks the period covers; the divisor of every weekly average.
   final int periodWeekCount;
 
-  /// One bucket per calendar week of the period (at least four for all-time).
-  final List<RunWeekBucket> weeklyBuckets;
-
-  /// Buckets the trend charts draw: [weeklyBuckets], or months when the
-  /// period is longer than [maxWeeklyChartBuckets] weeks.
+  /// Chart buckets are weekly for short periods, monthly beyond
+  /// [maxWeeklyChartBuckets]. Weekly averages always use [periodWeekCount].
   final List<RunWeekBucket> trendBuckets;
   final List<RunDayBucket> thisWeekDays;
   final List<RunPacePoint> paceTrend;
@@ -169,15 +152,13 @@ class RunProgressAnalytics {
   /// Same-length window immediately before the selected period. Empty (and
   /// [hasPreviousPeriod] false) for all-time.
   final RunWindowTotals previousPeriod;
-  final bool hasPreviousPeriod;
+  bool get hasPreviousPeriod => !previousPeriod.isEmpty;
 
   /// Consecutive weeks with at least one run, counting back from the current
   /// week (or the previous one when the current week has no run yet).
   final int weekStreak;
 
   const RunProgressAnalytics({
-    required this.period,
-    required this.activities,
     required this.now,
     required this.runCount,
     required this.totalDistanceMeters,
@@ -195,17 +176,13 @@ class RunProgressAnalytics {
     required this.thisWeekRunCount,
     required this.lastWeekRunCount,
     required this.periodWeekCount,
-    required this.weeklyBuckets,
     required this.trendBuckets,
     required this.thisWeekDays,
     required this.paceTrend,
     required this.periodStart,
     required this.previousPeriod,
-    required this.hasPreviousPeriod,
     required this.weekStreak,
   });
-
-  bool get isEmpty => runCount == 0;
 
   double get distanceDeltaVsLastWeek =>
       thisWeekDistanceMeters - lastWeekDistanceMeters;
@@ -224,7 +201,7 @@ class RunProgressAnalytics {
       periodWeekCount <= 0 ? 0 : runCount / periodWeekCount;
 
   /// True when [trendBuckets] are months instead of weeks.
-  bool get trendIsMonthly => trendBuckets.any((b) => b.isMonthly);
+  bool get trendIsMonthly => trendBuckets.firstOrNull?.isMonthly ?? false;
 
   /// Average distance per trend bucket (week or month), for the chart's
   /// dashed reference line.
@@ -249,13 +226,6 @@ class RunProgressAnalytics {
     final previous = previousPeriod.avgPaceSecPerKm;
     if (!hasPreviousPeriod || current == null || previous == null) return null;
     return current - previous;
-  }
-
-  /// Current week distance as a fraction of the period weekly average.
-  double? get thisWeekVsAverageRatio {
-    final average = avgWeeklyDistanceMeters;
-    if (average <= 0) return null;
-    return thisWeekDistanceMeters / average;
   }
 
   /// Line through the pace trend, x in days since the first point. Slope is
@@ -289,33 +259,63 @@ class RunProgressAnalytics {
     final localNow = dayOf(clock);
     final thisWeekStart = mondayOf(localNow);
 
-    final completed = all
-        .where((a) => a.status == 'completed' && a.isRunning)
-        .toList();
-
-    // Period window, aligned to calendar weeks so the totals, the weekly
-    // buckets and the weekly averages all describe the same span.
     final fixedWeeks = period.weekCount;
-    DateTime? windowStart;
-    int weekCount;
-    if (fixedWeeks != null) {
-      weekCount = fixedWeeks;
-      windowStart = addDays(thisWeekStart, -7 * (fixedWeeks - 1));
-    } else if (completed.isEmpty) {
-      weekCount = 1;
-    } else {
-      final first = completed
-          .map((a) => dayOf(a.startedAt.toLocal()))
-          .reduce((a, b) => a.isBefore(b) ? a : b);
-      windowStart = mondayOf(first);
-      weekCount = daysBetween(windowStart, thisWeekStart) ~/ 7 + 1;
+    final windowStart = fixedWeeks == null
+        ? null
+        : addDays(thisWeekStart, -7 * (fixedWeeks - 1));
+    final previousStart = fixedWeeks == null
+        ? null
+        : addDays(thisWeekStart, -7 * (2 * fixedWeeks - 1));
+    final activities = <RunActivity>[];
+    final previous = <RunActivity>[];
+    final weeksWithRuns = <DateTime>{};
+
+    final nextWeekStart = addDays(thisWeekStart, 7);
+    final lastWeekStart = addDays(thisWeekStart, -7);
+    var thisWeekDistance = 0.0;
+    var lastWeekDistance = 0.0;
+    var thisWeekRuns = 0;
+    var lastWeekRuns = 0;
+    final dayCounts = List<int>.filled(7, 0);
+    final dayDistances = List<double>.filled(7, 0);
+
+    // Scan the full history once. Streaks may start before either window.
+    for (final a in all) {
+      if (a.status != 'completed' || !a.isRunning) continue;
+      final d = a.startedAt.toLocal();
+      weeksWithRuns.add(mondayOf(d));
+      if (windowStart == null || !d.isBefore(windowStart)) {
+        activities.add(a);
+      } else if (previousStart != null && !d.isBefore(previousStart)) {
+        previous.add(a);
+      }
+      if (!d.isBefore(thisWeekStart) && d.isBefore(nextWeekStart)) {
+        thisWeekDistance += a.distanceMeters;
+        thisWeekRuns++;
+        final index = daysBetween(thisWeekStart, d);
+        if (index >= 0 && index < 7) {
+          dayCounts[index]++;
+          dayDistances[index] += a.distanceMeters;
+        }
+      } else if (!d.isBefore(lastWeekStart) && d.isBefore(thisWeekStart)) {
+        lastWeekDistance += a.distanceMeters;
+        lastWeekRuns++;
+      }
     }
 
-    final activities = completed.where((a) {
-      if (windowStart == null) return true;
-      return !dayOf(a.startedAt.toLocal()).isBefore(windowStart);
-    }).toList()..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    activities.sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    final periodStart =
+        windowStart ??
+        (activities.isEmpty
+            ? null
+            : dayOf(activities.first.startedAt.toLocal()));
+    final weekCount =
+        fixedWeeks ??
+        (periodStart == null
+            ? 1
+            : daysBetween(mondayOf(periodStart), thisWeekStart) ~/ 7 + 1);
 
+    final paceTrend = <RunPacePoint>[];
     var totalDistance = 0.0;
     var totalMoving = 0;
     var totalCalories = 0;
@@ -337,16 +337,24 @@ class RunProgressAnalytics {
         longest = a;
       }
 
-      final pace = a.avgPaceSecPerKm;
-      final validPace =
-          pace != null && pace.isFinite && pace > 0 && a.distanceMeters >= 1000;
-      if (validPace) {
+      final pace = _validPace(a);
+      if (pace != null) {
         paceWeightedSum += pace * a.distanceMeters;
         paceWeight += a.distanceMeters;
       }
 
       // GPS-only metrics.
       if (!a.isRun) continue;
+      if (pace != null) {
+        paceTrend.add(
+          RunPacePoint(
+            date: a.startedAt.toLocal(),
+            paceSecPerKm: pace,
+            distanceMeters: a.distanceMeters,
+          ),
+        );
+        if (fastest == null || pace < fastest.avgPaceSecPerKm!) fastest = a;
+      }
       final split = a.bestSplitPaceSecPerKm;
       if (split != null && split.isFinite && split > 0) {
         if (bestKmSplit == null || split < bestKmSplit) {
@@ -354,79 +362,9 @@ class RunProgressAnalytics {
           bestKmSplitRun = a;
         }
       }
-      if (validPace &&
-          (fastest == null ||
-              pace < (fastest.avgPaceSecPerKm ?? double.infinity))) {
-        fastest = a;
-      }
     }
-
-    final nextWeekStart = addDays(thisWeekStart, 7);
-    final lastWeekStart = addDays(thisWeekStart, -7);
-    var thisWeekDistance = 0.0;
-    var lastWeekDistance = 0.0;
-    var thisWeekRuns = 0;
-    var lastWeekRuns = 0;
-    final dayCounts = List<int>.filled(7, 0);
-    final dayDistances = List<double>.filled(7, 0);
-
-    for (final a in completed) {
-      final d = dayOf(a.startedAt.toLocal());
-      if (!d.isBefore(thisWeekStart) && d.isBefore(nextWeekStart)) {
-        thisWeekDistance += a.distanceMeters;
-        thisWeekRuns++;
-        final index = daysBetween(thisWeekStart, d);
-        if (index >= 0 && index < 7) {
-          dayCounts[index]++;
-          dayDistances[index] += a.distanceMeters;
-        }
-      } else if (!d.isBefore(lastWeekStart) && d.isBefore(thisWeekStart)) {
-        lastWeekDistance += a.distanceMeters;
-        lastWeekRuns++;
-      }
-    }
-
-    final bucketWeeks = fixedWeeks ?? (weekCount < 4 ? 4 : weekCount);
-    final weekly = _buildWeeklyBuckets(
-      activities: activities,
-      weekCount: bucketWeeks,
-      thisWeekStart: thisWeekStart,
-    );
-    final trend = weekly.length > maxWeeklyChartBuckets
-        ? _buildMonthlyBuckets(activities: activities, localNow: localNow)
-        : weekly;
-
-    final paceTrend = <RunPacePoint>[
-      for (final a in activities)
-        if (a.isRun &&
-            a.avgPaceSecPerKm != null &&
-            a.avgPaceSecPerKm!.isFinite &&
-            a.avgPaceSecPerKm! > 0 &&
-            a.distanceMeters >= 1000)
-          RunPacePoint(
-            date: a.startedAt.toLocal(),
-            paceSecPerKm: a.avgPaceSecPerKm!,
-            distanceMeters: a.distanceMeters,
-          ),
-    ];
-
-    final previous = (windowStart == null || fixedWeeks == null)
-        ? RunWindowTotals.empty
-        : _windowTotals(
-            completed,
-            start: addDays(windowStart, -(7 * weekCount)),
-            end: windowStart,
-          );
-
-    final periodStart = fixedWeeks != null
-        ? windowStart
-        : (activities.isEmpty
-              ? null
-              : dayOf(activities.first.startedAt.toLocal()));
 
     return RunProgressAnalytics(
-      period: period,
-      activities: activities,
       now: clock,
       runCount: activities.length,
       totalDistanceMeters: totalDistance,
@@ -444,8 +382,11 @@ class RunProgressAnalytics {
       thisWeekRunCount: thisWeekRuns,
       lastWeekRunCount: lastWeekRuns,
       periodWeekCount: weekCount,
-      weeklyBuckets: weekly,
-      trendBuckets: trend,
+      trendBuckets: _trendBuckets(
+        activities,
+        weekCount < 4 ? 4 : weekCount,
+        localNow,
+      ),
       thisWeekDays: [
         for (var i = 0; i < 7; i++)
           RunDayBucket(
@@ -456,55 +397,45 @@ class RunProgressAnalytics {
       ],
       paceTrend: paceTrend,
       periodStart: periodStart,
-      previousPeriod: previous,
-      hasPreviousPeriod: fixedWeeks != null && !previous.isEmpty,
-      weekStreak: _weekStreak(completed, thisWeekStart),
+      previousPeriod: _windowTotals(previous),
+      weekStreak: _weekStreak(weeksWithRuns, thisWeekStart),
     );
   }
 
-  static RunWindowTotals _windowTotals(
-    List<RunActivity> completed, {
-    required DateTime start,
-    required DateTime end,
-  }) {
-    var count = 0;
+  static double? _validPace(RunActivity activity) {
+    final pace = activity.avgPaceSecPerKm;
+    return pace != null &&
+            pace.isFinite &&
+            pace > 0 &&
+            activity.distanceMeters >= 1000
+        ? pace
+        : null;
+  }
+
+  static RunWindowTotals _windowTotals(List<RunActivity> runs) {
     var distance = 0.0;
-    var moving = 0;
     var paceWeight = 0.0;
     var paceWeightedSum = 0.0;
 
-    for (final a in completed) {
-      final d = dayOf(a.startedAt.toLocal());
-      if (d.isBefore(start) || !d.isBefore(end)) continue;
-      count++;
+    for (final a in runs) {
       distance += a.distanceMeters;
-      moving += a.movingTimeSeconds;
-      final pace = a.avgPaceSecPerKm;
-      if (pace != null &&
-          pace.isFinite &&
-          pace > 0 &&
-          a.distanceMeters >= 1000) {
+      final pace = _validPace(a);
+      if (pace != null) {
         paceWeightedSum += pace * a.distanceMeters;
         paceWeight += a.distanceMeters;
       }
     }
 
     return RunWindowTotals(
-      runCount: count,
+      runCount: runs.length,
       distanceMeters: distance,
-      movingTimeSeconds: moving,
       avgPaceSecPerKm: paceWeight > 0 ? paceWeightedSum / paceWeight : null,
     );
   }
 
   /// Counts back week by week while every week has at least one run. A week
   /// still in progress with no run yet does not break the streak.
-  static int _weekStreak(List<RunActivity> completed, DateTime thisWeekStart) {
-    if (completed.isEmpty) return 0;
-    final weeksWithRuns = <DateTime>{
-      for (final a in completed) mondayOf(a.startedAt.toLocal()),
-    };
-
+  static int _weekStreak(Set<DateTime> weeksWithRuns, DateTime thisWeekStart) {
     var cursor = weeksWithRuns.contains(thisWeekStart)
         ? thisWeekStart
         : addDays(thisWeekStart, -7);
@@ -516,76 +447,42 @@ class RunProgressAnalytics {
     return streak;
   }
 
-  static List<RunWeekBucket> _buildWeeklyBuckets({
-    required List<RunActivity> activities,
-    required int weekCount,
-    required DateTime thisWeekStart,
-  }) {
-    final starts = <DateTime>[
-      for (var i = weekCount - 1; i >= 0; i--) addDays(thisWeekStart, -(7 * i)),
-    ];
-    final indexByStart = <DateTime, int>{
-      for (var i = 0; i < starts.length; i++) starts[i]: i,
-    };
+  static List<RunWeekBucket> _trendBuckets(
+    List<RunActivity> activities,
+    int weeks,
+    DateTime today,
+  ) {
+    final monthly = weeks > maxWeeklyChartBuckets;
+    final start = monthly
+        ? activities.first.startedAt.toLocal()
+        : addDays(mondayOf(today), -7 * (weeks - 1));
+    int indexOf(DateTime date) => monthly
+        ? (date.year - start.year) * 12 + date.month - start.month
+        : daysBetween(start, date) ~/ 7;
+    DateTime startOf(int i) =>
+        monthly ? DateTime(start.year, start.month + i) : addDays(start, 7 * i);
 
-    final counts = List<int>.filled(starts.length, 0);
-    final distances = List<double>.filled(starts.length, 0);
-    final times = List<int>.filled(starts.length, 0);
-
-    for (final a in activities) {
-      final idx = indexByStart[mondayOf(a.startedAt.toLocal())];
-      if (idx == null) continue;
-      counts[idx]++;
-      distances[idx] += a.distanceMeters;
-      times[idx] += a.movingTimeSeconds;
+    final count = monthly ? indexOf(today) + 1 : weeks;
+    final counts = List<int>.filled(count, 0);
+    final distances = List<double>.filled(count, 0);
+    final times = List<int>.filled(count, 0);
+    for (final activity in activities) {
+      final index = indexOf(activity.startedAt.toLocal());
+      if (index < 0 || index >= count) continue;
+      counts[index]++;
+      distances[index] += activity.distanceMeters;
+      times[index] += activity.movingTimeSeconds;
     }
 
-    return [
-      for (var i = 0; i < starts.length; i++)
-        RunWeekBucket(
-          weekStart: starts[i],
-          runCount: counts[i],
-          distanceMeters: distances[i],
-          movingTimeSeconds: times[i],
-        ),
-    ];
-  }
-
-  /// Month buckets from the first run's month to the current one.
-  static List<RunWeekBucket> _buildMonthlyBuckets({
-    required List<RunActivity> activities,
-    required DateTime localNow,
-  }) {
-    if (activities.isEmpty) return const [];
-    final first = activities.first.startedAt.toLocal();
-    final months =
-        (localNow.year - first.year) * 12 + localNow.month - first.month + 1;
-    final counts = List<int>.filled(months, 0);
-    final distances = List<double>.filled(months, 0);
-    final times = List<int>.filled(months, 0);
-
-    for (final a in activities) {
-      final d = a.startedAt.toLocal();
-      final idx = (d.year - first.year) * 12 + d.month - first.month;
-      if (idx < 0 || idx >= months) continue;
-      counts[idx]++;
-      distances[idx] += a.distanceMeters;
-      times[idx] += a.movingTimeSeconds;
-    }
-
-    return [
-      for (var i = 0; i < months; i++)
-        () {
-          final start = DateTime(first.year, first.month + i);
-          final next = DateTime(first.year, first.month + i + 1);
-          return RunWeekBucket(
-            weekStart: start,
-            runCount: counts[i],
-            distanceMeters: distances[i],
-            movingTimeSeconds: times[i],
-            spanDays: daysBetween(start, next),
-          );
-        }(),
-    ];
+    return List.generate(count, (i) {
+      final date = startOf(i);
+      return RunWeekBucket(
+        weekStart: date,
+        runCount: counts[i],
+        distanceMeters: distances[i],
+        movingTimeSeconds: times[i],
+        spanDays: monthly ? daysBetween(date, startOf(i + 1)) : 7,
+      );
+    });
   }
 }

@@ -30,7 +30,7 @@ class FoodLibraryScreen extends StatefulWidget {
 class _FoodLibraryScreenState extends State<FoodLibraryScreen>
     with GuardedLoad {
   final TextEditingController _searchController = TextEditingController();
-  List<FoodSearchResultLite> _foods = const [];
+  List<FoodWithDetails> _foods = const [];
   _FoodLibraryFilter _activeFilter = _FoodLibraryFilter.all;
 
   @override
@@ -76,7 +76,7 @@ class _FoodLibraryScreenState extends State<FoodLibraryScreen>
     if (created != null) await _load();
   }
 
-  Future<void> _toggleFavorite(FoodSearchResultLite entry) async {
+  Future<void> _toggleFavorite(FoodWithDetails entry) async {
     await widget.repository.setFoodFavorite(
       entry.food.id,
       !(entry.food.isFavorite ?? false),
@@ -84,24 +84,20 @@ class _FoodLibraryScreenState extends State<FoodLibraryScreen>
     await _load();
   }
 
-  Future<void> _editFood(FoodSearchResultLite entry) async {
+  Future<void> _editFood(FoodWithDetails entry) async {
     if (!entry.food.isUserCreated) return;
     final updated = await Navigator.of(context).push<Food>(
       MaterialPageRoute(
         builder: (_) => ManualFoodScreen(
           repository: widget.repository,
-          existingFood: FoodWithDetails(
-            food: entry.food,
-            variants: entry.variants,
-            servings: entry.servings,
-          ),
+          existingFood: entry,
         ),
       ),
     );
     if (updated != null) await _load();
   }
 
-  Future<void> _deleteFood(FoodSearchResultLite entry) async {
+  Future<void> _deleteFood(FoodWithDetails entry) async {
     if (!entry.food.isUserCreated) return;
     final loc = AppLocalizations.of(context)!;
     final confirmed = await showConfirmDialog(
@@ -129,7 +125,7 @@ class _FoodLibraryScreenState extends State<FoodLibraryScreen>
     }
   }
 
-  List<FoodSearchResultLite> get _visibleFoods {
+  List<FoodWithDetails> get _visibleFoods {
     final query = Food.normalizeForSearch(_searchController.text);
     return _foods.where((entry) {
       final matchesSource = switch (_activeFilter) {
@@ -300,7 +296,7 @@ class _FoodLibraryFilters extends StatelessWidget {
 /// source, a favorite star and (for user foods) an edit / delete menu.
 /// Tapping a user food opens the editor.
 class _FoodLibraryTile extends StatelessWidget {
-  final FoodSearchResultLite entry;
+  final FoodWithDetails entry;
   final VoidCallback onFavorite;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;

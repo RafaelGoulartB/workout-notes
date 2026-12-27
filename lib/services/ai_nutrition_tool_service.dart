@@ -729,7 +729,7 @@ class AiNutritionToolService {
     final totals = <String, double>{};
     for (final values in entry.consumedByItem.values) {
       values.toMap().forEach((key, value) {
-        if (value is num) totals[key] = (totals[key] ?? 0) + value.toDouble();
+        if (value != null) totals[key] = (totals[key] ?? 0) + value;
       });
     }
     return totals;

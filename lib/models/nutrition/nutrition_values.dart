@@ -51,39 +51,6 @@ class NutritionValues {
     this.vitaminB12Ug,
   });
 
-  /// Returns a new instance with the same non-null values of [other]
-  /// overriding the receiver's matching fields. Null fields in [other]
-  /// are skipped.
-  NutritionValues merge(NutritionValues other) {
-    return NutritionValues(
-      calories: other.calories ?? calories,
-      proteinG: other.proteinG ?? proteinG,
-      carbsG: other.carbsG ?? carbsG,
-      fatG: other.fatG ?? fatG,
-      saturatedFatG: other.saturatedFatG ?? saturatedFatG,
-      monounsaturatedFatG: other.monounsaturatedFatG ?? monounsaturatedFatG,
-      polyunsaturatedFatG: other.polyunsaturatedFatG ?? polyunsaturatedFatG,
-      transFatG: other.transFatG ?? transFatG,
-      fiberG: other.fiberG ?? fiberG,
-      sugarsG: other.sugarsG ?? sugarsG,
-      sodiumMg: other.sodiumMg ?? sodiumMg,
-      potassiumMg: other.potassiumMg ?? potassiumMg,
-      calciumMg: other.calciumMg ?? calciumMg,
-      ironMg: other.ironMg ?? ironMg,
-      magnesiumMg: other.magnesiumMg ?? magnesiumMg,
-      zincMg: other.zincMg ?? zincMg,
-      vitaminAUg: other.vitaminAUg ?? vitaminAUg,
-      vitaminCMg: other.vitaminCMg ?? vitaminCMg,
-      vitaminDUg: other.vitaminDUg ?? vitaminDUg,
-      vitaminB12Ug: other.vitaminB12Ug ?? vitaminB12Ug,
-    );
-  }
-
-  /// True when at least the four core macros (calories, protein, carbs,
-  /// fat) are present.
-  bool get hasCoreMacros =>
-      calories != null && proteinG != null && carbsG != null && fatG != null;
-
   /// True when one of the primary calorie/macro fields is missing.
   /// Secondary nutrients are optional and do not make a food incomplete.
   bool get hasMissingFields =>
@@ -96,20 +63,11 @@ class NutritionValues {
       polyunsaturatedFatG != null ||
       transFatG != null;
 
-  /// Sum of the reported fat subtypes. Null means none was reported.
-  double? get reportedFatBreakdownG {
-    if (!hasFatBreakdown) return null;
-    return (saturatedFatG ?? 0) +
-        (monounsaturatedFatG ?? 0) +
-        (polyunsaturatedFatG ?? 0) +
-        (transFatG ?? 0);
-  }
-
   /// All-null instance used when the data source cannot provide any
   /// nutrition values for a food.
   static const empty = NutritionValues();
 
-  Map<String, dynamic> toMap() => {
+  Map<String, double?> toMap() => {
     'calories': calories,
     'protein_g': proteinG,
     'carbs_g': carbsG,
@@ -163,82 +121,4 @@ class NutritionValues {
     if (value is String) return double.tryParse(value);
     return null;
   }
-
-  NutritionValues copyWith({
-    Object? calories = _sentinel,
-    Object? proteinG = _sentinel,
-    Object? carbsG = _sentinel,
-    Object? fatG = _sentinel,
-    Object? saturatedFatG = _sentinel,
-    Object? monounsaturatedFatG = _sentinel,
-    Object? polyunsaturatedFatG = _sentinel,
-    Object? transFatG = _sentinel,
-    Object? fiberG = _sentinel,
-    Object? sugarsG = _sentinel,
-    Object? sodiumMg = _sentinel,
-    Object? potassiumMg = _sentinel,
-    Object? calciumMg = _sentinel,
-    Object? ironMg = _sentinel,
-    Object? magnesiumMg = _sentinel,
-    Object? zincMg = _sentinel,
-    Object? vitaminAUg = _sentinel,
-    Object? vitaminCMg = _sentinel,
-    Object? vitaminDUg = _sentinel,
-    Object? vitaminB12Ug = _sentinel,
-  }) {
-    return NutritionValues(
-      calories: identical(calories, _sentinel)
-          ? this.calories
-          : calories as double?,
-      proteinG: identical(proteinG, _sentinel)
-          ? this.proteinG
-          : proteinG as double?,
-      carbsG: identical(carbsG, _sentinel) ? this.carbsG : carbsG as double?,
-      fatG: identical(fatG, _sentinel) ? this.fatG : fatG as double?,
-      saturatedFatG: identical(saturatedFatG, _sentinel)
-          ? this.saturatedFatG
-          : saturatedFatG as double?,
-      monounsaturatedFatG: identical(monounsaturatedFatG, _sentinel)
-          ? this.monounsaturatedFatG
-          : monounsaturatedFatG as double?,
-      polyunsaturatedFatG: identical(polyunsaturatedFatG, _sentinel)
-          ? this.polyunsaturatedFatG
-          : polyunsaturatedFatG as double?,
-      transFatG: identical(transFatG, _sentinel)
-          ? this.transFatG
-          : transFatG as double?,
-      fiberG: identical(fiberG, _sentinel) ? this.fiberG : fiberG as double?,
-      sugarsG: identical(sugarsG, _sentinel)
-          ? this.sugarsG
-          : sugarsG as double?,
-      sodiumMg: identical(sodiumMg, _sentinel)
-          ? this.sodiumMg
-          : sodiumMg as double?,
-      potassiumMg: identical(potassiumMg, _sentinel)
-          ? this.potassiumMg
-          : potassiumMg as double?,
-      calciumMg: identical(calciumMg, _sentinel)
-          ? this.calciumMg
-          : calciumMg as double?,
-      ironMg: identical(ironMg, _sentinel) ? this.ironMg : ironMg as double?,
-      magnesiumMg: identical(magnesiumMg, _sentinel)
-          ? this.magnesiumMg
-          : magnesiumMg as double?,
-      zincMg: identical(zincMg, _sentinel) ? this.zincMg : zincMg as double?,
-      vitaminAUg: identical(vitaminAUg, _sentinel)
-          ? this.vitaminAUg
-          : vitaminAUg as double?,
-      vitaminCMg: identical(vitaminCMg, _sentinel)
-          ? this.vitaminCMg
-          : vitaminCMg as double?,
-      vitaminDUg: identical(vitaminDUg, _sentinel)
-          ? this.vitaminDUg
-          : vitaminDUg as double?,
-      vitaminB12Ug: identical(vitaminB12Ug, _sentinel)
-          ? this.vitaminB12Ug
-          : vitaminB12Ug as double?,
-    );
-  }
 }
-
-const Object _sentinel = Object();

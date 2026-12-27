@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:workout_notes/models/ai_tool_domain.dart';
 import 'package:workout_notes/services/ai_context_service.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
@@ -12,13 +12,11 @@ void main() {
   const all = {...AiToolDomain.values};
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     context = AiContextService(now: () => today);
   });
 
-  tearDown(() async {
-    await uninstallAiTestDb();
-  });
+  tearDown(uninstallTestDb);
 
   test('empty database: date, weekday and units only', () async {
     final snapshot = await context.buildSnapshot(domains: all);

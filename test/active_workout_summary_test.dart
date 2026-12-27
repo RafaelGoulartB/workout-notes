@@ -5,15 +5,17 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
+import 'package:workout_notes/models/workout_summary.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
 import 'package:workout_notes/widgets/strength/workout/active_workout_header.dart';
 import 'package:workout_notes/widgets/workout/finish_workout_sheet.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_home_fixtures.dart'
     show seedRoutine, seedRoutineExercise;
 import 'support/strength_workout_seed.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 Widget _app(Widget home) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -45,15 +47,15 @@ void main() {
               totalSets: 10,
               completedSets: 9,
               prs: [
-                PR(
+                PersonalRecord(
                   exerciseName: 'Bench Press',
-                  type: 'e1rm',
+                  type: PersonalRecordKind.e1rm,
                   value: '120 kg (105 kg × 5)',
                   previous: '116.7 kg',
                 ),
-                PR(
+                PersonalRecord(
                   exerciseName: 'Bench Press',
-                  type: 'volume',
+                  type: PersonalRecordKind.volume,
                   value: '1.1 t',
                   previous: '1 t',
                 ),
@@ -73,15 +75,18 @@ void main() {
       expect(find.text('9/10'), findsOneWidget);
     });
 
-    testWidgets('without records shows the plain subtitle', (tester) async {
+    testWidgets('shows density and calories without a record banner', (
+      tester,
+    ) async {
       await tester.binding.setSurfaceSize(const Size(360, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         _app(
           const FinishWorkoutSheet(
             summary: WorkoutSummary(
-              durationSeconds: 600,
+              durationSeconds: 300,
               totalVolume: 500,
+              estimatedCalories: 367.5,
               totalSets: 2,
               completedSets: 2,
             ),
@@ -91,6 +96,10 @@ void main() {
       expect(find.text('NEW PERSONAL RECORDS'), findsNothing);
       expect(find.text('Great job! Here\'s the summary:'), findsOneWidget);
       expect(find.text('500 kg'), findsOneWidget);
+      expect(find.text('Density'), findsOneWidget);
+      expect(find.text('100 kg/min'), findsOneWidget);
+      expect(find.text('Estimated calories'), findsOneWidget);
+      expect(find.text('368 kcal'), findsOneWidget);
     });
   });
 
@@ -157,11 +166,11 @@ void main() {
     late Database db;
 
     setUp(() async {
-      db = await installAiTestDb();
+      db = await installTestDb();
       await seedStrengthBasics(db);
     });
 
-    tearDown(uninstallAiTestDb);
+    tearDown(uninstallTestDb);
 
     Future<void> openAndLeave(
       WidgetTester tester, {
@@ -170,39 +179,28 @@ void main() {
     }) async {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.runAsync(() async {
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('en'),
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => screen),
-                    ),
-                    child: const Text('open'),
+      await tester.pumpWidget(
+        TestApp.en(
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => screen),
                   ),
+                  child: const Text('open'),
                 ),
               ),
             ),
           ),
-        );
-        await tester.tap(find.text('open'));
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        await tester.pump(const Duration(milliseconds: 400));
-        await whileOpen?.call();
-        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-        navigator.pop();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump(const Duration(milliseconds: 500));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await whileOpen?.call();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
     }
 
     Future<int> workoutCount() async =>
@@ -216,7 +214,7 @@ void main() {
         whileOpen: () async => duringVisit = await workoutCount(),
       );
       expect(duringVisit, 1);
-      expect(await tester.runAsync(workoutCount), 0);
+      expect(await workoutCount(), 0);
     });
 
     Future<void> seedPushDay() async {
@@ -237,7 +235,7 @@ void main() {
     testWidgets('an untouched routine preview is discarded on leave', (
       tester,
     ) async {
-      await tester.runAsync(seedPushDay);
+      await seedPushDay();
       var duringVisit = -1;
       await openAndLeave(
         tester,
@@ -248,13 +246,13 @@ void main() {
         whileOpen: () async => duringVisit = await workoutCount(),
       );
       expect(duringVisit, 1);
-      expect(await tester.runAsync(workoutCount), 0);
+      expect(await workoutCount(), 0);
     });
 
     testWidgets('a routine workout with a completed set is kept', (
       tester,
     ) async {
-      await tester.runAsync(seedPushDay);
+      await seedPushDay();
       await openAndLeave(
         tester,
         screen: const ActiveWorkoutScreen(
@@ -266,13 +264,13 @@ void main() {
           '(SELECT id FROM sets LIMIT 1)',
         ),
       );
-      expect(await tester.runAsync(workoutCount), 1);
+      expect(await workoutCount(), 1);
     });
 
     testWidgets('a new workout starts empty and only suggests the day', (
       tester,
     ) async {
-      await tester.runAsync(seedPushDay);
+      await seedPushDay();
       var entriesBefore = -1;
       var entriesAfter = -1;
       Future<int> entryCount() async =>
@@ -303,16 +301,14 @@ void main() {
           await tester.tap(
             find.byKey(const Key('active-workout-use-suggestion')),
           );
-          await tester.pump();
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-          await tester.pump();
+          await tester.pumpAndSettle();
           entriesAfter = await entryCount();
         },
       );
       expect(entriesBefore, 0);
       expect(entriesAfter, 1);
       // Picked but never started: still only a preview.
-      expect(await tester.runAsync(workoutCount), 0);
+      expect(await workoutCount(), 0);
     });
 
     testWidgets('a workout with an exercise is kept', (tester) async {
@@ -327,31 +323,30 @@ void main() {
       );
       // The screen still believes it is blank (its list was not reloaded);
       // the repository check protects the row.
-      expect(await tester.runAsync(workoutCount), 1);
+      expect(await workoutCount(), 1);
     });
 
     testWidgets('starting a new workout clears older blank leftovers', (
       tester,
     ) async {
-      await tester.runAsync(() async {
-        await db.insert('workouts', {
-          'id': 'orphan',
-          'date': '2026-01-01',
-          'created_at': '2026-01-01T10:00:00.000',
-        });
-        await seedWorkout(
-          db,
-          'done',
-          date: '2026-01-02',
-          exercises: [
-            ('bench', [seedSet(100, 5)]),
-          ],
-        );
+      await db.insert('workouts', {
+        'id': 'orphan',
+        'date': '2026-01-01',
+        'created_at': '2026-01-01T10:00:00.000',
       });
+      await seedWorkout(
+        db,
+        'done',
+        date: '2026-01-02',
+        exercises: [
+          ('bench', [seedSet(100, 5)]),
+        ],
+      );
       await openAndLeave(tester);
-      final ids = (await tester.runAsync(
-        () => db.query('workouts', columns: ['id']),
-      ))!.map((r) => r['id']);
+      final ids = (await db.query(
+        'workouts',
+        columns: ['id'],
+      )).map((r) => r['id']);
       expect(ids, ['done']);
     });
   });

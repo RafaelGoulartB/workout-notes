@@ -1,20 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
-Widget _host(Widget child) => MaterialApp(
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('en'),
-  home: Scaffold(body: child),
-);
+import 'support/test_app.dart';
+
+Widget _host(Widget child) => TestApp.en(Scaffold(body: child));
 
 void main() {
   testWidgets('FadeSlideIn fades in once and is not replayed by rebuilds', (

@@ -3,6 +3,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
 import 'package:workout_notes/services/strength_today_service.dart';
 import 'package:workout_notes/utils/strength_week_analytics.dart';
+import 'package:workout_notes/widgets/progress/weekly_goal.dart';
 import 'package:workout_notes/widgets/strength/home/strength_home_format.dart';
 import 'package:workout_notes/widgets/strength/home/strength_home_week_strip.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
@@ -58,7 +59,6 @@ class StrengthWeekCard extends StatelessWidget {
       averageSessions: analytics.avgWeeklySessions,
     );
     final ratio = goal == null ? null : done / goal.sessions;
-    final reached = ratio != null && ratio >= 1;
     final editable =
         onEditGoal != null && goal?.source != StrengthWeekGoalSource.plan;
     final setsRange = StrengthHomeFormat.setsRange(
@@ -105,8 +105,7 @@ class StrengthWeekCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (goal != null && ratio != null)
-                _GoalRing(ratio: ratio, reached: reached),
+              if (goal != null && ratio != null) WeeklyGoalRing(ratio: ratio),
             ],
           ),
           const SizedBox(height: 16),
@@ -118,12 +117,7 @@ class StrengthWeekCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           if (goal != null)
-            _GoalLine(
-              goal: goal,
-              done: done,
-              reached: reached,
-              onEdit: editable ? onEditGoal : null,
-            )
+            _goalLine(loc, goal, done, editable ? onEditGoal : null)
           else if (onEditGoal != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -155,110 +149,28 @@ class StrengthWeekCard extends StatelessWidget {
       ),
     );
   }
-}
 
-class _GoalRing extends StatelessWidget {
-  final double ratio;
-  final bool reached;
-
-  const _GoalRing({required this.ratio, required this.reached});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final percent = (ratio * 100).round();
-
-    return SizedBox(
-      width: 72,
-      height: 72,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 72,
-            height: 72,
-            child: CircularProgressIndicator(
-              value: ratio.clamp(0.0, 1.0),
-              strokeWidth: 7,
-              strokeCap: StrokeCap.round,
-              backgroundColor: colors.surfaceContainerHighest,
-              color: reached ? colors.tertiary : colors.primary,
-            ),
-          ),
-          if (reached)
-            Icon(Icons.check_rounded, color: colors.tertiary, size: 28)
-          else
-            Text(
-              '$percent%',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                fontFeatures: AppUi.tabular,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GoalLine extends StatelessWidget {
-  final StrengthWeekGoal goal;
-  final int done;
-  final bool reached;
-  final VoidCallback? onEdit;
-
-  const _GoalLine({
-    required this.goal,
-    required this.done,
-    required this.reached,
-    required this.onEdit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+  Widget _goalLine(
+    AppLocalizations loc,
+    StrengthWeekGoal goal,
+    int done,
+    VoidCallback? onEdit,
+  ) {
     final source = switch (goal.source) {
       StrengthWeekGoalSource.plan => loc.strengthHomeWeekGoalPlan,
       StrengthWeekGoalSource.user => loc.strengthHomeWeekGoalUser,
       StrengthWeekGoalSource.average => loc.strengthHomeWeekGoalAverage,
     };
     final remaining = (goal.sessions - done).clamp(0, 99);
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                loc.strengthHomeWeekGoalOf(done, goal.sessions),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: AppUi.tabular,
-                ),
-              ),
-              Text(
-                reached
-                    ? '$source · ${loc.strengthHomeWeekGoalReached}'
-                    : '$source · ${loc.strengthHomeWeekGoalRemaining(remaining)}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: reached ? colors.tertiary : colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (onEdit != null)
-          IconButton(
-            tooltip: loc.strengthHomeWeekGoalEdit,
-            visualDensity: VisualDensity.compact,
-            onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-          ),
-      ],
+    final reached = done >= goal.sessions;
+    return WeeklyGoalLine(
+      progress: loc.strengthHomeWeekGoalOf(done, goal.sessions),
+      detail: reached
+          ? '$source · ${loc.strengthHomeWeekGoalReached}'
+          : '$source · ${loc.strengthHomeWeekGoalRemaining(remaining)}',
+      reached: reached,
+      editLabel: loc.strengthHomeWeekGoalEdit,
+      onEdit: onEdit,
     );
   }
 }
@@ -336,80 +248,24 @@ Future<StrengthWeeklyGoalEdit?> showStrengthWeeklyGoalDialog(
   BuildContext context, {
   int? current,
 }) {
-  return showDialog<StrengthWeeklyGoalEdit>(
-    context: context,
-    builder: (_) => _WeeklyGoalDialog(current: current),
+  final loc = AppLocalizations.of(context)!;
+  return showWeeklyGoalDialog(
+    context,
+    fieldKey: const Key('strength-weekly-goal-field'),
+    title: loc.strengthHomeWeekGoalEdit,
+    initialValue: current?.toString(),
+    decoration: InputDecoration(
+      labelText: loc.strengthHomeWeekGoalField,
+      hintText: loc.strengthHomeWeekGoalHint,
+    ),
+    invalidMessage: loc.strengthHomeWeekGoalInvalid,
+    clearLabel: loc.strengthHomeWeekGoalClear,
+    clearResult: const StrengthWeeklyGoalEdit(null),
+    tryParse: (text) {
+      final sessions = int.tryParse(text);
+      return sessions != null && sessions >= 1 && sessions <= 14
+          ? StrengthWeeklyGoalEdit(sessions)
+          : null;
+    },
   );
-}
-
-class _WeeklyGoalDialog extends StatefulWidget {
-  final int? current;
-
-  const _WeeklyGoalDialog({this.current});
-
-  @override
-  State<_WeeklyGoalDialog> createState() => _WeeklyGoalDialogState();
-}
-
-class _WeeklyGoalDialogState extends State<_WeeklyGoalDialog> {
-  late final TextEditingController _controller;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.current?.toString() ?? '');
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final sessions = int.tryParse(_controller.text.trim());
-    if (sessions == null || sessions < 1 || sessions > 14) {
-      setState(
-        () =>
-            _error = AppLocalizations.of(context)!.strengthHomeWeekGoalInvalid,
-      );
-      return;
-    }
-    Navigator.pop(context, StrengthWeeklyGoalEdit(sessions));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context)!;
-    final material = MaterialLocalizations.of(context);
-    return AlertDialog(
-      title: Text(loc.strengthHomeWeekGoalEdit),
-      content: TextField(
-        key: const Key('strength-weekly-goal-field'),
-        controller: _controller,
-        autofocus: true,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(
-          labelText: loc.strengthHomeWeekGoalField,
-          hintText: loc.strengthHomeWeekGoalHint,
-          errorText: _error,
-        ),
-        onSubmitted: (_) => _save(),
-      ),
-      actions: [
-        if (widget.current != null)
-          TextButton(
-            onPressed: () =>
-                Navigator.pop(context, const StrengthWeeklyGoalEdit(null)),
-            child: Text(loc.strengthHomeWeekGoalClear),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(material.cancelButtonLabel),
-        ),
-        FilledButton(onPressed: _save, child: Text(material.saveButtonLabel)),
-      ],
-    );
-  }
 }

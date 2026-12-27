@@ -2,9 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/models/body_measurement_types.dart';
 import 'package:workout_notes/screens/body/body_tracker_screen.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
+import 'package:workout_notes/utils/body_tracker_utils.dart';
 import 'package:workout_notes/utils/progress_helpers.dart';
+import 'package:workout_notes/widgets/progress/activity_chart.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 /// Displays body measurement section: summary grid, composition chart,
@@ -12,58 +15,42 @@ import 'package:workout_notes/widgets/ui/ui.dart';
 class BodySectionCharts extends StatelessWidget {
   final List<Map<String, dynamic>> bodySummary;
   final List<Map<String, dynamic>> bodyComposition;
-  final List<Map<String, dynamic>> bodyData;
 
   const BodySectionCharts({
     super.key,
     required this.bodySummary,
     required this.bodyComposition,
-    required this.bodyData,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
+    final titleStyle = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600);
+    final weighIns = bodyComposition.where((row) {
+      final weight = row['weight'] as num?;
+      return weight != null && weight.isFinite && weight > 0;
+    }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // === Summary cards grid ===
         if (bodySummary.isNotEmpty) ...[
-          _BodySummaryGrid(
-            bodySummary: bodySummary,
-            bodyComposition: bodyComposition,
-          ),
+          _BodySummaryGrid(bodySummary),
           const SizedBox(height: 16),
         ],
-
-        // === Body composition chart ===
-        if (bodyComposition.isNotEmpty && bodyComposition.length >= 2) ...[
-          Text(
-            loc.progressBodyComposition,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        if (weighIns.length >= 2) ...[
+          Text(loc.progressBodyComposition, style: titleStyle),
           const SizedBox(height: 6),
-          _BodyCompositionChart(data: bodyComposition),
+          _BodyChart(weighIns),
           const SizedBox(height: 16),
         ],
-
-        // === Weight vs Volume chart ===
-        if (bodyData.isNotEmpty) ...[
-          Text(
-            loc.progressBodyWeightVsVolume,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        if (weighIns.isNotEmpty) ...[
+          Text(loc.progressBodyWeightVsVolume, style: titleStyle),
           const SizedBox(height: 6),
-          _BodyWeightChart(data: bodyData),
+          _BodyChart(weighIns, showVolume: true),
         ],
-
-        // === Body measurements link ===
         const SizedBox(height: 12),
         _BodyTrackerLink(),
       ],
@@ -71,148 +58,87 @@ class BodySectionCharts extends StatelessWidget {
   }
 }
 
-/// Grid of body measurement summary cards.
 class _BodySummaryGrid extends StatelessWidget {
-  final List<Map<String, dynamic>> bodySummary;
-  final List<Map<String, dynamic>> bodyComposition;
+  final List<Map<String, dynamic>> summary;
+  const _BodySummaryGrid(this.summary);
 
-  const _BodySummaryGrid({
-    required this.bodySummary,
-    required this.bodyComposition,
-  });
+  static final _types = kBodyMeasureTypes
+      .where(
+        (type) => const {
+          'weight',
+          'bodyFat',
+          'waist',
+          'chest',
+          'arm',
+          'hip',
+        }.contains(type.id),
+      )
+      .toList();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final loc = AppLocalizations.of(context)!;
-
-    final types = [
-      {
-        'id': 'weight',
-        'name': loc.bodyTrackerWeight,
-        'unit': 'kg',
-        'color': Colors.indigo,
-        'icon': Icons.monitor_weight,
-      },
-      {
-        'id': 'bodyFat',
-        'name': loc.bodyTrackerBodyFat,
-        'unit': '%',
-        'color': Colors.orange,
-        'icon': Icons.water_drop,
-      },
-      {
-        'id': 'waist',
-        'name': loc.bodyTrackerWaist,
-        'unit': 'cm',
-        'color': Colors.teal,
-        'icon': Icons.straighten,
-      },
-      {
-        'id': 'chest',
-        'name': loc.bodyTrackerChest,
-        'unit': 'cm',
-        'color': Colors.blue,
-        'icon': Icons.straighten,
-      },
-      {
-        'id': 'arm',
-        'name': loc.bodyTrackerArm,
-        'unit': 'cm',
-        'color': Colors.purple,
-        'icon': Icons.straighten,
-      },
-      {
-        'id': 'hip',
-        'name': loc.bodyTrackerHip,
-        'unit': 'cm',
-        'color': Colors.cyan,
-        'icon': Icons.straighten,
-      },
-    ];
-
+    final byType = {for (final row in summary) row['type']: row};
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        childAspectRatio: 1.5,
+        mainAxisExtent: 90,
         crossAxisSpacing: 8,
         mainAxisSpacing: 8,
       ),
-      itemCount: types.length,
-      itemBuilder: (ctx, i) {
-        final t = types[i];
-        final typeId = t['id'] as String;
-        final color = t['color'] as Color;
-        final icon = t['icon'] as IconData;
-        final unit = t['unit'] as String;
-
-        Map<String, dynamic>? latest;
-        Map<String, dynamic>? previous;
-        try {
-          latest = bodySummary.firstWhere((s) => s['type'] == typeId);
-        } catch (_) {
-          // No summary for this type yet.
+      itemCount: _types.length,
+      itemBuilder: (context, i) {
+        final type = _types[i];
+        final row = byType[type.id];
+        final current = row?['value'] as num?;
+        final previous = row?['previous_value'] as num?;
+        var label = AppNumberFormat.decimalOrDash(current, 1, fallback: '--');
+        if (current != null &&
+            previous != null &&
+            previous > 0 &&
+            current != previous) {
+          final delta = current - previous;
+          final unit = row?['unit'] ?? type.unit;
+          label +=
+              ' ${delta > 0 ? '+' : ''}${AppNumberFormat.decimal(delta, 1)}$unit';
         }
-
-        if (latest != null && bodyComposition.isNotEmpty) {
-          final latestDate = latest['date'] as String? ?? '';
-          for (final bc in bodyComposition) {
-            final bcDate = bc['date'] as String? ?? '';
-            if (bcDate.compareTo(latestDate) < 0) {
-              previous = bc;
-              break;
-            }
-          }
-        }
-
-        final currentValue = latest != null
-            ? (latest['value'] as num?)?.toDouble()
-            : null;
-        final prevValue = previous != null
-            ? (previous[typeId] as num?)?.toDouble()
-            : null;
-
-        double? delta;
-        if (currentValue != null && prevValue != null && prevValue > 0) {
-          delta = currentValue - prevValue;
-        }
-
         return Card(
           elevation: 0,
-          color: color.withAlpha(12),
+          color: type.color.withAlpha(12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: color.withAlpha(40)),
+            side: BorderSide(color: type.color.withAlpha(40)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 16, color: color),
+                Icon(type.icon, size: 16, color: type.color),
                 const SizedBox(height: 4),
-                Text(
-                  currentValue != null
-                      ? '${AppNumberFormat.decimal(currentValue, 1)}${delta != null && delta != 0 ? " ${delta > 0 ? '+' : ''}${AppNumberFormat.decimal(delta, 1)}$unit" : ""}'
-                      : '--',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: currentValue != null
-                        ? null
-                        : theme.colorScheme.onSurfaceVariant,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: current == null
+                            ? theme.colorScheme.onSurfaceVariant
+                            : null,
+                      ),
+                    ),
                   ),
                 ),
                 Text(
-                  t['name'] as String,
+                  typeName(type.id, context),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 8,
+                    fontSize: 10,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  textAlign: TextAlign.center,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -225,41 +151,102 @@ class _BodySummaryGrid extends StatelessWidget {
   }
 }
 
-/// Body composition multi-line chart (weight, body fat, waist, chest).
-class _BodyCompositionChart extends StatelessWidget {
+/// Use one ordered list for the lines, legend and tooltips. Optional
+/// measurements can be missing on any date, including the first weigh-in.
+class _BodyChart extends StatelessWidget {
   final List<Map<String, dynamic>> data;
+  final bool showVolume;
 
-  const _BodyCompositionChart({required this.data});
+  const _BodyChart(this.data, {this.showVolume = false});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
+    final locale = Localizations.localeOf(context).toString();
+    final shortDate = DateFormat.Md(locale);
+    final longDate = DateFormat.yMd(locale);
+    String dateAt(int index, DateFormat format) {
+      final raw = data[index]['date'] as String? ?? '';
+      final date = DateTime.tryParse(raw);
+      return date == null ? raw : format.format(date);
+    }
 
-    final bodyFats = data
-        .map((d) => (d['body_fat'] as num?)?.toDouble())
-        .where((v) => v != null && v > 0)
-        .toList();
-    final waists = data
-        .map((d) => (d['waist'] as num?)?.toDouble())
-        .where((v) => v != null && v > 0)
-        .toList();
-    final chests = data
-        .map((d) => (d['chest'] as num?)?.toDouble())
-        .where((v) => v != null && v > 0)
-        .toList();
+    final series = <({String name, String unit, LineChartBarData line})>[];
+    var peak = 0.0;
+    void addSeries(
+      String key,
+      String name,
+      String unit,
+      Color color, {
+      List<int>? dash,
+    }) {
+      final points = <FlSpot>[];
+      final volume = key == 'volume';
+      for (final (index, row) in data.indexed) {
+        final value = (row[key] as num?)?.toDouble();
+        if (value == null ||
+            !value.isFinite ||
+            value < 0 ||
+            (value == 0 && !volume)) {
+          continue;
+        }
+        points.add(FlSpot(index.toDouble(), value));
+        if (value > peak) peak = value;
+      }
+      if (points.isEmpty || (volume && points.every((p) => p.y == 0))) return;
+      final weight = key == 'weight';
+      series.add((
+        name: name,
+        unit: unit,
+        line: LineChartBarData(
+          spots: points,
+          isCurved: true,
+          preventCurveOverShooting: true,
+          color: color,
+          barWidth: weight ? 3 : 2,
+          dashArray: dash,
+          dotData: FlDotData(
+            show: weight || volume || points.length == 1,
+            getDotPainter: (spot, percent, bar, index) =>
+                FlDotCirclePainter(radius: weight ? 4 : 3, color: color),
+          ),
+        ),
+      ));
+    }
 
-    final validData = data.where((d) {
-      final w = (d['weight'] as num?)?.toDouble() ?? 0;
-      return w > 0;
-    }).toList();
+    addSeries(
+      'weight',
+      showVolume ? loc.progressBodyWeight : loc.bodyTrackerWeight,
+      loc.workoutDetailKg,
+      Colors.indigo,
+    );
+    if (showVolume) {
+      addSeries('volume', loc.commonVolume, '', Colors.teal, dash: [6, 3]);
+    } else {
+      addSeries(
+        'bodyFat',
+        loc.bodyTrackerBodyFat,
+        '%',
+        Colors.orange,
+        dash: [6, 3],
+      );
+      addSeries('waist', loc.bodyTrackerWaist, 'cm', Colors.teal, dash: [3, 3]);
+      addSeries('chest', loc.bodyTrackerChest, 'cm', Colors.blue, dash: [8, 3]);
+    }
 
-    if (validData.length < 2) return const SizedBox.shrink();
+    LineTooltipItem tooltip(LineBarSpot spot) {
+      final metric = series[spot.barIndex];
+      final value = metric.unit.isEmpty
+          ? formatVolume(spot.y)
+          : '${AppNumberFormat.decimal(spot.y, 1)}${metric.unit}';
+      return LineTooltipItem(
+        '${dateAt(spot.x.toInt(), longDate)}\n${metric.name}: $value',
+        ActivityChartStyle.tooltip(theme),
+      );
+    }
 
-    final maxWeight = validData
-        .map((d) => (d['weight'] as num?)?.toDouble() ?? 0)
-        .reduce((a, b) => a > b ? a : b);
-
+    final interval = niceInterval(peak, lines: 4);
     return AppSectionCard(
       margin: const EdgeInsets.all(4),
       radius: 12,
@@ -271,36 +258,36 @@ class _BodyCompositionChart extends StatelessWidget {
             spacing: 12,
             runSpacing: 4,
             children: [
-              _legendDot(Colors.indigo, loc.bodyTrackerWeight),
-              if (bodyFats.isNotEmpty)
-                _legendDot(Colors.orange, loc.bodyTrackerBodyFat),
-              if (waists.isNotEmpty)
-                _legendDot(Colors.teal, loc.bodyTrackerWaist),
-              if (chests.isNotEmpty)
-                _legendDot(Colors.blue, loc.bodyTrackerChest),
+              for (final metric in series)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 8, color: metric.line.color),
+                    const SizedBox(width: 4),
+                    Text(metric.name, style: const TextStyle(fontSize: 10)),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 200,
+            height: showVolume ? 180 : ActivityChartStyle.height,
             child: LineChart(
               LineChartData(
                 minY: 0,
-                maxY: maxWeight * 1.15,
+                maxY: peak * 1.15,
                 gridData: FlGridData(
-                  show: true,
                   drawVerticalLine: false,
-                  horizontalInterval: niceInterval(maxWeight / 4),
+                  horizontalInterval: interval,
                 ),
-                titlesData: FlTitlesData(
+                titlesData: ActivityChartStyle.noSideTitles.copyWith(
                   leftTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
                       reservedSize: 36,
-                      getTitlesWidget: (v, _) => Text(
-                        v > 100
-                            ? '${AppNumberFormat.decimal(v / 1000, 0)}k'
-                            : AppNumberFormat.decimal(v, 0),
+                      interval: interval,
+                      getTitlesWidget: (value, _) => Text(
+                        formatVolume(value),
                         style: theme.textTheme.bodySmall?.copyWith(fontSize: 8),
                       ),
                     ),
@@ -309,114 +296,31 @@ class _BodyCompositionChart extends StatelessWidget {
                     sideTitles: SideTitles(
                       showTitles: true,
                       reservedSize: 20,
-                      interval: validData.length > 8 ? 2 : 1,
-                      getTitlesWidget: (v, _) {
-                        final idx = v.toInt();
-                        if (idx < 0 || idx >= validData.length) {
+                      interval: 1,
+                      getTitlesWidget: (value, _) {
+                        final index = value.toInt();
+                        if (value != index ||
+                            !ActivityChartStyle.showBucketTick(
+                              index,
+                              data.length,
+                            )) {
                           return const SizedBox.shrink();
                         }
-                        final d = validData[idx]['date'] as String? ?? '';
                         return Text(
-                          _shortDate(d),
+                          dateAt(index, shortDate),
                           style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 7,
+                            fontSize: 8,
                           ),
                         );
                       },
                     ),
                   ),
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
                 ),
                 borderData: FlBorderData(show: false),
-                lineBarsData: [
-                  // Weight
-                  LineChartBarData(
-                    spots: validData.asMap().entries.map((e) {
-                      final w = (e.value['weight'] as num?)?.toDouble() ?? 0;
-                      return FlSpot(e.key.toDouble(), w);
-                    }).toList(),
-                    isCurved: true,
-                    color: Colors.indigo,
-                    barWidth: 3,
-                    dotData: FlDotData(
-                      show: true,
-                      getDotPainter: (s, p, b, i) =>
-                          FlDotCirclePainter(radius: 4, color: Colors.indigo),
-                    ),
-                    belowBarData: BarAreaData(show: false),
-                  ),
-                  // Body fat
-                  if (bodyFats.length >= 2)
-                    LineChartBarData(
-                      spots: validData
-                          .asMap()
-                          .entries
-                          .map((e) {
-                            final bf = (e.value['body_fat'] as num?)
-                                ?.toDouble();
-                            return FlSpot(e.key.toDouble(), bf ?? 0);
-                          })
-                          .where((s) => s.y > 0)
-                          .toList(),
-                      isCurved: true,
-                      color: Colors.orange,
-                      barWidth: 2,
-                      dashArray: [6, 3],
-                      dotData: const FlDotData(show: false),
-                      belowBarData: BarAreaData(show: false),
-                    ),
-                  // Waist
-                  if (waists.length >= 2)
-                    LineChartBarData(
-                      spots: validData
-                          .asMap()
-                          .entries
-                          .map((e) {
-                            final w = (e.value['waist'] as num?)?.toDouble();
-                            return FlSpot(e.key.toDouble(), w ?? 0);
-                          })
-                          .where((s) => s.y > 0)
-                          .toList(),
-                      isCurved: true,
-                      color: Colors.teal,
-                      barWidth: 2,
-                      dashArray: [3, 3],
-                      dotData: const FlDotData(show: false),
-                      belowBarData: BarAreaData(show: false),
-                    ),
-                ],
+                lineBarsData: [for (final metric in series) metric.line],
                 lineTouchData: LineTouchData(
                   touchTooltipData: LineTouchTooltipData(
-                    getTooltipItems: (spots) => spots.map((s) {
-                      final idx = s.spotIndex;
-                      final d = idx < validData.length
-                          ? (validData[idx]['date'] as String? ?? '')
-                          : '';
-                      String label;
-                      if (s.barIndex == 0) {
-                        label =
-                            '${loc.bodyTrackerWeight}: ${AppNumberFormat.decimal(s.y, 1)}kg';
-                      } else if (s.barIndex == 1) {
-                        label =
-                            '${loc.bodyTrackerBodyFat}: ${AppNumberFormat.decimal(s.y, 1)}%';
-                      } else {
-                        label =
-                            '${loc.bodyTrackerWaist}: ${AppNumberFormat.decimal(s.y, 1)}cm';
-                      }
-                      return LineTooltipItem(
-                        '${_longDate(d)}\n$label',
-                        TextStyle(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 10,
-                        ),
-                      );
-                    }).toList(),
+                    getTooltipItems: (spots) => spots.map(tooltip).toList(),
                   ),
                 ),
               ),
@@ -424,197 +328,6 @@ class _BodyCompositionChart extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 10)),
-      ],
-    );
-  }
-}
-
-/// Weight vs Volume dual-line chart.
-class _BodyWeightChart extends StatelessWidget {
-  final List<Map<String, dynamic>> data;
-
-  const _BodyWeightChart({required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final loc = AppLocalizations.of(context)!;
-
-    if (data.isEmpty) return const SizedBox.shrink();
-
-    final weights = data
-        .map((d) => (d['weight'] as num?)?.toDouble() ?? 0)
-        .toList();
-    final volumes = data
-        .map((d) => (d['volume'] as num?)?.toDouble() ?? 0)
-        .toList();
-    final maxWeight = weights.fold<double>(0, (a, b) => a > b ? a : b);
-    final maxVolume = volumes.fold<double>(0, (a, b) => a > b ? a : b);
-
-    if (maxWeight <= 0) return const SizedBox.shrink();
-
-    final maxY = maxWeight > maxVolume ? maxWeight * 1.15 : maxVolume * 1.15;
-
-    return AppSectionCard(
-      margin: const EdgeInsets.all(4),
-      radius: 12,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _legendDot(Colors.indigo, loc.progressBodyWeight),
-              const SizedBox(width: 16),
-              _legendDot(Colors.teal, loc.commonVolume),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 180,
-            child: LineChart(
-              LineChartData(
-                minY: 0,
-                maxY: maxY,
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: niceInterval(
-                    (maxWeight > maxVolume ? maxWeight : maxVolume) / 4,
-                  ),
-                ),
-                titlesData: FlTitlesData(
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 36,
-                      getTitlesWidget: (v, _) => Text(
-                        v > 100
-                            ? '${AppNumberFormat.decimal(v / 1000, 0)}k'
-                            : AppNumberFormat.decimal(v, 0),
-                        style: theme.textTheme.bodySmall?.copyWith(fontSize: 8),
-                      ),
-                    ),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 20,
-                      interval: data.length > 8 ? 2 : 1,
-                      getTitlesWidget: (v, _) {
-                        final idx = v.toInt();
-                        if (idx < 0 || idx >= data.length) {
-                          return const SizedBox.shrink();
-                        }
-                        final d = data[idx]['date'] as String? ?? '';
-                        return Text(
-                          _shortDate(d),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 7,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                ),
-                borderData: FlBorderData(show: false),
-                lineBarsData: [
-                  // Weight line
-                  LineChartBarData(
-                    spots: weights
-                        .asMap()
-                        .entries
-                        .map((e) => FlSpot(e.key.toDouble(), e.value))
-                        .toList(),
-                    isCurved: true,
-                    color: Colors.indigo,
-                    barWidth: 3,
-                    dotData: FlDotData(
-                      show: true,
-                      getDotPainter: (s, p, b, i) =>
-                          FlDotCirclePainter(radius: 4, color: Colors.indigo),
-                    ),
-                    belowBarData: BarAreaData(show: false),
-                  ),
-                  // Volume line
-                  if (maxVolume > 0)
-                    LineChartBarData(
-                      spots: volumes
-                          .asMap()
-                          .entries
-                          .map((e) => FlSpot(e.key.toDouble(), e.value))
-                          .toList(),
-                      isCurved: true,
-                      color: Colors.teal,
-                      barWidth: 2,
-                      dashArray: [6, 3],
-                      dotData: FlDotData(
-                        show: true,
-                        getDotPainter: (s, p, b, i) =>
-                            FlDotCirclePainter(radius: 3, color: Colors.teal),
-                      ),
-                      belowBarData: BarAreaData(show: false),
-                    ),
-                ],
-                lineTouchData: LineTouchData(
-                  touchTooltipData: LineTouchTooltipData(
-                    getTooltipItems: (spots) => spots.map((s) {
-                      final idx = s.spotIndex;
-                      final d = idx < data.length
-                          ? (data[idx]['date'] as String? ?? '')
-                          : '';
-                      final isWeight = s.barIndex == 0;
-                      return LineTooltipItem(
-                        '${_longDate(d)}\n${isWeight ? '${loc.progressBodyWeight}: ${AppNumberFormat.decimal(s.y, 1)}${loc.workoutDetailKg}' : '${loc.commonVolume}: ${formatVolume(s.y)}'}',
-                        TextStyle(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 11,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 10)),
-      ],
     );
   }
 }
@@ -685,16 +398,4 @@ class _BodyTrackerLink extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Short day/month (`Md`) for an ISO `yyyy-MM-dd` date (axis labels).
-String _shortDate(String iso) {
-  final date = DateTime.tryParse(iso);
-  return date == null ? iso : DateFormat.Md(Intl.defaultLocale).format(date);
-}
-
-/// Numeric date (`yMd`) for an ISO `yyyy-MM-dd` date (tooltips).
-String _longDate(String iso) {
-  final date = DateTime.tryParse(iso);
-  return date == null ? iso : DateFormat.yMd(Intl.defaultLocale).format(date);
 }

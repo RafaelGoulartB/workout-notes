@@ -53,7 +53,7 @@ void main() {
       // 77 (the 17th's average) and 77 -> 77, not skewed by the extra entry.
       expect(week.average, closeTo(77.0, 0.001));
       expect(analytics.entryCount, 3);
-      expect(analytics.dayCount, 2);
+      expect(analytics.daily, hasLength(2));
     });
 
     test('empty weeks are kept as gaps between weeks with data', () {

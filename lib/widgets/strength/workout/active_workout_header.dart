@@ -327,9 +327,11 @@ class _MuscleComparison extends StatelessWidget {
     CategoryVolumeComparison comparison,
     double maxVolume,
   ) {
-    final name = comparison.categoryId.isNotEmpty
-        ? ExerciseLocaleHelper.categoryNameFromId(loc, comparison.categoryId)
-        : comparison.categoryName;
+    final name = ExerciseLocaleHelper.categoryNameFromId(
+      loc,
+      comparison.categoryId,
+      comparison.categoryName,
+    );
     final delta = comparison.delta;
     final deltaColor = delta > 0
         ? colors.primary

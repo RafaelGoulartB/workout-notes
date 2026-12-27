@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/l10n/exercise_locale_helper.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/repositories/workout_repository.dart';
+import 'package:workout_notes/screens/workout/workout_editor_actions.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
-import 'package:workout_notes/widgets/strength/exercises/exercise_picker_sheet.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
-import 'package:workout_notes/widgets/workout/set_deleted_snack_bar.dart';
 
 /// Screen for editing a completed (or in-progress) workout.
 ///
@@ -21,9 +18,8 @@ import 'package:workout_notes/widgets/workout/set_deleted_snack_bar.dart';
 /// - Change the workout date (day) and adjust the start and end times so
 ///   that the resulting `duration_seconds` reflects the user's intent.
 ///
-/// All edits are persisted through [WorkoutRepository]. The duration is
-/// recomputed server-side in `updateWorkoutTimes` based on the chosen
-/// start and end times.
+/// All edits are persisted through [WorkoutRepository]. `updateWorkoutTimes`
+/// derives the duration from the chosen start and end times.
 class EditWorkoutScreen extends StatefulWidget {
   final String workoutId;
   const EditWorkoutScreen({super.key, required this.workoutId});
@@ -33,13 +29,18 @@ class EditWorkoutScreen extends StatefulWidget {
 }
 
 class _EditWorkoutScreenState extends State<EditWorkoutScreen>
-    with GuardedLoad {
-  final _workoutRepo = DatabaseHelper.instance.workoutRepo;
+    with GuardedLoad, WorkoutEditorActions {
+  @override
+  String get workoutId => widget.workoutId;
+
+  @override
+  ScaffoldMessengerState? get editorMessenger =>
+      _scaffoldMessengerKey.currentState;
+
   final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   final _commentController = TextEditingController();
 
   Map<String, dynamic>? _workout;
-  List<ExerciseWithSets> _exercises = [];
 
   DateTime? _startTime;
   DateTime? _endTime;
@@ -59,34 +60,32 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
   }
 
   Future<void> _load() => guardedLoad(() async {
-    _workout = await _workoutRepo.getWorkout(widget.workoutId);
-    if (_workout == null) {
+    final workout = await workoutRepo.getWorkout(workoutId);
+    if (workout == null) {
       if (mounted) Navigator.pop(context);
       return;
     }
 
-    final exercises = await _workoutRepo.getExercisesWithSets(widget.workoutId);
-    final startStr = _workout!['start_time'] as String?;
-    final endStr = _workout!['end_time'] as String?;
-    final dateStr = _workout!['date'] as String?;
+    final rows = await workoutRepo.getExercisesWithSets(workoutId);
+    final startStr = workout['start_time'] as String?;
+    final endStr = workout['end_time'] as String?;
+    final dateStr = workout['date'] as String?;
 
     if (mounted) {
       setState(() {
-        _exercises = exercises;
+        _workout = workout;
+        exercises = rows;
         isLoading = false;
         _workoutDate = dateStr != null
             ? DateTime.parse(dateStr)
             : DateTime.now();
         _startTime = startStr != null ? DateTime.parse(startStr) : null;
         _endTime = endStr != null ? DateTime.parse(endStr) : null;
-        _commentController.text = _workout!['comment'] as String? ?? '';
-        _feelingRating = (_workout!['feeling_rating'] as int?) ?? 0;
+        _commentController.text = workout['comment'] as String? ?? '';
+        _feelingRating = (workout['feeling_rating'] as int?) ?? 0;
       });
     }
   });
-
-  int get _totalSets =>
-      _exercises.fold<int>(0, (sum, e) => sum + e.sets.length);
 
   int get _durationSeconds {
     if (_startTime == null || _endTime == null) return 0;
@@ -233,14 +232,14 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
       }
     }
     // Persist date.
-    await _workoutRepo.updateWorkoutDate(widget.workoutId, _workoutDate);
+    await workoutRepo.updateWorkoutDate(widget.workoutId, _workoutDate);
     // Persist start/end (and recomputed duration).
-    await _workoutRepo.updateWorkoutTimes(
+    await workoutRepo.updateWorkoutTimes(
       widget.workoutId,
       startTime: _startTime,
       endTime: _endTime,
     );
-    await _workoutRepo.updateWorkoutFeedback(
+    await workoutRepo.updateWorkoutFeedback(
       widget.workoutId,
       comment: _commentController.text.trim().isEmpty
           ? null
@@ -249,142 +248,6 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
     );
     if (!mounted) return;
     Navigator.pop(context, true);
-  }
-
-  Future<void> _pickExercise() async {
-    final currentExerciseIds = _exercises.map((e) => e.exerciseId).toSet();
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      useSafeArea: true,
-      builder: (_) => ExercisePickerSheet(
-        currentExerciseIds: currentExerciseIds,
-        onExerciseAdded: (exercise) async {
-          await _addExerciseToWorkout(exercise);
-        },
-        onExerciseRemoved: (exercise) async {
-          final exerciseId = exercise['id'] as String;
-          await _workoutRepo.removeExerciseEntryFromWorkout(
-            widget.workoutId,
-            exerciseId,
-          );
-          if (mounted) {
-            setState(() {
-              _exercises.removeWhere((e) => e.exerciseId == exerciseId);
-            });
-          }
-        },
-      ),
-    );
-  }
-
-  Future<void> _addExerciseToWorkout(Map<String, dynamic> exercise) async {
-    final exerciseId = exercise['id'] as String;
-    final loc = AppLocalizations.of(context)!;
-    final rt = exercise['default_rest_time'] as int?;
-
-    final entryId = await _workoutRepo.addExerciseToWorkout(
-      widget.workoutId,
-      exerciseId,
-      restTimeSeconds: rt,
-    );
-
-    final sets = await _workoutRepo.getExerciseSets(entryId);
-    if (mounted) {
-      setState(() {
-        _exercises.add(
-          ExerciseWithSets(
-            entryId: entryId,
-            exerciseId: exerciseId,
-            name: ExerciseLocaleHelper.exerciseName(loc, exercise),
-            localeKey: exercise['locale_key'] as String?,
-            exerciseType: exercise['type'] as String? ?? 'weightReps',
-            categoryId: exercise['category_id'] as String?,
-            categoryName: ExerciseLocaleHelper.categoryName(loc, exercise),
-            categoryColor: Color(
-              exercise['category_color'] as int? ?? 0xFF757575,
-            ),
-            sets: sets,
-            restTimeSeconds: rt ?? 90,
-          ),
-        );
-      });
-    }
-  }
-
-  Future<void> _removeExercise(ExerciseWithSets ex) async {
-    final loc = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: loc.activeWorkoutRemoveExercise,
-      message: loc.activeWorkoutRemoveExerciseContent(ex.localizedName(loc)),
-      confirmLabel: loc.commonDelete,
-      destructive: true,
-    );
-    if (confirm == true) {
-      await _workoutRepo.deleteExerciseEntry(ex.entryId);
-      if (mounted) {
-        setState(() {
-          _exercises.removeWhere((e) => e.entryId == ex.entryId);
-        });
-        _scaffoldMessengerKey.currentState?.showSnackBar(
-          SnackBar(
-            content: Text(loc.activeWorkoutRemoved(ex.localizedName(loc))),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _addSet(ExerciseWithSets exercise) async {
-    double? lastWeight;
-    int? lastReps;
-    double? lastDistance;
-    int? lastTimeSeconds;
-    bool lastWarmup = false;
-    if (exercise.sets.isNotEmpty) {
-      final last = exercise.sets.last;
-      lastWeight = (last['weight'] as num?)?.toDouble();
-      lastReps = (last['reps'] as int?);
-      lastDistance = (last['distance'] as num?)?.toDouble();
-      lastTimeSeconds = (last['time_seconds'] as int?);
-      lastWarmup = (last['is_warmup'] as int?) == 1;
-    }
-
-    await _workoutRepo.addSet(
-      exerciseEntryId: exercise.entryId,
-      weight: lastWeight,
-      reps: lastReps,
-      distance: lastDistance,
-      timeSeconds: lastTimeSeconds,
-      isWarmup: lastWarmup,
-    );
-    await _load();
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _deleteSet(String setId) async {
-    final deleted = await _workoutRepo.deleteSet(setId);
-    await _load();
-    if (!mounted) return;
-    setState(() {});
-    if (deleted == null) return;
-    showSetDeletedSnackBar(
-      context,
-      messenger: _scaffoldMessengerKey.currentState,
-      onUndo: () => _restoreSet(deleted),
-    );
-  }
-
-  Future<void> _restoreSet(Map<String, dynamic> row) async {
-    final restored = await _workoutRepo.restoreSet(row);
-    if (!restored || !mounted) return;
-    await _load();
-    if (mounted) setState(() {});
   }
 
   Future<void> _editSetDialog(ExerciseWithSets exercise, int setIndex) async {
@@ -462,39 +325,13 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
     );
 
     if (result == true) {
-      await _workoutRepo.updateSet(
+      await workoutRepo.updateSet(
         set['id'] as String,
         weight: double.tryParse(weightCtl.text.replaceAll(',', '.')),
         reps: int.tryParse(repsCtl.text),
         rpe: double.tryParse(rpeCtl.text.replaceAll(',', '.')),
       );
-      await _load();
-      if (mounted) setState(() {});
-    }
-  }
-
-  Future<void> _onReorderItem(int oldIndex, int newIndex) async {
-    if (oldIndex == newIndex) return;
-    final reordered = List<ExerciseWithSets>.from(_exercises);
-    final moved = reordered.removeAt(oldIndex);
-    reordered.insert(newIndex, moved);
-
-    setState(() => _exercises = reordered);
-
-    final orderedIds = reordered.map((e) => e.entryId).toList();
-    try {
-      await _workoutRepo.reorderWorkoutExercises(widget.workoutId, orderedIds);
-    } catch (e, stack) {
-      debugPrint('edit_workout_screen: action failed: $e\n$stack');
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      _scaffoldMessengerKey.currentState?.showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.commonReorderError),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (mounted) await reloadExercises();
     }
   }
 
@@ -532,9 +369,9 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(loc.editWorkoutTitle),
-              if (_exercises.isNotEmpty)
+              if (exercises.isNotEmpty)
                 Text(
-                  '${_exercises.length} ${loc.commonExercises} • $_totalSets ${loc.commonSets}',
+                  '${exercises.length} ${loc.commonExercises} • $totalSets ${loc.commonSets}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontSize: 11,
@@ -560,11 +397,11 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
         body: isLoading
             ? const Center(child: CircularProgressIndicator())
             : loadFailed
-            ? LoadErrorView(onRetry: _load)
+            ? LoadErrorView(onRetry: _workout == null ? _load : reloadExercises)
             : Column(
                 children: [
                   Expanded(
-                    child: _exercises.isEmpty
+                    child: exercises.isEmpty
                         ? ListView(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                             children: [
@@ -574,12 +411,12 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
                           )
                         : _buildExercisesList(theme, loc),
                   ),
-                  if (_exercises.isNotEmpty)
+                  if (exercises.isNotEmpty)
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                         child: FilledButton.icon(
-                          onPressed: _pickExercise,
+                          onPressed: pickExercise,
                           icon: const Icon(Icons.add, size: 18),
                           label: Text(loc.editWorkoutAddExercise),
                           style: FilledButton.styleFrom(
@@ -783,7 +620,7 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: _pickExercise,
+            onPressed: pickExercise,
             icon: const Icon(Icons.add, size: 18),
             label: Text(loc.editWorkoutAddExercise),
           ),
@@ -799,12 +636,12 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
         children: _buildTopSections(theme, loc),
       ),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      itemCount: _exercises.length,
+      itemCount: exercises.length,
       buildDefaultDragHandles: false,
       proxyDecorator: _dragProxyDecorator,
-      onReorderItem: _onReorderItem,
+      onReorderItem: reorderExercises,
       itemBuilder: (ctx, i) {
-        final ex = _exercises[i];
+        final ex = exercises[i];
         return _buildExerciseCard(ex, i, theme, loc);
       },
     );
@@ -862,7 +699,7 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: loc.activeWorkoutRemoveExercise,
-                  onPressed: () => _removeExercise(ex),
+                  onPressed: () => removeExercise(ex),
                   icon: Icon(Icons.close, size: 18, color: colors.error),
                 ),
                 ReorderableDragStartListener(
@@ -929,7 +766,7 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
                         excludeSemantics: true,
                         child: InkWell(
                           borderRadius: BorderRadius.circular(20),
-                          onTap: () => _deleteSet(s['id'] as String),
+                          onTap: () => deleteSet(s['id'] as String),
                           child: SizedBox(
                             width: 40,
                             height: 40,
@@ -987,7 +824,7 @@ class _EditWorkoutScreenState extends State<EditWorkoutScreen>
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: () => _addSet(ex),
+                onPressed: () => addSet(ex),
                 icon: const Icon(Icons.add, size: 16),
                 label: Text(
                   loc.activeWorkoutAddSet,

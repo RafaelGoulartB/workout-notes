@@ -11,7 +11,6 @@ import 'support/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(initSqfliteFfiForTests);
   setUp(installTestDb);
   tearDown(uninstallTestDb);
 

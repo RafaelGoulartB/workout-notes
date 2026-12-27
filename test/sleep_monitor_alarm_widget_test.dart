@@ -2,11 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/alarm_wake_settings.dart';
 import 'package:workout_notes/screens/sleep/sleep_monitor_screen.dart';
 import 'package:workout_notes/services/alarm_wake_settings_service.dart';
 import 'package:workout_notes/services/sleep_monitor_service.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -16,8 +17,6 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const eventMethods = MethodChannel('workout_notes/sleep_monitor/events');
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     calls.clear();
@@ -211,14 +210,7 @@ void main() {
 }
 
 Future<void> _pumpMonitor(WidgetTester tester, {required String until}) async {
-  await tester.pumpWidget(
-    const MaterialApp(
-      locale: Locale('en'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: SleepMonitorScreen(),
-    ),
-  );
+  await tester.pumpWidget(const TestApp.en(SleepMonitorScreen()));
   for (var attempt = 0; attempt < 40; attempt++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),

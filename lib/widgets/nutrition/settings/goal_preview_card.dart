@@ -1,46 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
+import 'package:workout_notes/models/nutrition/nutrition_goal.dart';
+import 'package:workout_notes/screens/nutrition/nutrition_settings_controller.dart';
 import 'package:workout_notes/screens/planning/periodization_home_screen.dart';
 import 'package:workout_notes/services/effective_nutrition_goal_service.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
-import 'package:workout_notes/utils/nutrition_goal_suggest.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
 
 /// Compact summary card showing the calorie headline + macro split bars.
 /// Replaces the previous full-size preview block so the screen starts
 /// with a single dense overview instead of two stacked cards.
 class GoalPreviewCard extends StatelessWidget {
-  final String? label;
-  final double? calories;
-  final double? tdee;
-  final double? adjustmentPercent;
-  final String? adjustmentKind;
-  final double? proteinG;
-  final double? carbsG;
-  final double? fatG;
+  final String label;
+  final NutritionGoal? goal;
 
-  const GoalPreviewCard({
-    super.key,
-    this.label,
-    this.calories,
-    this.tdee,
-    this.adjustmentPercent,
-    this.adjustmentKind,
-    this.proteinG,
-    this.carbsG,
-    this.fatG,
-  });
+  const GoalPreviewCard({super.key, required this.label, required this.goal});
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-
+    final tdee = goal?.tdee;
+    final percent = goal?.adjustmentPercent;
+    final proteinG = goal?.proteinG;
+    final carbsG = goal?.carbsG;
+    final fatG = goal?.fatG;
     final proteinKcal = (proteinG ?? 0) * 4;
     final carbsKcal = (carbsG ?? 0) * 4;
     final fatKcal = (fatG ?? 0) * 9;
     final macroTotal = proteinKcal + carbsKcal + fatKcal;
-    final headline = calories ?? (macroTotal > 0 ? macroTotal : null);
+    final headline =
+        goal?.effectiveCalories ?? (macroTotal > 0 ? macroTotal : null);
     final hasAny =
         headline != null || proteinG != null || carbsG != null || fatG != null;
 
@@ -95,7 +85,7 @@ class GoalPreviewCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  label ?? loc.nutritionSettingsPreviewLabel,
+                  label,
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: theme.colorScheme.onSurfaceVariant,
@@ -107,7 +97,7 @@ class GoalPreviewCard extends StatelessWidget {
             const SizedBox(height: 6),
             if (headline != null) ...[
               Text(
-                loc.nutritionPreviewGoal(_formatNum(headline)),
+                loc.nutritionPreviewGoal(AppNumberFormat.compact(headline)),
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                   height: 1.1,
@@ -117,17 +107,22 @@ class GoalPreviewCard extends StatelessWidget {
             ],
             if (tdee != null)
               Text(
-                loc.nutritionPreviewTdee(_formatNum(tdee!)),
+                loc.nutritionPreviewTdee(AppNumberFormat.compact(tdee)),
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            if (tdee != null && adjustmentPercent != null)
+            if (tdee != null && percent != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  _relationshipLabel(loc),
+                  loc.nutritionPreviewRelationship(
+                    NutritionSettingsController.parseAdjustmentKind(
+                      goal?.adjustmentKind,
+                    ).label(loc),
+                    NutritionSettingsController.formatPercent(percent),
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -160,37 +155,6 @@ class GoalPreviewCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _relationshipLabel(AppLocalizations loc) {
-    final kind = NutritionObjective.values.firstWhere(
-      (o) => o.name == adjustmentKind,
-      orElse: () => NutritionObjective.maintenance,
-    );
-    final kindLabel = _kindLabel(loc, kind);
-    final percent = adjustmentPercent!;
-    final signed = percent == 0
-        ? '0%'
-        : (percent > 0 ? '+${percent.round()}%' : '${percent.round()}%');
-    return loc.nutritionPreviewRelationship(kindLabel, signed);
-  }
-
-  static String _kindLabel(AppLocalizations loc, NutritionObjective kind) {
-    switch (kind) {
-      case NutritionObjective.cut:
-        return loc.nutritionSuggestObjectiveCut;
-      case NutritionObjective.maintenance:
-        return loc.nutritionSuggestObjectiveMaintenance;
-      case NutritionObjective.bulk:
-        return loc.nutritionSuggestObjectiveBulk;
-    }
-  }
-
-  static String _formatNum(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 

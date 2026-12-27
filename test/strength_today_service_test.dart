@@ -3,8 +3,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
 import 'package:workout_notes/services/strength_today_service.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_home_fixtures.dart';
+import 'support/test_db.dart';
 
 StrengthRoutineDayRef _day(String id, int index) => StrengthRoutineDayRef(
   routineId: 'r',
@@ -103,11 +103,11 @@ void main() {
     final now = DateTime(2026, 9, 29, 9);
 
     setUp(() async {
-      db = await installAiTestDb();
+      db = await installTestDb();
       await seedStrengthCatalog(db);
     });
 
-    tearDown(uninstallAiTestDb);
+    tearDown(uninstallTestDb);
 
     test('no routines at all means no suggestion', () async {
       final snapshot = await StrengthTodayService().load(now: now);

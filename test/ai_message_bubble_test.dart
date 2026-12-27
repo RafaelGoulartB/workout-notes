@@ -4,12 +4,13 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_chat_message.dart';
 import 'package:workout_notes/models/ai_image_attachment.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 import 'package:workout_notes/widgets/ai/ai_chat_input_bar.dart';
 import 'package:workout_notes/widgets/ai/ai_message_bubble.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   testWidgets('renders markdown captures instead of literal dollar one', (
@@ -399,12 +400,7 @@ void main() {
   });
 }
 
-Widget _testApp(Widget child) => MaterialApp(
-  locale: const Locale('pt'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: child),
-);
+Widget _testApp(Widget child) => TestApp.pt(Scaffold(body: child));
 
 final Uint8List _tinyPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
@@ -13,12 +12,10 @@ import 'package:workout_notes/widgets/run/home/run_home_week_card.dart';
 import 'package:workout_notes/widgets/run/run_pending_review_banner.dart';
 import 'package:workout_notes/widgets/run/run_week_strip.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Scaffold(body: SingleChildScrollView(child: child)),
-);
+import 'support/test_app.dart';
+
+Widget _app(Widget child) =>
+    TestApp.pt(Scaffold(body: SingleChildScrollView(child: child)));
 
 // Wednesday.
 final _today = DateTime(2026, 8, 19);
@@ -311,11 +308,8 @@ void main() {
       RunWeeklyGoalEdit? result;
       var completed = false;
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('pt'),
-          home: Builder(
+        TestApp.pt(
+          Builder(
             builder: (context) => TextButton(
               onPressed: () async {
                 result = await showRunWeeklyGoalDialog(context, currentKm: 15);
@@ -331,19 +325,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Meta semanal (km)'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const Key('run-weekly-goal-field')),
-        '0',
-      );
-      await tester.tap(find.text('Salvar'));
-      await tester.pump();
-      expect(find.text('Informe uma distância maior que zero'), findsOneWidget);
-      expect(completed, isFalse);
+      final field = find.byKey(const Key('run-weekly-goal-field'));
+      for (final invalid in ['0', 'NaN']) {
+        await tester.enterText(field, invalid);
+        await tester.tap(find.text('Salvar'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Informe uma distância maior que zero'),
+          findsOneWidget,
+        );
+        expect(completed, isFalse);
+      }
 
-      await tester.enterText(
-        find.byKey(const Key('run-weekly-goal-field')),
-        '22,5',
-      );
+      await tester.enterText(field, '22,5');
       await tester.tap(find.text('Salvar'));
       await tester.pumpAndSettle();
       expect(result?.km, 22.5);
@@ -407,11 +401,8 @@ void main() {
   testWidgets('the unsaved-run banner stays hidden without a pending run', (
     tester,
   ) async {
-    await tester.runAsync(() async {
-      await tester.pumpWidget(_app(const RunPendingReviewBanner()));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await tester.pump();
-    });
+    await tester.pumpWidget(_app(const RunPendingReviewBanner()));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('run-pending-review-banner')), findsNothing);
   });
 }

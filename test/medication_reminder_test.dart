@@ -1,33 +1,20 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/models/medication.dart';
 import 'package:workout_notes/repositories/medication_repository.dart';
 import 'package:workout_notes/services/medication_reminder_service.dart';
+
 import 'support/test_db.dart';
 
 const _channel = MethodChannel('workout_notes/medication/methods');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late Database database;
   late MedicationRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 55,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    await installTestDb();
     repository = MedicationRepository();
   });
 
@@ -35,8 +22,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, null);
     MedicationReminderService.instance.overrideForTest();
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
   });
 
   group('Medication model', () {

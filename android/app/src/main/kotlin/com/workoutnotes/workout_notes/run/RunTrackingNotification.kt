@@ -8,14 +8,12 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.workoutnotes.workout_notes.MainActivity
 import com.workoutnotes.workout_notes.R
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
-import com.workoutnotes.workout_notes.common.NotificationChannels
-import com.workoutnotes.workout_notes.common.NotificationChannels.silent
+import java.util.Locale
 
 object RunTrackingNotification {
-    const val CHANNEL_ID = "run_tracking"
     const val NOTIFICATION_ID = 1201
-    const val RECOVERY_CHANNEL_ID = "run_recovery"
     const val RECOVERY_NOTIFICATION_ID = 1205
 
     private const val REQUEST_OPEN = 1202
@@ -23,31 +21,12 @@ object RunTrackingNotification {
     private const val REQUEST_LAP = 1204
     private const val REQUEST_RECOVERY = 1206
 
-    fun ensureChannel(context: Context) {
-        val pt = isPortuguese(context)
-        NotificationChannels.ensure(
-            context,
-            CHANNEL_ID,
-            if (pt) "Corrida" else "Running",
-            NotificationManager.IMPORTANCE_LOW,
-        ) {
-            description = if (pt) {
-                "Gravação de corrida com GPS"
-            } else {
-                "GPS run recording"
-            }
-            silent()
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-    }
-
     /**
      * Minimal notification that satisfies `startForeground` when a
      * `startForegroundService` start has nothing to record and stops at once.
      */
     fun buildPlaceholder(context: Context): Notification {
-        ensureChannel(context)
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        return AppNotificationChannel.RUN_TRACKING.builder(context)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle(context.getString(R.string.run_placeholder_title))
             .setContentText(context.getString(R.string.run_placeholder_text))
@@ -63,12 +42,6 @@ object RunTrackingNotification {
      * The spool stays intact; opening the app takes the recoverActive path.
      */
     fun buildRecoveryNotice(context: Context): Notification {
-        NotificationChannels.ensure(
-            context,
-            RECOVERY_CHANNEL_ID,
-            context.getString(R.string.run_recovery_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
-        )
         val openIntent = PendingIntent.getActivity(
             context,
             REQUEST_RECOVERY,
@@ -77,7 +50,7 @@ object RunTrackingNotification {
             },
             PendingIntentFlags.UPDATE_IMMUTABLE,
         )
-        return NotificationCompat.Builder(context, RECOVERY_CHANNEL_ID)
+        return AppNotificationChannel.RUN_RECOVERY.builder(context)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle(context.getString(R.string.run_recovery_title))
             .setContentText(context.getString(R.string.run_recovery_text))
@@ -126,7 +99,6 @@ object RunTrackingNotification {
         status: String,
         autoPaused: Boolean = false,
     ): Notification {
-        ensureChannel(context)
         val pt = isPortuguese(context)
         val openIntent = PendingIntent.getActivity(
             context,
@@ -138,13 +110,13 @@ object RunTrackingNotification {
         )
         val paused = status == "paused"
         val title = when {
-            paused -> if (pt) "Corrida pausada" else "Run paused"
-            autoPaused -> if (pt) "Pausa automática" else "Auto-paused"
-            else -> if (pt) "Corrida em andamento" else "Run in progress"
+            paused -> R.string.run_tracking_paused
+            autoPaused -> R.string.run_tracking_auto_paused
+            else -> R.string.run_tracking_active
         }
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = AppNotificationChannel.RUN_TRACKING.builder(context)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle(title)
+            .setContentTitle(context.getString(title))
             .setContentText(summaryText(distanceMeters, movingSeconds, paceSecPerKm, pt))
             .setContentIntent(openIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -156,11 +128,7 @@ object RunTrackingNotification {
             .setUsesChronometer(false)
         builder.addAction(
             0,
-            if (paused) {
-                if (pt) "Retomar" else "Resume"
-            } else {
-                if (pt) "Pausar" else "Pause"
-            },
+            context.getString(if (paused) R.string.run_tracking_resume else R.string.run_tracking_pause),
             servicePendingIntent(
                 context,
                 REQUEST_TOGGLE_PAUSE,
@@ -170,7 +138,7 @@ object RunTrackingNotification {
         if (!paused) {
             builder.addAction(
                 0,
-                if (pt) "Volta" else "Lap",
+                context.getString(R.string.run_tracking_lap),
                 servicePendingIntent(context, REQUEST_LAP, RunTrackingService.ACTION_LAP),
             )
         }
@@ -184,7 +152,7 @@ object RunTrackingNotification {
         paceSecPerKm: Double?,
         portuguese: Boolean,
     ): String {
-        val locale = if (portuguese) java.util.Locale("pt", "BR") else java.util.Locale.US
+        val locale = if (portuguese) Locale.forLanguageTag("pt-BR") else Locale.US
         val distance = String.format(locale, "%.2f km", distanceMeters / 1000.0)
         val time = formatDuration(movingSeconds)
         val pace = formatPace(paceSecPerKm)
@@ -197,9 +165,9 @@ object RunTrackingNotification {
         val minutes = (safe % 3600) / 60
         val seconds = safe % 60
         return if (hours > 0) {
-            String.format("%d:%02d:%02d", hours, minutes, seconds)
+            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
         } else {
-            String.format("%02d:%02d", minutes, seconds)
+            String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
         }
     }
 
@@ -208,7 +176,7 @@ object RunTrackingNotification {
             return "--:-- /km"
         }
         val total = Math.round(secPerKm).toInt()
-        return String.format("%d:%02d /km", total / 60, total % 60)
+        return String.format(Locale.ROOT, "%d:%02d /km", total / 60, total % 60)
     }
 
     private fun servicePendingIntent(context: Context, requestCode: Int, action: String): PendingIntent {

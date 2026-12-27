@@ -113,8 +113,6 @@ class AiChatService extends ChangeNotifier {
   AiChatState _state = const AiChatState();
 
   AiChatState get state => _state;
-  bool get isSending => _state.isSending;
-
   void _emit() => notifyListeners();
 
   /// Replaces default collaborators (used in tests).

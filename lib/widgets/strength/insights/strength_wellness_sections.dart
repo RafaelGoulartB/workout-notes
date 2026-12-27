@@ -149,7 +149,6 @@ class _StrengthBodyCardState extends State<StrengthBodyCard> {
   bool _loading = true;
   List<Map<String, dynamic>> _summary = const [];
   List<Map<String, dynamic>> _composition = const [];
-  List<Map<String, dynamic>> _weightVolume = const [];
 
   @override
   void initState() {
@@ -163,13 +162,11 @@ class _StrengthBodyCardState extends State<StrengthBodyCard> {
       final results = await Future.wait([
         body.getBodyMeasurementsSummary(),
         body.getBodyCompositionTrend(),
-        DatabaseHelper.instance.analyticsRepo.getBodyWeightWithVolume(),
       ]);
       if (!mounted) return;
       setState(() {
         _summary = results[0];
         _composition = results[1];
-        _weightVolume = results[2];
         _loading = false;
       });
     } catch (error, stack) {
@@ -199,7 +196,6 @@ class _StrengthBodyCardState extends State<StrengthBodyCard> {
           : BodySectionCharts(
               bodySummary: _summary,
               bodyComposition: _composition,
-              bodyData: _weightVolume,
             ),
     );
   }

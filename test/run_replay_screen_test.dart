@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/run_track_point.dart';
 import 'package:workout_notes/screens/run/run_replay_screen.dart';
 
+import 'support/test_app.dart';
+
 void main() {
-  test('replays each real minute in one second', () {
+  test('playback time follows the moving time and selected speed', () {
     expect(
       RunReplayScreen.replayDurationFor(10 * 60),
       const Duration(seconds: 10),
@@ -23,76 +24,26 @@ void main() {
       RunReplayScreen.replayDurationFor(90),
       const Duration(milliseconds: 1500),
     );
+    expect(
+      RunReplayScreen.replayDurationFor(600, speed: 30),
+      const Duration(seconds: 20),
+    );
+    expect(
+      RunReplayScreen.replayDurationFor(600, speed: 120),
+      const Duration(seconds: 5),
+    );
   });
 
-  testWidgets('replays a GPS trail with synchronized stats and controls', (
-    tester,
-  ) async {
+  Future<RunActivity> pumpReplay(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-
-    final startedAt = DateTime.utc(2026, 8, 25, 10);
-    final activity = RunActivity(
-      id: 'replay-run',
-      startedAt: startedAt,
-      endedAt: startedAt.add(const Duration(minutes: 30)),
-      durationSeconds: 1800,
-      movingTimeSeconds: 1750,
-      distanceMeters: 5000,
-      avgPaceSecPerKm: 350,
-      maxPaceSecPerKm: 330,
-      calories: 400,
-      title: 'Corrida teste',
-      notes: null,
-      status: 'completed',
-      polylineSummary: null,
-      createdAt: startedAt,
-      updatedAt: startedAt,
-    );
-    final points = [
-      RunTrackPoint(
-        id: 'point-1',
-        activityId: activity.id,
-        seq: 0,
-        lat: -23.5505,
-        lng: -46.6333,
-        altitude: null,
-        accuracy: 5,
-        speed: 3,
-        recordedAt: startedAt,
-      ),
-      RunTrackPoint(
-        id: 'point-2',
-        activityId: activity.id,
-        seq: 1,
-        lat: -23.545,
-        lng: -46.625,
-        altitude: null,
-        accuracy: 5,
-        speed: 3.2,
-        recordedAt: startedAt.add(const Duration(minutes: 15)),
-      ),
-      RunTrackPoint(
-        id: 'point-3',
-        activityId: activity.id,
-        seq: 2,
-        lat: -23.54,
-        lng: -46.62,
-        altitude: null,
-        accuracy: 5,
-        speed: 3.1,
-        recordedAt: startedAt.add(const Duration(minutes: 30)),
-      ),
-    ];
+    final (:activity, :points) = _fixture();
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: RunReplayScreen(
+      TestApp.pt(
+        RunReplayScreen(
           activity: activity,
           points: points,
           showMapTiles: false,
@@ -100,6 +51,13 @@ void main() {
       ),
     );
     await tester.pump();
+    return activity;
+  }
+
+  testWidgets('replays a GPS trail with synchronized stats and controls', (
+    tester,
+  ) async {
+    final activity = await pumpReplay(tester);
 
     expect(find.text('Replay da corrida'), findsOneWidget);
     expect(find.text('Tempo'), findsOneWidget);
@@ -120,25 +78,7 @@ void main() {
   testWidgets('scrubbing seeks and the speed selector rescales playback', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final fixture = _fixture();
-
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: RunReplayScreen(
-          activity: fixture.activity,
-          points: fixture.points,
-          showMapTiles: false,
-        ),
-      ),
-    );
-    await tester.pump();
+    final activity = await pumpReplay(tester);
     expect(find.text('30×'), findsOneWidget);
     expect(find.text('60×'), findsOneWidget);
     expect(find.text('120×'), findsOneWidget);
@@ -155,22 +95,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('run-replay-control')));
     await tester.pump();
     await tester.pump(
-      RunReplayScreen.replayDurationFor(1750, speed: 120) * 0.5 +
+      RunReplayScreen.replayDurationFor(
+                activity.movingTimeSeconds,
+                speed: 120,
+              ) *
+              0.5 +
           const Duration(milliseconds: 100),
     );
     expect(find.text('Reproduzir novamente'), findsOneWidget);
     expect(find.text('29:10'), findsOneWidget);
-  });
-
-  test('speed changes the playback length', () {
-    expect(
-      RunReplayScreen.replayDurationFor(600, speed: 30),
-      const Duration(seconds: 20),
-    );
-    expect(
-      RunReplayScreen.replayDurationFor(600, speed: 120),
-      const Duration(seconds: 5),
-    );
   });
 }
 

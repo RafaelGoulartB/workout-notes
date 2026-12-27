@@ -5,9 +5,9 @@ import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/models/sleep_entry.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
-import 'package:workout_notes/repositories/sleep_repository.dart';
 import 'package:workout_notes/repositories/strength_records_repository.dart';
 import 'package:workout_notes/utils/date_utils.dart';
+import 'package:workout_notes/utils/sleep_stats.dart';
 
 /// Two equal Monday-based windows. Only the current week ends before Sunday.
 class WeeklyReview {
@@ -123,10 +123,7 @@ class ReviewPeriod {
   int get loggedDays => days.where((d) => d.logged).length;
   late final sets = days.expand((d) => d.sets).toList();
   late final runs = days.expand((d) => d.runs).toList();
-  late final nights = days.map((d) => d.sleep).nonNulls.toList();
-  late final timedNights = nights
-      .where((n) => n.bedtimeMinutes != null && n.wakeTimeMinutes != null)
-      .toList();
+  late final sleep = SleepStats(days.map((d) => d.sleep).nonNulls.toList());
   late final calories = days.map((d) => d.calories).nonNulls.toList();
   late final protein = days.map((d) => d.protein).nonNulls.toList();
 
@@ -141,8 +138,6 @@ class ReviewPeriod {
   RunActivity? get longestRun => distance == null
       ? null
       : runs.reduce((a, b) => a.distanceMeters >= b.distanceMeters ? a : b);
-  late final sleepMinutes = _mean(nights.map((n) => n.effectiveSleepMinutes));
-  late final regularity = SleepRepository.regularityScore(timedNights);
   late final averageCalories = _mean(calories);
   late final averageProtein = _mean(protein);
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_entry.dart';
-import 'package:workout_notes/utils/date_utils.dart';
+import 'package:workout_notes/utils/sleep_stats.dart';
 import 'package:workout_notes/widgets/sleep/sleep_duration_chart.dart';
 import 'package:workout_notes/widgets/sleep/sleep_schedule_chart.dart';
 import 'package:workout_notes/widgets/sleep/sleep_ui.dart';
@@ -12,14 +12,12 @@ enum SleepWeekView { schedule, duration }
 /// One card for the selected week: average, regularity, efficiency and
 /// nights recorded, then a duration or schedule chart behind a tab switch.
 class SleepWeekCard extends StatefulWidget {
-  final SleepDashboardStats stats;
   final List<SleepEntry> entries;
   final List<DateTime> days;
   final int goalMinutes;
 
   const SleepWeekCard({
     super.key,
-    required this.stats,
     required this.entries,
     required this.days,
     required this.goalMinutes,
@@ -36,25 +34,12 @@ class _SleepWeekCardState extends State<SleepWeekCard> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final loc = AppLocalizations.of(context)!;
-    final stats = widget.stats;
-    final first = widget.days.first;
-    final last = widget.days.last;
-    final inWeek = widget.entries.where((entry) {
-      final date = dayOf(entry.date);
-      return !date.isBefore(first) && !date.isAfter(last);
-    }).toList();
-    final average = inWeek.isEmpty
-        ? null
-        : (inWeek
-                      .map((entry) => entry.effectiveSleepMinutes)
-                      .reduce((a, b) => a + b) /
-                  inWeek.length)
-              .round();
+    final stats = SleepStats(widget.entries);
 
     final metrics = <Widget>[
       AppStatTile(
         label: loc.sleepAverageSleep,
-        value: SleepUi.duration(loc, average),
+        value: SleepUi.duration(loc, stats.averageMinutes?.round()),
       ),
       Tooltip(
         message: loc.sleepRegularityInfo,
@@ -62,21 +47,21 @@ class _SleepWeekCardState extends State<SleepWeekCard> {
         showDuration: const Duration(seconds: 5),
         child: AppStatTile(
           label: loc.sleepRegularity,
-          value: stats.regularity7Days == null
+          value: stats.regularity == null
               ? '--'
-              : '${stats.regularity7Days!.round()}%',
+              : '${stats.regularity!.round()}%',
         ),
       ),
       AppStatTile(
         label: loc.sleepEfficiency,
-        value: stats.efficiency7Days == null
+        value: stats.efficiency == null
             ? '--'
-            : '${stats.efficiency7Days!.round()}%',
-        color: SleepUi.efficiencyColor(colors, stats.efficiency7Days),
+            : '${stats.efficiency!.round()}%',
+        color: SleepUi.efficiencyColor(colors, stats.efficiency),
       ),
       AppStatTile(
         label: loc.sleepNightsShort,
-        value: '${stats.recordedDays7Days}/7',
+        value: '${widget.entries.length}/7',
       ),
     ];
     return AppSectionCard(

@@ -13,8 +13,6 @@ void main() {
   late Database database;
   late NutritionRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb();
     repository = NutritionRepository();
@@ -143,50 +141,46 @@ void main() {
       },
     );
 
-    test('upserting the same gateway food is idempotent', () async {
-      final now = DateTime.now();
-      final first = await repository.upsertFoodWithDetails(
-        food: Food(
+    test(
+      'refreshing a product keeps its local id, favorite and usage',
+      () async {
+        final used = DateTime(2026, 3, 11, 18);
+        final product = Food(
           id: 'remote-1',
-          source: 'gateway',
+          source: FoodSource.openFoodFacts,
           externalId: 'gw-1',
           name: 'Greek Yogurt',
-          searchName: Food.normalizeForSearch('Greek Yogurt'),
-          fetchedAt: now,
-        ),
-        variants: const [
-          FoodVariant(
-            id: 'v_remote',
-            foodId: 'remote-1',
-            referenceAmount: 100,
-            referenceUnit: 'g',
-            values: NutritionValues(calories: 60, proteinG: 10),
-          ),
-        ],
-      );
-      final second = await repository.upsertFoodWithDetails(
-        food: Food(
-          id: 'remote-1',
-          source: 'gateway',
-          externalId: 'gw-1',
-          name: 'Greek Yogurt',
-          searchName: Food.normalizeForSearch('Greek Yogurt'),
-          fetchedAt: now,
-        ),
-        variants: const [
-          FoodVariant(
-            id: 'v_remote',
-            foodId: 'remote-1',
-            referenceAmount: 100,
-            referenceUnit: 'g',
-            values: NutritionValues(calories: 70, proteinG: 11),
-          ),
-        ],
-      );
-      expect(second.id, first.id);
-      final details = await repository.getFoodWithDetails(second.id);
-      expect(details!.variants.first.values.calories, 70);
-    });
+          searchName: 'greek yogurt',
+          fetchedAt: DateTime.now(),
+        );
+        const variant = FoodVariant(
+          id: 'v_remote',
+          foodId: 'remote-1',
+          referenceAmount: 100,
+          referenceUnit: 'g',
+          values: NutritionValues(calories: 60, proteinG: 10),
+        );
+        await repository.upsertFoodWithDetails(
+          food: product.copyWith(lastUsedAt: used, isFavorite: true),
+          variants: [variant],
+        );
+        final refreshed = await repository.upsertFoodWithDetails(
+          food: product.copyWith(id: 'remote-2'),
+          variants: [
+            variant.copyWith(
+              foodId: 'remote-2',
+              values: const NutritionValues(calories: 70, proteinG: 11),
+            ),
+          ],
+        );
+        expect(refreshed.id, product.id);
+        final details = (await repository.getFoodWithDetails(product.id))!;
+        expect(details.variants.single.values.calories, 70);
+        expect(details.variants.single.foodId, product.id);
+        expect(details.food.lastUsedAt, used);
+        expect(details.food.isFavorite, isTrue);
+      },
+    );
 
     test('ensures a meal log lazily and adds an item with snapshot', () async {
       final food = await repository.createManualFood(
@@ -214,7 +208,7 @@ void main() {
           referenceUnit: 'g',
         ),
       );
-      expect(item.calories, closeTo(389 * 0.3, 0.001));
+      expect(item.values.calories, closeTo(389 * 0.3, 0.001));
       expect(item.snapshot.consumed.proteinG, closeTo(16.9 * 0.3, 0.001));
       final meals = await repository.getDayMeals('2026-07-26');
       expect(meals, hasLength(1));
@@ -261,8 +255,8 @@ void main() {
         ),
       );
 
-      expect(item.potassiumMg, closeTo(279, 0.001));
-      expect(item.saturatedFatG, closeTo(0.5, 0.001));
+      expect(item.values.potassiumMg, closeTo(279, 0.001));
+      expect(item.values.saturatedFatG, closeTo(0.5, 0.001));
       expect(item.snapshot.consumed.monounsaturatedFatG, closeTo(0.75, 0.001));
       expect(item.snapshot.consumed.vitaminAUg, closeTo(234.5, 0.001));
       final summary = await repository.getDailySummary('2026-07-27');
@@ -305,8 +299,13 @@ void main() {
         ),
         variant: variant,
       );
-      expect(updated.calories, 260);
-      expect(updated.snapshot.consumed.calories, 260);
+      expect(updated.values.calories, 260);
+      final persisted = (await repository.getDayMeals(
+        '2026-07-26',
+      )).single.items.single;
+      expect(persisted.values.toMap(), updated.values.toMap());
+      expect(persisted.snapshot.consumed.toMap(), updated.values.toMap());
+      expect(persisted.createdAt, item.createdAt);
     });
 
     test('deleting a cached food keeps past meals intact', () async {
@@ -335,7 +334,7 @@ void main() {
       final snacks = meals.firstWhere((m) => m.log.mealType == 'snacks');
       expect(snacks.items, hasLength(1));
       expect(snacks.items.first.foodNameSnapshot, 'Iogurte');
-      expect(snacks.items.first.calories, 60);
+      expect(snacks.items.first.values.calories, 60);
       // food_id is set to null on cascade
       expect(snacks.items.first.foodId, isNull);
       expect(item.snapshot.foodName, 'Iogurte');
@@ -430,40 +429,8 @@ void main() {
       final restored = meals.first.items.first;
       expect(restored.id, item.id);
       expect(restored.foodNameSnapshot, 'Castanhas');
-      expect(restored.calories, closeTo(600 * 0.3, 0.001));
+      expect(restored.values.calories, closeTo(600 * 0.3, 0.001));
       expect(restored.snapshot.quantity, 30);
-    });
-
-    test('aggregates the daily summary with incomplete flag', () async {
-      final food = await repository.createManualFood(
-        name: 'Queijo',
-        referenceAmount: 100,
-        referenceUnit: 'g',
-        referenceValues: const NutritionValues(
-          calories: 350,
-          proteinG: 21,
-          carbsG: 1,
-          fatG: 28,
-        ),
-      );
-      final details = await repository.getFoodWithDetails(food.id);
-      final variant = details!.variants.first;
-      // Item with incomplete macros (variant lacks fiber)
-      await repository.addMealLogItem(
-        date: '2026-07-26',
-        mealType: 'dinner',
-        food: food,
-        variant: variant,
-        conversion: const NutritionConversion(
-          quantity: 50,
-          unit: 'g',
-          referenceAmount: 100,
-          referenceUnit: 'g',
-        ),
-      );
-      final summary = await repository.getDailySummary('2026-07-26');
-      expect(summary.consumed.calories, 175);
-      expect(summary.hasIncompleteData, isTrue);
     });
   });
 
@@ -627,7 +594,7 @@ void main() {
           ),
           isEstimated: true,
         );
-        expect(food.isManual, isFalse);
+        expect(food.isUserCreated, isTrue);
         final details = await repository.getFoodWithDetails(food.id);
         expect(details!.food.source, FoodSource.aiVision);
         expect(details.variants.first.isEstimated, isTrue);
@@ -712,68 +679,6 @@ void main() {
     });
   });
 
-  group('day replication', () {
-    test('replicates all source meals to distinct target dates', () async {
-      final food = await repository.createManualFood(
-        name: 'Replicated food',
-        referenceAmount: 100,
-        referenceUnit: 'g',
-        referenceValues: const NutritionValues(calories: 250),
-      );
-      final details = await repository.getFoodWithDetails(food.id);
-      final variant = details!.variants.first;
-      const conversion = NutritionConversion(
-        quantity: 100,
-        unit: 'g',
-        referenceAmount: 100,
-        referenceUnit: 'g',
-      );
-      await repository.addMealLogItem(
-        date: '2026-08-10',
-        mealType: 'breakfast',
-        food: food,
-        variant: variant,
-        conversion: conversion,
-      );
-      await repository.addMealLogItem(
-        date: '2026-08-10',
-        mealType: 'dinner',
-        food: food,
-        variant: variant,
-        conversion: conversion,
-      );
-
-      final copiedDates = await repository.replicateDayToDates(
-        sourceDate: '2026-08-10',
-        targetDates: const [
-          '2026-08-11',
-          '2026-08-13',
-          '2026-08-11',
-          '2026-08-10',
-        ],
-      );
-
-      expect(copiedDates, 2);
-      for (final date in ['2026-08-11', '2026-08-13']) {
-        final meals = await repository.getDayMeals(date);
-        expect(meals.where((meal) => meal.items.isNotEmpty), hasLength(2));
-        expect(
-          meals
-              .expand((meal) => meal.items)
-              .map((item) => item.calories)
-              .toList(),
-          [250, 250],
-        );
-      }
-      expect(
-        (await repository.getDayMeals(
-          '2026-08-10',
-        )).expand((meal) => meal.items),
-        hasLength(2),
-      );
-    });
-  });
-
   group('CSV export', () {
     test('returns a row per meal_log_item with the food source', () async {
       final food = await repository.createManualFood(
@@ -811,11 +716,11 @@ void main() {
       );
       expect(rows, hasLength(1));
       expect(rows.first.food, 'Banana');
-      expect(rows.first.calories, closeTo(89 * 1.2, 0.001));
-      expect(rows.first.saturatedFatG, closeTo(0.12, 0.001));
-      expect(rows.first.monounsaturatedFatG, closeTo(0.06, 0.001));
-      expect(rows.first.polyunsaturatedFatG, closeTo(0.144, 0.001));
-      expect(rows.first.transFatG, 0);
+      expect(rows.first.values.calories, closeTo(89 * 1.2, 0.001));
+      expect(rows.first.values.saturatedFatG, closeTo(0.12, 0.001));
+      expect(rows.first.values.monounsaturatedFatG, closeTo(0.06, 0.001));
+      expect(rows.first.values.polyunsaturatedFatG, closeTo(0.144, 0.001));
+      expect(rows.first.values.transFatG, 0);
       expect(rows.first.source, 'manual');
     });
   });

@@ -403,17 +403,18 @@ class WeeklyReviewCards extends StatelessWidget {
           _Track.sleep,
           metric(
             loc.sleepAverageSleep,
-            (p) => p.sleepMinutes == null
+            (p) => p.sleep.averageMinutes == null
                 ? null
-                : SleepUi.duration(loc, p.sleepMinutes!.round()),
-            coverage: (p) => loc.weeklyReviewNightCount(p.nights.length),
+                : SleepUi.duration(loc, p.sleep.averageMinutes!.round()),
+            coverage: (p) => loc.weeklyReviewNightCount(p.sleep.nights.length),
           ),
           metric(
             loc.sleepRegularity,
-            (p) => p.regularity == null
+            (p) => p.sleep.regularity == null
                 ? null
-                : loc.weeklyReviewScore(p.regularity!.round().toString()),
-            coverage: (p) => loc.weeklyReviewNightCount(p.timedNights.length),
+                : loc.weeklyReviewScore(p.sleep.regularity!.round().toString()),
+            coverage: (p) =>
+                loc.weeklyReviewNightCount(p.sleep.timedNights.length),
           ),
         ),
         section(

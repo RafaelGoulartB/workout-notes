@@ -44,26 +44,22 @@ class SleepTrackerScreen extends StatefulWidget {
 
 class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   static const int _historyPageSize = 10;
-  static const int _trendDays = 30;
+  static const int _historyStep = 5;
 
   final _repository = DatabaseHelper.instance.sleepRepo;
   final _monitorRepository = DatabaseHelper.instance.sleepMonitorRepo;
   final _monitorService = SleepMonitorService.instance;
   final _sleepGoalService = SleepGoalService();
-  List<SleepEntry> _entries = const [];
+  List<SleepNightSummary> _nights = const [];
   List<SleepEntry> _weekEntries = const [];
   List<SleepEntry> _trendEntries = const [];
   List<SleepMonitorSession> _unestimatedSessions = const [];
-  SleepDashboardStats? _stats;
-  SleepNightSummary? _latestNight;
-  Map<String, SleepNightSummary> _nightSummaries = const {};
   final _generation = LoadGeneration();
   bool _isLoading = true;
   bool _hasLoaded = false;
   bool _loadFailed = false;
-  int _historyDisplayCount = 5;
+  int _historyDisplayCount = _historyStep;
   int _totalEntries = 0;
-  bool _hasMoreHistory = false;
   bool _isLoadingMoreHistory = false;
   int _lastRecoveryCount = 0;
   int _lastAnalysisRevision = 0;
@@ -86,7 +82,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   @override
   void initState() {
     super.initState();
-    _weekEnd = widget.initialNight?.date ?? dayOf(DateTime.now());
+    _weekEnd = dayOf(widget.initialNight?.date ?? DateTime.now());
     if (widget.initialNight case final night?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showDetails(night);
@@ -144,6 +140,27 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     ).showSnackBar(SnackBar(content: Text(loc.sleepMonitorRecovered(count))));
   }
 
+  /// History is newest first and has at most one record per day. Only go
+  /// back to SQLite if the requested dates extend past the loaded page.
+  Future<List<SleepEntry>> _window(
+    List<SleepNightSummary> nights,
+    int total,
+    DateTime end,
+    int days,
+  ) async {
+    final start = addDays(end, 1 - days);
+    if (nights.length < total &&
+        (nights.isEmpty || nights.last.entry.date.isAfter(start))) {
+      return _repository.getEntries(from: start, to: end);
+    }
+    final entries = <SleepEntry>[];
+    for (final night in nights) {
+      if (night.entry.date.isBefore(start)) break;
+      if (!night.entry.date.isAfter(end)) entries.add(night.entry);
+    }
+    return entries;
+  }
+
   /// Reloads the dashboard. Only the newest load applies its result, and a
   /// failed one keeps what is on screen (with a retry) instead of looking like
   /// an empty history.
@@ -152,47 +169,29 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
     if (mounted && !_hasLoaded) setState(() => _isLoading = true);
     try {
       final today = dayOf(DateTime.now());
-      final limit = math.max(_historyPageSize, _entries.length);
-      final results = await Future.wait<Object>([
-        _repository.getEntries(limit: limit + 1),
-        _repository.getDashboardStats(referenceDate: _weekEnd),
-        _sleepGoalService.load(),
-        _monitorRepository.getNightSummaries(
-          limit: math.max(_trendDays, limit),
+      final weekEnd = _weekEnd;
+      final (nights, total, goal, unestimated) = await (
+        _repository.getNightSummaries(
+          limit: math.max(SleepTrendCard.days, _nights.length),
         ),
         _repository.getEntryCount(),
+        _sleepGoalService.load(),
         _monitorRepository.getUnestimatedSessions(),
-        _repository.getEntries(from: addDays(_weekEnd, -6), to: _weekEnd),
-        _repository.getEntries(
-          from: addDays(today, -(_trendDays - 1)),
-          to: today,
-        ),
-      ]);
-      final entryPage = results[0] as List<SleepEntry>;
-      final entries = entryPage.take(limit).toList(growable: false);
-      final stats = results[1] as SleepDashboardStats;
-      final nightSummaries = results[3] as List<SleepNightSummary>;
-      final summariesByEntry = {
-        for (final summary in nightSummaries) summary.entry.id: summary,
-      };
+      ).wait;
+      final trend = await _window(nights, total, today, SleepTrendCard.days);
+      final week = await _window(nights, total, weekEnd, 7);
       if (!mounted || !_generation.isCurrent(token)) return;
       setState(() {
-        _entries = entries;
-        _unestimatedSessions = results[5] as List<SleepMonitorSession>;
-        _stats = stats;
-        _sleepGoalMinutes = results[2] as int;
-        _latestNight = stats.latest == null
-            ? null
-            : summariesByEntry[stats.latest!.id];
-        _nightSummaries = summariesByEntry;
+        _nights = nights;
+        _unestimatedSessions = unestimated;
+        _sleepGoalMinutes = goal;
         _historyDisplayCount = math.min(
           _historyDisplayCount,
-          math.max(5, entries.length),
+          math.max(_historyStep, nights.length),
         );
-        _totalEntries = results[4] as int;
-        _hasMoreHistory = entryPage.length > limit;
-        _weekEntries = results[6] as List<SleepEntry>;
-        _trendEntries = results[7] as List<SleepEntry>;
+        _totalEntries = total;
+        if (_weekEnd == weekEnd) _weekEntries = week;
+        _trendEntries = trend;
         _hasLoaded = true;
         _loadFailed = false;
         _isLoading = false;
@@ -208,43 +207,31 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
 
   Future<void> _loadMoreHistory() async {
     if (_isLoadingMoreHistory) return;
-    if (_historyDisplayCount < _entries.length) {
-      setState(() {
-        _historyDisplayCount = math.min(
-          _historyDisplayCount + 5,
-          _entries.length,
-        );
-      });
+    void showNext() {
+      _historyDisplayCount = math.min(
+        _nights.length,
+        _historyDisplayCount + _historyStep,
+      );
+    }
+
+    if (_historyDisplayCount < _nights.length) {
+      setState(showNext);
       return;
     }
-    if (!_hasMoreHistory) return;
+    if (_nights.length >= _totalEntries) return;
 
     setState(() => _isLoadingMoreHistory = true);
     try {
-      final prior = _entries;
-      final offset = prior.length;
-      final results = await Future.wait<Object>([
-        _repository.getEntries(limit: _historyPageSize + 1, offset: offset),
-        _monitorRepository.getNightSummaries(
-          limit: _historyPageSize,
-          offset: offset,
-        ),
-      ]);
-      final page = results[0] as List<SleepEntry>;
-      final additions = page.take(_historyPageSize).toList(growable: false);
-      final summaries = results[1] as List<SleepNightSummary>;
-      if (!mounted || prior != _entries) return;
+      final prior = _nights;
+      final page = await _repository.getNightSummaries(
+        limit: _historyPageSize,
+        offset: prior.length,
+      );
+      if (!mounted || prior != _nights) return;
       setState(() {
-        _entries = [..._entries, ...additions];
-        _nightSummaries = {
-          ..._nightSummaries,
-          for (final summary in summaries) summary.entry.id: summary,
-        };
-        _historyDisplayCount = math.min(
-          _entries.length,
-          _historyDisplayCount + 5,
-        );
-        _hasMoreHistory = page.length > _historyPageSize;
+        _nights = [...prior, ...page];
+        showNext();
+        if (page.length < _historyPageSize) _totalEntries = _nights.length;
       });
     } catch (error, stack) {
       _reportError(error, stack);
@@ -288,7 +275,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           ? LoadErrorView(onRetry: _load)
           : RefreshIndicator(
               onRefresh: _load,
-              child: _entries.isEmpty
+              child: _nights.isEmpty
                   ? _buildEmptyState(loc)
                   : _buildContent(loc),
             ),
@@ -317,24 +304,20 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   }
 
   Widget _buildContent(AppLocalizations loc) {
-    final stats = _stats!;
     final weeklyDays = _weeklyDays();
-    final latest = stats.latest;
-    final latestSession = _latestNight?.session;
+    final latest = _nights.first;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         if (_loadFailed) LoadErrorBanner(onRetry: _load),
         ..._incompleteSessionCards(loc),
-        if (latest != null) ...[
-          SleepLastNightCard(
-            entry: latest,
-            session: latestSession,
-            goalMinutes: _sleepGoalMinutes,
-            onTap: () => _showDetails(latest),
-          ),
-        ],
+        SleepLastNightCard(
+          entry: latest.entry,
+          session: latest.session,
+          goalMinutes: _sleepGoalMinutes,
+          onTap: () => _showDetails(latest.entry),
+        ),
         AppSectionHeader(
           '${loc.sleepWeekTitle} · ${SleepUi.dayMonth(weeklyDays.first)} – '
           '${SleepUi.dayMonth(weeklyDays.last)}',
@@ -370,7 +353,6 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           ),
         ),
         SleepWeekCard(
-          stats: stats,
           entries: _weekEntries,
           days: weeklyDays,
           goalMinutes: _sleepGoalMinutes,
@@ -381,7 +363,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
           end: DateTime.now(),
           goalMinutes: _sleepGoalMinutes,
           deepMinutesByEntry: {
-            for (final summary in _nightSummaries.values)
+            for (final summary in _nights.take(SleepTrendCard.days))
               if (summary.session?.deepSleepMinutes != null &&
                   (summary.session?.stageConfidence ?? 0) >= 0.6)
                 summary.entry.id: summary.session!.deepSleepMinutes!,
@@ -534,15 +516,11 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
 
     setState(() => _isChangingWeek = true);
     try {
-      final results = await Future.wait<Object>([
-        _repository.getDashboardStats(referenceDate: candidate),
-        _repository.getEntries(from: addDays(candidate, -6), to: candidate),
-      ]);
+      final week = await _window(_nights, _totalEntries, candidate, 7);
       if (!mounted) return;
       setState(() {
         _weekEnd = candidate;
-        _stats = results[0] as SleepDashboardStats;
-        _weekEntries = results[1] as List<SleepEntry>;
+        _weekEntries = week;
       });
     } catch (error, stack) {
       _reportError(error, stack);
@@ -552,20 +530,18 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
   }
 
   Widget _buildHistory(AppLocalizations loc) {
-    final visibleCount = math.min(_historyDisplayCount, _entries.length);
     final colors = Theme.of(context).colorScheme;
     return AppSectionCard(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: AppDividedList(
         children: [
-          for (final entry in _entries.take(visibleCount))
+          for (final night in _nights.take(_historyDisplayCount))
             SleepHistoryRow(
-              entry: entry,
-              summary: _nightSummaries[entry.id],
+              night: night,
               goalMinutes: _sleepGoalMinutes,
-              onTap: () => _showDetails(entry),
+              onTap: () => _showDetails(night.entry),
             ),
-          if (visibleCount < _entries.length || _hasMoreHistory)
+          if (_historyDisplayCount < _totalEntries)
             TextButton.icon(
               onPressed: _isLoadingMoreHistory ? null : _loadMoreHistory,
               style: TextButton.styleFrom(
@@ -578,7 +554,7 @@ class _SleepTrackerScreenState extends State<SleepTrackerScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.expand_more_rounded),
-              label: Text(loc.sleepLoadMoreCount(5)),
+              label: Text(loc.sleepLoadMoreCount(_historyStep)),
             ),
         ],
       ),

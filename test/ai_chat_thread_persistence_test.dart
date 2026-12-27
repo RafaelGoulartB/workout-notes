@@ -4,11 +4,11 @@ import 'package:workout_notes/models/ai_chat_message.dart';
 import 'package:workout_notes/models/ai_image_attachment.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 void main() {
-  setUp(installAiTestDb);
-  tearDown(uninstallAiTestDb);
+  setUp(installTestDb);
+  tearDown(uninstallTestDb);
 
   test('pinned threads sort first and remain pinned after an upsert', () async {
     final helper = DatabaseHelper.instance;
@@ -128,42 +128,50 @@ void main() {
     expect(restored.attachments.single.sizeBytes, 42);
   });
 
-  test('keyset pages never skip or repeat rows sharing a timestamp', () async {
-    final repo = DatabaseHelper.instance.aiChatRepo;
-    final timestamp = DateTime.utc(2026, 1, 3, 12);
-    await repo.upsertAiChatThread(
-      id: 'thread',
-      title: 'T',
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    );
-    await repo.upsertAiChatMessages('thread', [
-      for (var i = 0; i < 25; i++)
-        AiChatMessage(
-          id: 'm${i.toString().padLeft(2, '0')}',
-          threadId: 'thread',
-          role: AiMessageRole.user,
-          content: 'msg $i',
-          // Groups of five share a timestamp.
-          createdAt: timestamp.add(Duration(seconds: i ~/ 5)),
-        ).toRow(),
-    ]);
-    final seen = <String>[];
-    var page = await repo.getAiChatMessagesPage('thread', limit: 7);
-    seen.insertAll(0, page.map((r) => r['id'] as String));
-    while (page.isNotEmpty) {
-      page = await repo.getAiChatMessagesPage(
-        'thread',
-        limit: 7,
-        beforeCreatedAt: page.first['created_at'] as String,
-        beforeId: page.first['id'] as String,
+  test(
+    'paging after an upsert keeps every message, including timestamp ties',
+    () async {
+      final repo = DatabaseHelper.instance.aiChatRepo;
+      final timestamp = DateTime.utc(2026, 1, 3, 12);
+      await repo.upsertAiChatThread(
+        id: 'thread',
+        title: 'T',
+        createdAt: timestamp,
+        updatedAt: timestamp,
       );
-      seen.insertAll(0, page.map((r) => r['id'] as String));
-    }
-    expect(seen, [
-      for (var i = 0; i < 25; i++) 'm${i.toString().padLeft(2, '0')}',
-    ]);
-  });
+      final messages = [
+        for (var i = 0; i < 105; i++)
+          AiChatMessage(
+            id: 'm${i.toString().padLeft(3, '0')}',
+            threadId: 'thread',
+            role: AiMessageRole.user,
+            content: 'msg $i',
+            // Groups of five share a timestamp across page boundaries.
+            createdAt: timestamp.add(Duration(seconds: i ~/ 5)),
+          ).toRow(),
+      ];
+      await repo.upsertAiChatMessages('thread', messages);
+      await repo.upsertAiChatMessages('thread', [
+        {...messages.last, 'role': 'assistant', 'content': 'updated'},
+      ]);
+
+      var page = await repo.getAiChatMessagesPage('thread', limit: 3);
+      expect(page.map((r) => r['id']), ['m102', 'm103', 'm104']);
+      expect(page.last['content'], 'updated');
+      final seen = <String>[];
+      while (page.isNotEmpty) {
+        seen.insertAll(0, page.map((r) => r['id'] as String));
+        expect(seen.length, lessThanOrEqualTo(messages.length));
+        page = await repo.getAiChatMessagesPage(
+          'thread',
+          limit: 7,
+          beforeCreatedAt: page.first['created_at'] as String,
+          beforeId: page.first['id'] as String,
+        );
+      }
+      expect(seen, messages.map((r) => r['id']));
+    },
+  );
 
   test(
     'deleting messages also drops the pending proposals they created',

@@ -295,7 +295,7 @@ void main() {
       expect(stored.restlessSleepMinutes, 0);
       expect(stored.estimatedSleepMinutes, greaterThan(220));
       // The entry still carried this session's estimate, so it follows.
-      final entry = (await repository.getSleepEntry(old.sleepEntryId!))!;
+      final entry = (await SleepRepository().getById(old.sleepEntryId!))!;
       expect(entry.estimatedSleepMinutes, stored.estimatedSleepMinutes);
       expect(entry.sleepMinutes, stored.estimatedSleepMinutes);
       expect(await repository.getSessionsNeedingAnalysisRefresh(), isEmpty);
@@ -305,13 +305,11 @@ void main() {
     test('re-staging never overwrites an entry that changed since', () async {
       final old = await olderNight(entryEstimate: 150);
       expect(await repository.refreshAnalysis(quietNight()), isNotNull);
-      final entry = (await repository.getSleepEntry(old.sleepEntryId!))!;
+      final entry = (await SleepRepository().getById(old.sleepEntryId!))!;
       expect(entry.estimatedSleepMinutes, 150);
       expect(entry.sleepMinutes, 150);
     });
   });
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     database = await installTestDb();
@@ -337,9 +335,12 @@ void main() {
         (await database.query('sleep_entries')).single['source'],
         'monitored',
       );
-      final entry = await SleepRepository().getLatest();
-      expect(entry?.bedtimeMinutes, 19 * 60);
-      expect(entry?.wakeTimeMinutes, 19 * 60 + 2);
+      final night = (await SleepRepository().getNightSummaries(
+        limit: 1,
+      )).single;
+      expect(night.session?.id, first.id);
+      expect(night.entry.bedtimeMinutes, 19 * 60);
+      expect(night.entry.wakeTimeMinutes, 19 * 60 + 2);
     },
   );
 

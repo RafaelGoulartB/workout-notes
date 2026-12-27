@@ -86,24 +86,12 @@ void main() {
     },
   );
 
-  Future<void> settle(WidgetTester t, {Widget? root, Finder? tap}) async {
-    await t.runAsync(() async {
-      if (root != null) await t.pumpWidget(root);
-      if (tap != null) await t.tap(tap);
-      await t.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      await t.pump();
-    });
-    await t.pump(const Duration(milliseconds: 550));
-  }
-
   Future<void> mount(WidgetTester t, {double scale = 1}) async {
     t.view.physicalSize = const Size(320, 740);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await settle(
-      t,
-      root: MaterialApp(
+    await t.pumpWidget(
+      MaterialApp(
         locale: const Locale('pt'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -116,6 +104,7 @@ void main() {
         home: const MainShell(),
       ),
     );
+    await t.pumpAndSettle();
   }
 
   testWidgets(
@@ -125,9 +114,11 @@ void main() {
       expect(find.text('Progresso'), findsNothing);
       expect(find.text('Treinar'), findsOneWidget);
       expect(find.text('Correr'), findsOneWidget);
-      await settle(t, tap: find.byTooltip('Semana anterior'));
+      await t.tap(find.byTooltip('Semana anterior'));
+      await t.pumpAndSettle();
       expect(find.text('Treinar'), findsNothing);
-      await settle(t, tap: find.byKey(const Key('agenda-food')));
+      await t.tap(find.byKey(const Key('agenda-food')));
+      await t.pumpAndSettle();
       expect(
         t
             .widget<NutritionDayDetailScreen>(
@@ -142,9 +133,10 @@ void main() {
   testWidgets(
     'the planner previews changes and returns to a persisted session',
     (t) async {
-      await t.runAsync(seed);
+      await seed();
       await mount(t);
-      await settle(t, tap: find.byKey(const Key('agenda-plan')));
+      await t.tap(find.byKey(const Key('agenda-plan')));
+      await t.pumpAndSettle();
       expect(find.byType(WeekPlannerScreen), findsOneWidget);
       final save = find.byKey(const Key('save-week'));
       expect(t.widget<FilledButton>(save).onPressed, isNull);
@@ -158,17 +150,13 @@ void main() {
         await t.pumpAndSettle();
       }
       expect(find.textContaining('2 treinos'), findsOneWidget);
-      await t.runAsync(() async {
-        expect(await db.query('workouts'), isEmpty);
-      });
-      await settle(t, tap: save);
-      await settle(t);
+      expect(await db.query('workouts'), isEmpty);
+      await t.tap(save);
+      await t.pumpAndSettle();
       expect(find.byType(WeekPlannerScreen), findsNothing);
       expect(find.byTooltip('Mover treino'), findsOneWidget);
-      await t.runAsync(() async {
-        final saved = await AgendaRepository().workouts(today);
-        expect(saved.map((w) => w.name), ['Upper', 'Lower']);
-      });
+      final saved = await AgendaRepository().workouts(today);
+      expect(saved.map((w) => w.name), ['Upper', 'Lower']);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );

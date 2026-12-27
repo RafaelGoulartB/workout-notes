@@ -51,10 +51,10 @@ class TestDataGenerator {
       final fitness = TestDataFitnessGenerator(context);
       final wellness = TestDataWellnessGenerator(context);
       final runResult = await TestDataRunGenerator(context).generate();
-      final runPlanResult = await TestDataRunPlanGenerator(context).generate();
+      await TestDataRunPlanGenerator(context).generate();
       final fitnessResult = await fitness.generate();
       final wellnessResult = await wellness.generate();
-      final periodizationResult = await TestDataPeriodizationGenerator(
+      final periodizationPlans = await TestDataPeriodizationGenerator(
         context,
       ).generate();
 
@@ -62,17 +62,13 @@ class TestDataGenerator {
         workouts: fitnessResult.workouts,
         routines: fitnessResult.routines,
         runs: runResult.runs,
-        runPlans: runPlanResult.plans,
-        completedRunPlans: runPlanResult.completedPlans,
         measurements: fitnessResult.measurements,
         sleepNights: wellnessResult.sleepNights,
         monitoredNights: wellnessResult.monitoredNights,
         nutritionDays: wellnessResult.nutritionDays,
         meals: wellnessResult.meals,
         goals: fitnessResult.goals + wellnessResult.goals,
-        periodizationPlans: periodizationResult.plans,
-        periodizationPhases: periodizationResult.phases,
-        periodizationCheckins: periodizationResult.checkins,
+        periodizationPlans: periodizationPlans,
       );
     });
   }

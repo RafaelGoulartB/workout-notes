@@ -11,8 +11,6 @@ void main() {
   late Database database;
   late ExportImportRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb(seedMealTypes: true);
     repository = DatabaseHelper.instance.exportImportRepo;
@@ -169,8 +167,24 @@ void main() {
         'created_at': '2026-09-01T07:00:00.000',
       });
 
+      await database.insert('app_settings', {
+        'key': 'theme_mode',
+        'value': 'dark',
+      });
+      await database.insert('user_goals', {
+        'id': 'weekly',
+        'title': 'Weekly volume',
+        'scope': 'workouts',
+        'metric': 'workoutCount',
+        'period': 'weekly',
+        'target_value': 3,
+        'created_at': '2026-09-01',
+      });
+
       await repository.deleteAllData();
 
+      expect((await database.query('app_settings')).single['value'], 'dark');
+      expect((await database.query('user_goals')).single['id'], 'weekly');
       expect(await count('sleep_entries'), 0);
       expect(await count('traditional_alarms'), 0);
       final types = await database.query('meal_types', orderBy: 'order_index');
@@ -182,18 +196,12 @@ void main() {
       ]);
     });
 
-    test('nutrition-only deletion also keeps a usable meal catalog', () async {
-      await repository.deleteAllNutritionData();
-
-      expect(await count('meal_types'), 4);
-    });
-
     test(
-      'is atomic: a failure in the nutrition part keeps the workouts',
+      'failure to reseed the diary rolls back the history deletion',
       () async {
         await seedData();
         await database.execute('''
-        CREATE TRIGGER block_meal_type_delete BEFORE DELETE ON meal_types
+        CREATE TRIGGER block_meal_type_seed BEFORE INSERT ON meal_types
         BEGIN SELECT RAISE(ABORT, 'blocked'); END
       ''');
 

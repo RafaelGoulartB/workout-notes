@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/medication.dart';
@@ -10,6 +11,7 @@ import 'package:workout_notes/repositories/medication_repository.dart';
 import 'package:workout_notes/screens/alarms/medication_reminders_tab.dart';
 import 'package:workout_notes/services/medication_reminder_service.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 const _medicationChannel = MethodChannel('workout_notes/medication/methods');
@@ -21,12 +23,8 @@ const _notificationChannel = MethodChannel(
 /// 2026-09-29 is a Tuesday.
 final _now = DateTime(2026, 9, 29, 9, 10);
 
-Widget _app(Widget child, {String locale = 'en'}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: child),
-);
+Widget _app(Widget child, {String locale = 'en'}) =>
+    TestApp(Scaffold(body: child), locale: Locale(locale));
 
 /// Opens [MedicationEditorScreen] from a button and records what it popped.
 class _EditorLauncher extends StatefulWidget {
@@ -102,32 +100,6 @@ class _FlakyMedicationRepository extends MedicationRepository {
   }
 }
 
-/// Lets real async work (sqflite FFI runs on isolates) finish between pumps.
-Future<void> _settle(WidgetTester tester, [int rounds = 8]) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 15)),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
-
-Future<void> _pumpUntil(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 60; i++) {
-    await _settle(tester, 1);
-    if (finder.evaluate().isNotEmpty) return;
-  }
-  fail('Timed out waiting for $finder');
-}
-
-Future<void> _pumpUntilGone(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 60; i++) {
-    await _settle(tester, 1);
-    if (finder.evaluate().isEmpty) return;
-  }
-  fail('Timed out waiting for $finder to disappear');
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -180,8 +152,21 @@ void main() {
     });
   }
 
+  test('formatEscalation uses minutes, whole hours and hours with minutes', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final pt = lookupAppLocalizations(const Locale('pt'));
+    expect(formatEscalation(en, 5), '5 min');
+    expect(formatEscalation(en, 60), '1 h');
+    expect(formatEscalation(en, 90), '1 h 30 min');
+    expect(formatEscalation(pt, 120), '2 h');
+    expect(
+      medicationEscalationChoices,
+      contains(Medication.defaultEscalationMinutes),
+    );
+  });
+
   setUpAll(() {
-    initSqfliteFfiForTests();
+    SharedPreferences.setMockInitialValues({});
     AndroidFlutterLocalNotificationsPlugin.registerWith();
   });
 
@@ -229,70 +214,47 @@ void main() {
     await uninstallTestDb();
   });
 
-  group('formatEscalation', () {
-    test('uses minutes, whole hours and hours with minutes', () {
-      final en = lookupAppLocalizations(const Locale('en'));
-      final pt = lookupAppLocalizations(const Locale('pt'));
-      expect(formatEscalation(en, 5), '5 min');
-      expect(formatEscalation(en, 60), '1 h');
-      expect(formatEscalation(en, 90), '1 h 30 min');
-      expect(formatEscalation(pt, 120), '2 h');
-      expect(
-        medicationEscalationChoices,
-        contains(Medication.defaultEscalationMinutes),
-      );
-    });
-  });
-
   group('MedicationRemindersTab', () {
-    testWidgets('shows the empty state without medications', (tester) async {
-      await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('No medications yet'));
-
-      expect(find.textContaining('Add a medication to get'), findsOneWidget);
-      expect(find.text('Today'), findsNothing);
-    });
-
-    testWidgets('shows a retry when the medications cannot be read', (
+    testWidgets('failed loads show retry and recover to the empty state', (
       tester,
     ) async {
       repository.failReads = true;
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('load-error-retry')), findsOneWidget);
       expect(find.text('No medications yet'), findsNothing);
 
       repository.failReads = false;
       await tester.tap(find.byKey(const Key('load-error-retry')));
-      await _pumpUntil(tester, find.text('No medications yet'));
+      await tester.pumpAndSettle();
+      expect(find.text('No medications yet'), findsOneWidget);
+      expect(find.textContaining('Add a medication to get'), findsOneWidget);
+      expect(find.text('Today'), findsNothing);
     });
 
     androidTest('lists today doses with their state and the medication cards', (
       tester,
     ) async {
-      final iron = (await tester.runAsync(
-        () => seed(
-          dosage: '50 mg',
-          times: const [
-            MedicationTime(21, 0),
-            MedicationTime(7, 0),
-            MedicationTime(9, 0),
-          ],
-        ),
-      ))!;
-      await tester.runAsync(() async {
-        // Monday and Wednesday only: nothing is due on this Tuesday.
-        await seed(
-          name: 'Vitamin D',
-          times: const [MedicationTime(12, 0)],
-          weekdays: const [1, 3],
-          escalation: 90,
-        );
-        await seed(
-          name: 'Paused',
-          times: const [MedicationTime(10, 0)],
-          enabled: false,
-        );
-      });
+      final iron = await seed(
+        dosage: '50 mg',
+        times: const [
+          MedicationTime(21, 0),
+          MedicationTime(7, 0),
+          MedicationTime(9, 0),
+        ],
+      );
+      // Monday and Wednesday only: nothing is due on this Tuesday.
+      await seed(
+        name: 'Vitamin D',
+        times: const [MedicationTime(12, 0)],
+        weekdays: const [1, 3],
+        escalation: 90,
+      );
+      await seed(
+        name: 'Paused',
+        times: const [MedicationTime(10, 0)],
+        enabled: false,
+      );
       // The 09:00 reminder fired and waits for a confirmation.
       nativeStates.add({
         'slot_id': iron.slotId(const MedicationTime(9, 0)),
@@ -301,7 +263,8 @@ void main() {
       });
 
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('0 of 3 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 3 doses taken'), findsOneWidget);
 
       // Dose rows are in time order with the dosage in front of the state.
       expect(find.text('50 mg · Late'), findsOneWidget);
@@ -334,17 +297,17 @@ void main() {
     });
 
     androidTest('taking, skipping and undoing a dose', (tester) async {
-      final med = (await tester.runAsync(
-        () => seed(
-          name: 'Metformin',
-          times: const [MedicationTime(8, 0), MedicationTime(21, 0)],
-        ),
-      ))!;
+      final med = await seed(
+        name: 'Metformin',
+        times: const [MedicationTime(8, 0), MedicationTime(21, 0)],
+      );
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('0 of 2 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 2 doses taken'), findsOneWidget);
 
       await tester.tap(find.text('I took it').first);
-      await _pumpUntil(tester, find.text('1 of 2 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2 doses taken'), findsOneWidget);
 
       final confirm = called('confirm').single.arguments as Map;
       expect(confirm['slot_id'], '${med.id}@0800');
@@ -352,15 +315,15 @@ void main() {
       expect(confirm['status'], 'taken');
       // Recorded at the (fixed) clock, shown with the active clock format.
       expect(find.textContaining('Taken at'), findsOneWidget);
-      var doses = (await tester.runAsync(() => db.query('medication_doses')))!;
+      var doses = await db.query('medication_doses');
       expect(doses.single['status'], 'taken');
 
       // Skip the evening dose from its overflow menu.
       await tester.tap(find.byType(PopupMenuButton<String>).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Skip dose'));
-      await tester.pump();
-      await _pumpUntil(tester, find.text('Skipped'));
+      await tester.pumpAndSettle();
+      expect(find.text('Skipped'), findsOneWidget);
       expect((called('confirm').last.arguments as Map)['status'], 'skipped');
       // Answered doses offer Undo instead of the confirm actions.
       expect(find.text('Undo'), findsNWidgets(2));
@@ -369,8 +332,9 @@ void main() {
       expect(find.text('1 of 2 doses taken'), findsOneWidget);
 
       await tester.tap(find.text('Undo').first);
-      await _pumpUntil(tester, find.text('0 of 2 doses taken'));
-      doses = (await tester.runAsync(() => db.query('medication_doses')))!;
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 2 doses taken'), findsOneWidget);
+      doses = await db.query('medication_doses');
       expect(doses.single['status'], 'skipped');
       expect(find.text('Late'), findsOneWidget);
     });
@@ -378,20 +342,23 @@ void main() {
     androidTest('the switch pauses a medication and cancels its slots', (
       tester,
     ) async {
-      final med = (await tester.runAsync(
-        () => seed(name: 'Omeprazole', times: const [MedicationTime(7, 0)]),
-      ))!;
+      final med = await seed(
+        name: 'Omeprazole',
+        times: const [MedicationTime(7, 0)],
+      );
       nativeStates.add({
         'slot_id': med.slotId(const MedicationTime(7, 0)),
         'state': 'scheduled',
       });
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('0 of 1 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 1 doses taken'), findsOneWidget);
 
       await tester.tap(find.byType(Switch));
-      await _pumpUntil(tester, find.text('No doses scheduled for today'));
+      await tester.pumpAndSettle();
+      expect(find.text('No doses scheduled for today'), findsOneWidget);
 
-      final row = (await tester.runAsync(() => db.query('medications')))!;
+      final row = await db.query('medications');
       expect(row.single['enabled'], 0);
       expect(called('cancel').single.arguments, {
         'slot_id': med.slotId(const MedicationTime(7, 0)),
@@ -400,9 +367,10 @@ void main() {
 
       // Turning it back on asks for the alarm permissions first.
       await tester.tap(find.byType(Switch));
-      await _pumpUntil(tester, find.text('0 of 1 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 1 doses taken'), findsOneWidget);
       expect(called('getAlarmCapabilities'), isNotEmpty);
-      final enabled = (await tester.runAsync(() => db.query('medications')))!;
+      final enabled = await db.query('medications');
       expect(enabled.single['enabled'], 1);
     });
 
@@ -410,24 +378,24 @@ void main() {
       tester,
     ) async {
       permissionsGranted = false;
-      await tester.runAsync(
-        () => seed(
-          name: 'Paused',
-          times: const [MedicationTime(7, 0)],
-          enabled: false,
-        ),
+      await seed(
+        name: 'Paused',
+        times: const [MedicationTime(7, 0)],
+        enabled: false,
       );
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('Paused'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paused'), findsWidgets);
 
       await tester.tap(find.byType(Switch));
-      await _pumpUntil(
-        tester,
+      await tester.pumpAndSettle();
+      expect(
         find.text('Allow notifications and exact alarms to continue.'),
+        findsOneWidget,
       );
 
       expect(called('requestExactAlarmPermission'), hasLength(1));
-      final row = (await tester.runAsync(() => db.query('medications')))!;
+      final row = await db.query('medications');
       expect(row.single['enabled'], 0);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     });
@@ -435,13 +403,15 @@ void main() {
     androidTest('a failing toggle reports the error and stays usable', (
       tester,
     ) async {
-      await tester.runAsync(() => seed(name: 'Iron'));
+      await seed(name: 'Iron');
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('0 of 1 doses taken'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 1 doses taken'), findsOneWidget);
 
       repository.failWrites = true;
       await tester.tap(find.byType(Switch));
-      await _pumpUntil(tester, find.text('Could not save the medication.'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not save the medication.'), findsOneWidget);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       // The busy lock is released so the switch can be used again.
       expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
@@ -450,19 +420,18 @@ void main() {
     androidTest('deleting asks for confirmation and removes the history', (
       tester,
     ) async {
-      final med = (await tester.runAsync(() async {
-        final med = await seed(name: 'Doomed');
-        await seed(name: 'Keeper', times: const [MedicationTime(22, 0)]);
-        await repository.recordDose(
-          medicationId: med.id,
-          doseKey: '2026-09-29T09:00',
-          scheduledAt: DateTime(2026, 9, 29, 9),
-          status: MedicationDoseStatus.taken,
-        );
-        return med;
-      }))!;
+      final med = await seed(name: 'Doomed');
+      await seed(name: 'Keeper', times: const [MedicationTime(22, 0)]);
+      await repository.recordDose(
+        medicationId: med.id,
+        doseKey: '2026-09-29T09:00',
+        scheduledAt: DateTime(2026, 9, 29, 9),
+        status: MedicationDoseStatus.taken,
+      );
+
       await tester.pumpWidget(_app(const MedicationRemindersTab()));
-      await _pumpUntil(tester, find.text('Keeper'));
+      await tester.pumpAndSettle();
+      expect(find.text('Keeper'), findsWidgets);
 
       Future<void> openDelete() async {
         // Each card has its own overflow menu; the cards come after the
@@ -478,27 +447,21 @@ void main() {
       expect(find.text('Delete medication?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(
-        await tester.runAsync(() => db.query('medications')),
-        hasLength(2),
-      );
+      expect(await db.query('medications'), hasLength(2));
 
       // Delete "Keeper" for real, then the remaining one.
       await openDelete();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await tester.pump();
-      await _pumpUntilGone(tester, find.text('Keeper'));
+      await tester.pumpAndSettle();
+      expect(find.text('Keeper'), findsNothing);
       expect(find.text('Doomed'), findsWidgets);
 
       await openDelete();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await tester.pump();
-      await _pumpUntil(tester, find.text('No medications yet'));
-      expect(await tester.runAsync(() => db.query('medications')), isEmpty);
-      expect(
-        await tester.runAsync(() => db.query('medication_doses')),
-        isEmpty,
-      );
+      await tester.pumpAndSettle();
+      expect(find.text('No medications yet'), findsOneWidget);
+      expect(await db.query('medications'), isEmpty);
+      expect(await db.query('medication_doses'), isEmpty);
       // The native slots are reconciled away with the medication.
       expect(
         called(
@@ -509,19 +472,18 @@ void main() {
     });
 
     testWidgets('renders in Portuguese', (tester) async {
-      await tester.runAsync(
-        () => seed(
-          name: 'Losartana',
-          dosage: '50 mg',
-          times: const [MedicationTime(7, 0)],
-          weekdays: const [2, 4],
-          escalation: 120,
-        ),
+      await seed(
+        name: 'Losartana',
+        dosage: '50 mg',
+        times: const [MedicationTime(7, 0)],
+        weekdays: const [2, 4],
+        escalation: 120,
       );
       await tester.pumpWidget(
         _app(const MedicationRemindersTab(), locale: 'pt'),
       );
-      await _pumpUntil(tester, find.text('SEUS REMÉDIOS'));
+      await tester.pumpAndSettle();
+      expect(find.text('SEUS REMÉDIOS'), findsOneWidget);
 
       final pt = lookupAppLocalizations(const Locale('pt'));
       expect(find.text(pt.medicationToday.toUpperCase()), findsOneWidget);
@@ -552,7 +514,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pump();
       expect(find.text('Enter the medication name'), findsOneWidget);
-      expect(await tester.runAsync(() => db.query('medications')), isEmpty);
+      expect(await db.query('medications'), isEmpty);
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Medication name'),
@@ -592,10 +554,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Save'));
-      await tester.pump();
-      await _pumpUntil(tester, find.text('result: true'));
+      await tester.pumpAndSettle();
+      expect(find.text('result: true'), findsOneWidget);
 
-      final rows = (await tester.runAsync(() => db.query('medications')))!;
+      final rows = await db.query('medications');
       expect(rows.single['name'], 'Losartan');
       expect(rows.single['dosage'], '50 mg');
       expect(rows.single['notes'], 'With breakfast');
@@ -647,15 +609,13 @@ void main() {
     androidTest('editing updates the stored medication and clears blanks', (
       tester,
     ) async {
-      final med = (await tester.runAsync(
-        () => seed(
-          name: 'Old name',
-          dosage: '10 mg',
-          times: const [MedicationTime(7, 30)],
-          weekdays: const [2],
-          escalation: 45,
-        ),
-      ))!;
+      final med = await seed(
+        name: 'Old name',
+        dosage: '10 mg',
+        times: const [MedicationTime(7, 30)],
+        weekdays: const [2],
+        escalation: 45,
+      );
       await tester.pumpWidget(_app(_EditorLauncher(medication: med)));
       await tester.tap(find.text('open-editor'));
       await tester.pumpAndSettle();
@@ -678,12 +638,10 @@ void main() {
       );
       await tester.enterText(find.widgetWithText(TextFormField, '10 mg'), '  ');
       await tester.tap(find.text('Save'));
-      await tester.pump();
-      await _pumpUntil(tester, find.text('result: true'));
+      await tester.pumpAndSettle();
+      expect(find.text('result: true'), findsOneWidget);
 
-      final row = (await tester.runAsync(
-        () => db.query('medications'),
-      ))!.single;
+      final row = (await db.query('medications')).single;
       expect(row['id'], med.id);
       expect(row['name'], 'New name');
       expect(row['dosage'], isNull);
@@ -708,11 +666,12 @@ void main() {
       // Missing alarm permissions: nothing is saved.
       permissionsGranted = false;
       await tester.tap(find.text('Save'));
-      await _pumpUntil(
-        tester,
+      await tester.pumpAndSettle();
+      expect(
         find.text('Allow notifications and exact alarms to continue.'),
+        findsOneWidget,
       );
-      expect(await tester.runAsync(() => db.query('medications')), isEmpty);
+      expect(await db.query('medications'), isEmpty);
       expect(find.text('New medication'), findsOneWidget); // still editing
       // Clear the first message so the next one is not queued behind it.
       ScaffoldMessenger.of(
@@ -724,7 +683,8 @@ void main() {
       permissionsGranted = true;
       repository.failWrites = true;
       await tester.tap(find.text('Save'));
-      await _pumpUntil(tester, find.text('Could not save the medication.'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not save the medication.'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
@@ -735,11 +695,9 @@ void main() {
 
       repository.failWrites = false;
       await tester.tap(find.text('Save'));
-      await _pumpUntil(tester, find.text('result: true'));
-      expect(
-        await tester.runAsync(() => db.query('medications')),
-        hasLength(1),
-      );
+      await tester.pumpAndSettle();
+      expect(find.text('result: true'), findsOneWidget);
+      expect(await db.query('medications'), hasLength(1));
     });
 
     testWidgets('renders in Portuguese', (tester) async {

@@ -736,23 +736,23 @@ class _ServingQuickPicks extends StatelessWidget {
   String? _equivalenceLabel(FoodServing s) {
     final ref = NutritionConversion.normalizeUnit(referenceUnit);
     if (ref == 'g' && s.gramsEquivalent != null) {
-      return '${_formatGrams(s.gramsEquivalent!)} g';
+      return '${AppNumberFormat.compact(s.gramsEquivalent!)} g';
     }
     if (ref == 'ml' && s.mlEquivalent != null) {
-      return '${_formatGrams(s.mlEquivalent!)} ml';
+      return '${AppNumberFormat.compact(s.mlEquivalent!)} ml';
     }
     if (s.gramsEquivalent != null) {
-      return '${_formatGrams(s.gramsEquivalent!)} g';
+      return '${AppNumberFormat.compact(s.gramsEquivalent!)} g';
     }
     if (s.mlEquivalent != null) {
-      return '${_formatGrams(s.mlEquivalent!)} ml';
+      return '${AppNumberFormat.compact(s.mlEquivalent!)} ml';
     }
     final inferred = NutritionConversion.inferEquivalenceFromLabel(
       s.label,
       ref,
     );
     if (inferred != null) {
-      return '~${_formatGrams(inferred)} $ref';
+      return '~${AppNumberFormat.compact(inferred)} $ref';
     }
     return null;
   }
@@ -845,13 +845,6 @@ class _ServingQuickPicks extends StatelessWidget {
         },
       ),
     );
-  }
-
-  String _formatGrams(double value) {
-    if (value == value.roundToDouble()) {
-      return AppNumberFormat.decimal(value, 0);
-    }
-    return AppNumberFormat.decimal(value, 1);
   }
 }
 

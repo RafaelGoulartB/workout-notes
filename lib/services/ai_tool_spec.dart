@@ -83,8 +83,6 @@ class AiToolArgs {
 
   AiToolArgs(this.raw);
 
-  dynamic operator [](String key) => raw[key];
-
   static String _camel(String snake) {
     final parts = snake.split('_');
     return parts.first +
@@ -102,9 +100,6 @@ class AiToolArgs {
     if (value is String && value.trim().isEmpty) return null;
     return value;
   }
-
-  /// Whether the model passed a non-blank value for [key].
-  bool has(String key) => _value(key) != null;
 
   /// Trimmed non-empty string under [key], its camelCase spelling or [alt].
   /// Numbers are accepted and stringified (some models send ids as numbers).

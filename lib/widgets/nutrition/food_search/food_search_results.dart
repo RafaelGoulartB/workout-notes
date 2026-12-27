@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/models/nutrition/food_search_result.dart';
+import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/saved_meal.dart';
 import 'package:workout_notes/screens/nutrition/food_search_controller.dart';
 import 'package:workout_notes/widgets/nutrition/food_search/food_search_cards.dart';
@@ -23,11 +23,11 @@ class FoodSearchResultsView extends StatelessWidget {
 
   /// Display name of the meal the search is bound to.
   final String mealLabel;
-  final ValueChanged<FoodSearchResult> onSelectFood;
+  final ValueChanged<FoodWithDetails> onSelectFood;
   final ValueChanged<SavedMealWithItems> onLogSavedMeal;
 
   Widget _foodList(
-    List<FoodSearchResult> items, {
+    List<FoodWithDetails> items, {
     EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 12),
     bool favoritable = true,
   }) {
@@ -68,8 +68,7 @@ class FoodSearchResultsView extends StatelessWidget {
       final showMeal = sections.mealSuggestions.isNotEmpty;
       final showRecents = sections.recents.isNotEmpty;
       final showAllFoods = sections.allFoods.isNotEmpty;
-      final showSavedMeals = sections.showSavedMeals;
-      final savedMeals = controller.savedMeals;
+      final savedMeals = sections.savedMeals;
       return CustomScrollView(
         slivers: [
           if (showFavorites) ...[
@@ -114,7 +113,7 @@ class FoodSearchResultsView extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
             ),
           ],
-          if (showSavedMeals) ...[
+          if (savedMeals != null) ...[
             SliverToBoxAdapter(
               child: AppSectionHeader(
                 loc.nutritionSavedMeals,
@@ -144,7 +143,7 @@ class FoodSearchResultsView extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
-                        showSavedMeals
+                        savedMeals != null
                             ? Icons.restaurant_menu_outlined
                             : Icons.restaurant_menu_rounded,
                         size: 80,
@@ -152,7 +151,7 @@ class FoodSearchResultsView extends StatelessWidget {
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        showSavedMeals
+                        savedMeals != null
                             ? loc.nutritionSavedMealsEmptyTitle
                             : loc.nutritionSearchEmpty,
                         style: theme.textTheme.headlineSmall?.copyWith(
@@ -162,7 +161,7 @@ class FoodSearchResultsView extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        showSavedMeals
+                        savedMeals != null
                             ? loc.nutritionSavedMealsEmptySubtitle
                             : loc.nutritionSearchEmptyHint,
                         textAlign: TextAlign.center,

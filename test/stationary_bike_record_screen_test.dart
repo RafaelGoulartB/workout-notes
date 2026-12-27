@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/screens/run/run_record_screen.dart';
 import 'package:workout_notes/services/indoor_tracking_service.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,13 +22,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        locale: Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: RunRecordScreen(
-          initialActivityType: CardioActivityType.stationaryBike,
-        ),
+      const TestApp.pt(
+        RunRecordScreen(initialActivityType: CardioActivityType.stationaryBike),
       ),
     );
     await tester.pump(const Duration(milliseconds: 250));

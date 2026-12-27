@@ -4,12 +4,13 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
-import java.util.Calendar
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.workoutnotes.workout_notes.common.AlarmRestorePolicy
 import com.workoutnotes.workout_notes.common.AlarmTimePolicy
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
+import java.util.Calendar
 
 /** Durable, multi-alarm companion to the single sleep-monitor scheduler. */
 object TraditionalAlarmScheduler {
@@ -268,22 +269,30 @@ object TraditionalAlarmScheduler {
     }
 
     private fun persist(context: Context, snapshot: Snapshot) {
-        preferences(context, snapshot.id).edit()
-            .putBoolean("exists", true).putLong("alarm_at", snapshot.alarmAtMillis)
-            .putInt("hour", snapshot.hour).putInt("minute", snapshot.minute)
-            .putStringSet("weekdays", snapshot.weekdays.map { it.toString() }.toMutableSet())
-            .putBoolean("snooze_enabled", snapshot.snoozeEnabled).putInt("snooze_minutes", snapshot.snoozeMinutes)
-            .putInt("max_snoozes", snapshot.maxSnoozes).putInt("snooze_count", snapshot.snoozeCount)
-            .putBoolean("requires_mission", snapshot.requiresMission).putString("mission_hash", snapshot.missionHash)
-            .putString("mission_salt", snapshot.missionSalt).putString("mission_format", snapshot.missionFormat)
-            .putString("state", snapshot.state).putBoolean("enabled", snapshot.enabled)
-            .putBoolean("gradual_volume", snapshot.gradualVolume).apply()
-        index(context).edit().putStringSet(KEY_IDS, (ids(context) + snapshot.id).toMutableSet()).apply()
+        preferences(context, snapshot.id).edit {
+            putBoolean("exists", true)
+            putLong("alarm_at", snapshot.alarmAtMillis)
+            putInt("hour", snapshot.hour)
+            putInt("minute", snapshot.minute)
+            putStringSet("weekdays", snapshot.weekdays.map { it.toString() }.toMutableSet())
+            putBoolean("snooze_enabled", snapshot.snoozeEnabled)
+            putInt("snooze_minutes", snapshot.snoozeMinutes)
+            putInt("max_snoozes", snapshot.maxSnoozes)
+            putInt("snooze_count", snapshot.snoozeCount)
+            putBoolean("requires_mission", snapshot.requiresMission)
+            putString("mission_hash", snapshot.missionHash)
+            putString("mission_salt", snapshot.missionSalt)
+            putString("mission_format", snapshot.missionFormat)
+            putString("state", snapshot.state)
+            putBoolean("enabled", snapshot.enabled)
+            putBoolean("gradual_volume", snapshot.gradualVolume)
+        }
+        index(context).edit { putStringSet(KEY_IDS, (ids(context) + snapshot.id).toMutableSet()) }
     }
 
     private fun remove(context: Context, id: String) {
-        preferences(context, id).edit().clear().apply()
-        index(context).edit().putStringSet(KEY_IDS, (ids(context) - id).toMutableSet()).apply()
+        preferences(context, id).edit { clear() }
+        index(context).edit { putStringSet(KEY_IDS, (ids(context) - id).toMutableSet()) }
     }
 
     private fun setSystemAlarm(context: Context, snapshot: Snapshot) {
@@ -293,7 +302,7 @@ object TraditionalAlarmScheduler {
 
     private fun fireIntent(context: Context, snapshot: Snapshot) = PendingIntent.getBroadcast(
         context, requestCode(snapshot.id), Intent(context, TraditionalAlarmReceiver::class.java).apply {
-            action = ACTION_FIRE; data = Uri.parse("traditional-alarm://${snapshot.id}")
+            action = ACTION_FIRE; data = "traditional-alarm://${snapshot.id}".toUri()
             putExtra(EXTRA_ID, snapshot.id); putExtra(EXTRA_ALARM_AT, snapshot.alarmAtMillis)
         }, PendingIntentFlags.UPDATE_IMMUTABLE,
     )

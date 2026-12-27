@@ -4,7 +4,7 @@ import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/services/ai_tool_registry.dart';
 import 'package:workout_notes/widgets/ai/ai_tool_presentation.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 const _proposalAndMemoryTools = [
   'propose_routine_change',
@@ -31,8 +31,8 @@ void main() {
   test(
     'every read, proposal and memory tool has its own label and icon',
     () async {
-      await installAiTestDb();
-      addTearDown(uninstallAiTestDb);
+      await installTestDb();
+      addTearDown(uninstallTestDb);
       final names = [
         ...AiToolRegistry().readToolNames,
         ..._proposalAndMemoryTools,

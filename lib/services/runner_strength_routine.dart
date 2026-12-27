@@ -92,15 +92,14 @@ class RunnerStrengthRoutine {
   }) async {
     final routineId = await ensure(pt: pt);
     final days = await _routines.getRoutineDays(routineId);
-    final workoutId = await _workouts.createWorkout(
-      date: date,
-      routineId: routineId,
-    );
-    if (days.isNotEmpty) {
-      final day = days[sessionIndex % days.length];
-      await _workouts.importRoutineDayToWorkout(workoutId, day['id'] as String);
+    if (days.isEmpty) {
+      return _workouts.createWorkout(date: date, routineId: routineId);
     }
-    return workoutId;
+    final day = days[sessionIndex % days.length];
+    return _workouts.createWorkoutFromRoutineDay(
+      day['id'] as String,
+      date: date,
+    );
   }
 
   /// Days in [from]..[to] with a finished workout from this routine.

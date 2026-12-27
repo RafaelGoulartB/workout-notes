@@ -3,10 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_activity.dart';
 import 'package:workout_notes/services/run_export_service.dart';
 import 'package:workout_notes/widgets/run/run_share_card.dart';
+
+import 'support/test_app.dart';
 
 RunActivity _activity() {
   final started = DateTime.utc(2026, 8, 25, 10);
@@ -32,17 +33,10 @@ RunActivity _activity() {
   );
 }
 
-Widget _app(Widget home) => MaterialApp(
-  locale: const Locale('pt'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: home,
-);
-
 void main() {
   testWidgets('the share card shows the run headline numbers', (tester) async {
     await tester.pumpWidget(
-      _app(
+      TestApp.pt(
         Scaffold(
           body: Center(child: RunShareCard(activity: _activity())),
         ),
@@ -71,7 +65,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      _app(
+      TestApp.pt(
         Builder(
           builder: (context) => Scaffold(
             body: TextButton(

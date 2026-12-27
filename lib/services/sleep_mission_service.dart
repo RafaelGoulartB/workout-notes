@@ -12,20 +12,17 @@ class SleepMissionService extends ChangeNotifier {
   final SettingsRepository _settings;
   SleepMissionConfig _config = const SleepMissionConfig.empty();
   SleepMonitoringMode _lastMode = SleepMonitoringMode.alarmWithoutMission;
-  bool _loaded = false;
 
   SleepMissionConfig get config => _config;
   SleepMonitoringMode get lastMode => _lastMode;
-  bool get isLoaded => _loaded;
 
   Future<void> load() async {
-    final values = await _settings.getAllSettings();
+    final values = await _settings.getSettings();
     _config = SleepMissionConfig.fromSettings(values);
     _lastMode = SleepMonitoringMode.values.firstWhere(
       (mode) => mode.wireValue == values['sleep_monitor_default_mode'],
       orElse: () => SleepMonitoringMode.alarmWithoutMission,
     );
-    _loaded = true;
     notifyListeners();
   }
 
@@ -46,11 +43,8 @@ class SleepMissionService extends ChangeNotifier {
           ? DateTime.now()
           : DateTime.tryParse(registeredText) ?? DateTime.now(),
     );
-    for (final entry in config.toSettings().entries) {
-      await _settings.setSetting(entry.key, entry.value);
-    }
+    await _settings.setSettings(config.toSettings());
     _config = config;
-    _loaded = true;
     notifyListeners();
   }
 
@@ -68,9 +62,7 @@ class SleepMissionService extends ChangeNotifier {
 
   Future<void> clear() async {
     final cleared = _config.copyWith(enabled: false, clearBarcode: true);
-    for (final entry in cleared.toSettings().entries) {
-      await _settings.setSetting(entry.key, entry.value);
-    }
+    await _settings.setSettings(cleared.toSettings());
     _config = cleared;
     notifyListeners();
   }

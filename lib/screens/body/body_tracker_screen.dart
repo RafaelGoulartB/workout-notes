@@ -57,13 +57,10 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   static const _enabledTypesKey = 'body_tracker_enabled_types';
   static const _knownTypesKey = 'body_tracker_known_types';
 
-  MeasureType get _currentType {
-    if (_activeTypes.isEmpty) return _allTypes.first;
-    return _activeTypes.firstWhere(
-      (t) => t.id == _selectedType,
-      orElse: () => _activeTypes.first,
-    );
-  }
+  MeasureType get _currentType => _allTypes.firstWhere(
+    (t) => t.id == _selectedType,
+    orElse: () => _allTypes.first,
+  );
 
   @override
   void initState() {
@@ -72,8 +69,11 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   }
 
   Future<void> _loadEnabledTypes() async {
-    final raw = await _settingsRepo.getSetting(_enabledTypesKey);
-    final known = await _settingsRepo.getSetting(_knownTypesKey);
+    final values = await _settingsRepo.getSettings(
+      keys: const [_enabledTypesKey, _knownTypesKey],
+    );
+    final raw = values[_enabledTypesKey];
+    final known = values[_knownTypesKey];
     if (raw == null) {
       _enabledTypeIds = {for (final t in _allTypes) t.id};
       return;
@@ -91,11 +91,10 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   }
 
   Future<void> _saveEnabledTypes() async {
-    await _settingsRepo.setSetting(_enabledTypesKey, _enabledTypeIds.join(','));
-    await _settingsRepo.setSetting(
-      _knownTypesKey,
-      _allTypes.map((t) => t.id).join(','),
-    );
+    await _settingsRepo.setSettings({
+      _enabledTypesKey: _enabledTypeIds.join(','),
+      _knownTypesKey: _allTypes.map((t) => t.id).join(','),
+    });
   }
 
   Future<void> _load({bool keepHistory = false}) => guardedLoad(() async {
@@ -105,20 +104,17 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
         _historyDisplayCount = 5;
       });
     }
-    final all = await _bodyRepo.getBodyMeasurements(limit: 500);
-    final summary = await _bodyRepo.getBodyMeasurementsSummary();
-    final latestMap = <String, Map<String, dynamic>?>{};
-    for (final t in _allTypes) {
-      try {
-        latestMap[t.id] = summary.firstWhere((s) => s['type'] == t.id);
-      } catch (_) {
-        latestMap[t.id] = null;
-      }
-    }
-    // Ensure selected type is still enabled
-    final activeIds = _activeTypes.map((t) => t.id).toList();
-    if (!activeIds.contains(_selectedType)) {
-      _selectedType = activeIds.isNotEmpty ? activeIds.first : 'weight';
+    const limit = 500;
+    final all = await _bodyRepo.getBodyMeasurements(limit: limit);
+    // Older types may fall outside a full history page.
+    final summary = all.length == limit
+        ? await _bodyRepo.getBodyMeasurementsSummary()
+        : all;
+    final latestMap = {
+      for (final row in summary.reversed) row['type'] as String: row,
+    };
+    if (!_enabledTypeIds.contains(_selectedType)) {
+      _selectedType = _activeTypes.firstOrNull?.id ?? 'weight';
     }
     final filtered = all.where((m) => m['type'] == _selectedType).toList();
     if (!mounted) return;
@@ -143,7 +139,7 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
     }
   }
 
-  Future<void> _switchType(String typeId) async {
+  void _switchType(String typeId) {
     setState(() {
       _selectedType = typeId;
       _selectedSide = null;
@@ -181,110 +177,14 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
     if (newIds.isEmpty) return;
     _enabledTypeIds = newIds;
     unawaited(_saveEnabledTypes());
-    // Ensure current selection is still valid
-    final activeIds = _activeTypes.map((t) => t.id).toList();
-    if (!activeIds.contains(_selectedType)) {
-      _selectedType = activeIds.first;
-    }
     _load();
   }
 
-  // ── Derived stats (unilateral) ─────────────────────────────────────
-  double? get _currentValue {
-    final latest = _latestByType[_selectedType];
-    if (latest == null) return null;
-    return (latest['value'] as num?)?.toDouble();
-  }
-
-  double? get _previousValue {
-    if (_measurements.length < 2) return null;
-    return (_measurements[1]['value'] as num?)?.toDouble();
-  }
-
-  double? get _delta {
-    if (_currentValue == null || _previousValue == null) return null;
-    return _currentValue! - _previousValue!;
-  }
-
-  double? get _minValue {
-    if (_measurements.isEmpty) return null;
-    return _measurements
-        .map((m) => (m['value'] as num).toDouble())
-        .reduce((a, b) => a < b ? a : b);
-  }
-
-  double? get _maxValue {
-    if (_measurements.isEmpty) return null;
-    return _measurements
-        .map((m) => (m['value'] as num).toDouble())
-        .reduce((a, b) => a > b ? a : b);
-  }
-
-  double? get _avgValue {
-    if (_measurements.isEmpty) return null;
-    return _measurements
-            .map((m) => (m['value'] as num).toDouble())
-            .reduce((a, b) => a + b) /
-        _measurements.length;
-  }
-
-  bool get _isDecreasingGood => isDecreasingGoodFor(_selectedType);
-
-  // ── Derived stats (bilateral) ──────────────────────────────────────
-  double? get _leftCurrentValue {
-    if (_leftMeasurements.isEmpty) return null;
-    return (_leftMeasurements.first['value'] as num?)?.toDouble();
-  }
-
-  double? get _rightCurrentValue {
-    if (_rightMeasurements.isEmpty) return null;
-    return (_rightMeasurements.first['value'] as num?)?.toDouble();
-  }
-
-  double? get _leftDelta {
-    if (_leftMeasurements.length < 2) return null;
-    final current = (_leftMeasurements[0]['value'] as num).toDouble();
-    final previous = (_leftMeasurements[1]['value'] as num).toDouble();
-    return current - previous;
-  }
-
-  double? get _rightDelta {
-    if (_rightMeasurements.length < 2) return null;
-    final current = (_rightMeasurements[0]['value'] as num).toDouble();
-    final previous = (_rightMeasurements[1]['value'] as num).toDouble();
-    return current - previous;
-  }
-
-  List<Map<String, dynamic>> get _bilateralFilteredMeasurements {
-    if (_selectedSide == 'left') return _leftMeasurements;
-    if (_selectedSide == 'right') return _rightMeasurements;
-    return _measurements; // 'all'
-  }
-
-  double? get _bilateralMinValue {
-    final list = _bilateralFilteredMeasurements;
-    if (list.isEmpty) return null;
-    return list
-        .map((m) => (m['value'] as num).toDouble())
-        .reduce((a, b) => a < b ? a : b);
-  }
-
-  double? get _bilateralMaxValue {
-    final list = _bilateralFilteredMeasurements;
-    if (list.isEmpty) return null;
-    return list
-        .map((m) => (m['value'] as num).toDouble())
-        .reduce((a, b) => a > b ? a : b);
-  }
-
-  double? get _bilateralAvgValue {
-    final list = _bilateralFilteredMeasurements;
-    if (list.isEmpty) return null;
-    return list
-            .map((m) => (m['value'] as num).toDouble())
-            .reduce((a, b) => a + b) /
-        list.length;
-  }
+  List<Map<String, dynamic>> get _history => switch (_selectedSide) {
+    'left' => _leftMeasurements,
+    'right' => _rightMeasurements,
+    _ => _measurements,
+  };
 
   // ── Speed Dial FAB ─────────────────────────────────────────────────
   Widget _buildSpeedDial(ThemeData theme, AppLocalizations loc) {
@@ -427,12 +327,15 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   }
 
   Widget _buildContent(ThemeData theme, AppLocalizations loc) {
-    final isBilateral = _currentType.isBilateral;
-
-    // Determine which data to use for history (chart uses all data)
-    final historyList = isBilateral
-        ? _bilateralFilteredMeasurements
-        : _measurements;
+    final type = _currentType;
+    final isBilateral = type.isBilateral;
+    final historyList = _history;
+    final latest = _latestByType[_selectedType];
+    final currentValue = (latest?['value'] as num?)?.toDouble();
+    final stats = BodyQuickStats(
+      measurements: historyList,
+      typeColor: type.color,
+    );
 
     return Column(
       children: [
@@ -449,35 +352,27 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
         // Summary card — bilateral or unilateral
         if (isBilateral)
           BodyBilateralSummaryCard(
-            type: _currentType,
-            leftValue: _leftCurrentValue,
-            rightValue: _rightCurrentValue,
-            leftDelta: _leftDelta,
-            rightDelta: _rightDelta,
-            isDecreasingGood: _isDecreasingGood,
+            type: type,
+            leftValue: _leftMeasurements.latestValue,
+            rightValue: _rightMeasurements.latestValue,
+            leftDelta: _leftMeasurements.delta,
+            rightDelta: _rightMeasurements.delta,
             leftMeasurements: _leftMeasurements,
             rightMeasurements: _rightMeasurements,
           )
         else
           BodySummaryCard(
-            type: _currentType,
-            value: _currentValue,
-            delta: _delta,
-            isDecreasingGood: _isDecreasingGood,
+            type: type,
+            value: currentValue,
+            delta: _measurements.delta,
             measurements: _measurements,
-            latestMeasurement: _latestByType[_selectedType],
+            latestMeasurement: latest,
           ),
 
         // Quick stats (only for unilateral)
         if (!isBilateral && _measurements.isNotEmpty) ...[
           const SizedBox(height: 12),
-          BodyQuickStats(
-            minValue: _minValue,
-            maxValue: _maxValue,
-            avgValue: _avgValue,
-            totalCount: _measurements.length,
-            typeColor: _currentType.color,
-          ),
+          stats,
         ],
 
         Expanded(
@@ -488,42 +383,25 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
               if (_measurements.length >= 2) ...[
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
                 SliverToBoxAdapter(
-                  child: isBilateral
-                      ? BodyBilateralChartCard(
-                          leftMeasurements: _leftMeasurements,
-                          rightMeasurements: _rightMeasurements,
-                          type: _currentType,
-                        )
-                      : BodyChartCard(
-                          measurements: _measurements,
-                          type: _currentType,
-                        ),
+                  child: BodyChartCard(measurements: _measurements, type: type),
                 ),
               ],
 
               // ── Quick stats for bilateral ──────────────────────────
               if (isBilateral && historyList.isNotEmpty) ...[
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                SliverToBoxAdapter(
-                  child: BodyQuickStats(
-                    minValue: _bilateralMinValue,
-                    maxValue: _bilateralMaxValue,
-                    avgValue: _bilateralAvgValue,
-                    totalCount: historyList.length,
-                    typeColor: _currentType.color,
-                  ),
-                ),
+                SliverToBoxAdapter(child: stats),
               ],
 
               // ── Body composition (weight only) ─────────────────────
               if (!isBilateral &&
                   _measurements.isNotEmpty &&
                   _selectedType == 'weight' &&
-                  _currentValue != null) ...[
+                  currentValue != null) ...[
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
                 SliverToBoxAdapter(
                   child: BodyDerivedStatsCard(
-                    weight: _currentValue!,
+                    weight: currentValue,
                     latestByType: _latestByType,
                   ),
                 ),
@@ -695,7 +573,6 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
       measurement: m,
       type: _currentType,
       delta: delta,
-      isDecreasingGood: _isDecreasingGood,
       onTap: () {
         showMeasurementDetailSheet(
           context,
@@ -810,5 +687,14 @@ class _SideTab extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+extension on List<Map<String, dynamic>> {
+  double? get latestValue => (firstOrNull?['value'] as num?)?.toDouble();
+
+  double? get delta {
+    if (length < 2) return null;
+    return (first['value'] as num).toDouble() - (this[1]['value'] as num);
   }
 }

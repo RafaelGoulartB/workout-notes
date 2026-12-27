@@ -9,8 +9,6 @@ import 'package:workout_notes/services/app_data_coordinator.dart';
 import 'package:workout_notes/services/backup_actions.dart';
 import 'package:workout_notes/services/export_service.dart';
 
-import 'support/test_db.dart';
-
 /// Records every call instead of touching the database or the file system.
 class _FakeExportService extends ExportService {
   _FakeExportService(this.log);
@@ -128,14 +126,9 @@ void main() {
   late List<String> log;
   late _FakeExportService export;
   late BackupActions actions;
-  late FilePickerPlatform originalPicker;
+  final originalPicker = FilePickerPlatform.instance;
   late _FakeFilePicker picker;
   late Directory tempDir;
-
-  setUpAll(() {
-    initSqfliteFfiForTests();
-    originalPicker = FilePickerPlatform.instance;
-  });
 
   setUp(() {
     log = [];
@@ -154,10 +147,9 @@ void main() {
     tempDir = Directory.systemTemp.createTempSync('backup_actions_test_');
   });
 
-  tearDown(() async {
+  tearDown(() {
     FilePickerPlatform.instance = originalPicker;
     if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
-    await uninstallTestDb();
   });
 
   group('export side', () {

@@ -4,18 +4,12 @@ import 'package:workout_notes/utils/app_number_format.dart';
 
 /// Row of mini stat cards (min, max, average, total count).
 class BodyQuickStats extends StatelessWidget {
-  final double? minValue;
-  final double? maxValue;
-  final double? avgValue;
-  final int totalCount;
+  final List<Map<String, dynamic>> measurements;
   final Color typeColor;
 
   const BodyQuickStats({
     super.key,
-    required this.minValue,
-    required this.maxValue,
-    required this.avgValue,
-    required this.totalCount,
+    required this.measurements,
     required this.typeColor,
   });
 
@@ -24,28 +18,38 @@ class BodyQuickStats extends StatelessWidget {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
 
+    if (measurements.isEmpty) return const SizedBox.shrink();
+    var minValue = double.infinity;
+    var maxValue = double.negativeInfinity;
+    var sum = 0.0;
+    for (final row in measurements) {
+      final value = (row['value'] as num).toDouble();
+      if (value < minValue) minValue = value;
+      if (value > maxValue) maxValue = value;
+      sum += value;
+    }
     final statItems = [
       (
         loc.bodyTrackerMin,
-        minValue == null ? '--' : AppNumberFormat.decimal(minValue!, 1),
+        AppNumberFormat.decimal(minValue, 1),
         Icons.trending_down,
         Colors.blueGrey,
       ),
       (
         loc.bodyTrackerMax,
-        maxValue == null ? '--' : AppNumberFormat.decimal(maxValue!, 1),
+        AppNumberFormat.decimal(maxValue, 1),
         Icons.trending_up,
         typeColor,
       ),
       (
         loc.bodyTrackerAverage,
-        avgValue == null ? '--' : AppNumberFormat.decimal(avgValue!, 1),
+        AppNumberFormat.decimal(sum / measurements.length, 1),
         Icons.show_chart,
         typeColor.withAlpha(200),
       ),
       (
         loc.bodyTrackerEntries,
-        '$totalCount',
+        measurements.length.toString(),
         Icons.receipt_long,
         theme.colorScheme.secondary,
       ),

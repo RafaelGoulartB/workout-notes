@@ -9,15 +9,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.net.Uri
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
-import java.util.UUID
 
 class SleepMonitorBridge(private val context: Context) :
     MethodChannel.MethodCallHandler,
@@ -97,7 +97,7 @@ class SleepMonitorBridge(private val context: Context) :
                     visibleActivity.startActivity(
                         Intent(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${visibleActivity.packageName}"),
+                            "package:${visibleActivity.packageName}".toUri(),
                         ),
                     )
                     result.success(true)

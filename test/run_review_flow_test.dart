@@ -1,16 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_review_draft.dart';
 import 'package:workout_notes/repositories/run_repository.dart';
 import 'package:workout_notes/screens/run/run_detail_screen.dart';
 import 'package:workout_notes/screens/run/run_post_run_review_screen.dart';
 import 'package:workout_notes/services/run_tracking_service.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 const _metersPerDegree = 111195.0;
@@ -64,38 +60,25 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  late Database database;
 
-  setUpAll(initSqfliteFfiForTests);
+  final android = TargetPlatformVariant.only(TargetPlatform.android);
+  final deleted = <String>[];
 
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 48,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    await installTestDb();
+    deleted.clear();
+    messenger.setMockMethodCallHandler(RunTrackingService.methods, (
+      call,
+    ) async {
+      if (call.method == 'deleteSpool') deleted.add(call.arguments as String);
+      return true;
+    });
   });
 
   tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
     messenger.setMockMethodCallHandler(RunTrackingService.methods, null);
   });
-
-  /// Alternates frames with short real waits so SQLite work can finish.
-  Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(() async {
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-      }
-    });
-    await tester.pump(const Duration(milliseconds: 500));
-  }
 
   Future<void> pumpReview(
     WidgetTester tester,
@@ -110,11 +93,8 @@ void main() {
       spool: spool,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
+      TestApp.pt(
+        Builder(
           builder: (context) => Scaffold(
             body: Center(
               child: TextButton(
@@ -133,13 +113,8 @@ void main() {
         ),
       ),
     );
-    await tester.runAsync(() async {
-      await tester.tap(find.text('open'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    });
-    await tester.pump();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('back asks to save, discard or keep editing', (tester) async {
@@ -147,17 +122,18 @@ void main() {
     expect(find.text('Revisar corrida'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     expect(find.text('Sair sem salvar?'), findsOneWidget);
     expect(find.text('Continuar editando'), findsOneWidget);
 
     await tester.tap(find.text('Continuar editando'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     expect(find.text('Sair sem salvar?'), findsNothing);
+    expect(deleted, isEmpty);
     expect(find.text('Revisar corrida'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     // "Descartar" inside the dialog leaves the screen.
     await tester.tap(
       find.descendant(
@@ -165,40 +141,32 @@ void main() {
         matching: find.text('Descartar'),
       ),
     );
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.text('Revisar corrida'), findsNothing);
-    final saved = await tester.runAsync(() => RunRepository().listActivities());
+    final saved = await RunRepository().listActivities();
     expect(saved, isEmpty);
-  });
+    expect(deleted, ['leave-run']);
+  }, variant: android);
 
   testWidgets('saving from the leave dialog stores the run', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    messenger.setMockMethodCallHandler(
-      RunTrackingService.methods,
-      (_) async => true,
-    );
     await pumpReview(tester, _outdoorSpool('leave-save-run'));
 
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),
         matching: find.text('Salvar'),
       ),
     );
-    await settle(tester);
+    await tester.pumpAndSettle();
 
-    final saved = await tester.runAsync(() => RunRepository().listActivities());
+    final saved = await RunRepository().listActivities();
     expect(saved, hasLength(1));
-    expect(saved!.single.id, 'leave-save-run');
-    // The detail screen replaced the review and finishes loading.
-    await settle(tester);
+    expect(saved.single.id, 'leave-save-run');
     expect(find.byType(RunDetailScreen), findsOneWidget);
-    await settle(tester);
-    // Invariants are checked before tearDown callbacks run.
-    debugDefaultTargetPlatformOverride = null;
-  });
+    expect(deleted, ['leave-save-run']);
+  }, variant: android);
 
   testWidgets(
     'outdoor review shows route and pace, without elevation or gear',
@@ -217,7 +185,7 @@ void main() {
       expect(find.text('Informar o tênis usado'), findsNothing);
       expect(find.text('TÊNIS'), findsNothing);
       // The insights card loads asynchronously, then may sit below the fold.
-      await settle(tester);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.textContaining('nesta semana'),
         200,

@@ -33,10 +33,7 @@ void main() {
   var exactAlarmGranted = true;
   var fullScreenGranted = true;
 
-  setUpAll(() {
-    initSqfliteFfiForTests();
-    AndroidFlutterLocalNotificationsPlugin.registerWith();
-  });
+  setUpAll(AndroidFlutterLocalNotificationsPlugin.registerWith);
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});

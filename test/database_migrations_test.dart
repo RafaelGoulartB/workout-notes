@@ -16,8 +16,6 @@ const _now = '2026-08-01T08:00:00.000';
 /// schema. Databases start from a captured v37 schema (see
 /// `support/schema_v37_fixture.dart`) holding a small amount of user data.
 void main() {
-  setUpAll(initSqfliteFfiForTests);
-
   /// A v37 database with representative rows, upgraded one version at a time
   /// up to [version] (37 means "no upgrade").
   Future<Database> openAt(int version) async {

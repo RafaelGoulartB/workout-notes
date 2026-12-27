@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_chat_thread.dart';
 import 'package:workout_notes/widgets/ai/ai_history_thread_card.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   testWidgets('history card is readable on a narrow mobile viewport', (
@@ -90,9 +91,4 @@ AiChatThread _thread({
   isPinned: pinned,
 );
 
-Widget _testApp(Widget child) => MaterialApp(
-  locale: const Locale('pt'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: child),
-);
+Widget _testApp(Widget child) => TestApp.pt(Scaffold(body: child));

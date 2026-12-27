@@ -1,27 +1,20 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'schema_v37_fixture.dart';
+import 'test_db.dart';
 
 /// Opens an in-memory database shaped exactly like an installed v37 database
 /// (see [schemaV37Statements]), with foreign keys on.
 ///
 /// No rows are inserted; callers add the data they want to see preserved.
-Future<Database> openV37Database() async {
-  final database = await databaseFactoryFfi.openDatabase(
-    inMemoryDatabasePath,
-    options: OpenDatabaseOptions(
-      version: 37,
-      singleInstance: false,
-      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-      onCreate: (db, _) async {
-        for (final statement in schemaV37Statements) {
-          await db.execute(statement);
-        }
-      },
-    ),
-  );
-  return database;
-}
+Future<Database> openV37Database() => openTestSchema(
+  version: 37,
+  onCreate: (db, _) async {
+    for (final statement in schemaV37Statements) {
+      await db.execute(statement);
+    }
+  },
+);
 
 /// Columns, foreign keys and indexes of every user table, normalised so two
 /// databases can be compared regardless of column order or auto-index names.

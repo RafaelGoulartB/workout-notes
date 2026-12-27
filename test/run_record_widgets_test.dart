@@ -1,13 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_data_field.dart';
 import 'package:workout_notes/models/run_interval_snapshot.dart';
@@ -28,6 +23,8 @@ import 'package:workout_notes/widgets/run/record/run_record_sheet.dart';
 import 'package:workout_notes/widgets/run/record/run_record_step_card.dart';
 
 import 'support/run_plan_fixtures.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
 RunTrackingState _recording({bool autoPaused = false}) => RunTrackingState(
   supported: true,
@@ -51,11 +48,9 @@ RunTrackingState _recording({bool autoPaused = false}) => RunTrackingState(
   autoPaused: autoPaused,
 );
 
-Widget _app(Widget child, {String locale = 'pt'}) => MaterialApp(
+Widget _app(Widget child, {String locale = 'pt'}) => TestApp(
+  Scaffold(body: SingleChildScrollView(child: child)),
   locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
 void main() {
@@ -64,8 +59,6 @@ void main() {
   setUpAll(() async {
     await initializeDateFormatting('pt_BR');
     Intl.defaultLocale = 'pt_BR';
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
   });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -443,11 +436,8 @@ void main() {
       List<RunDataField>? fields,
     }) {
       void log(String name) => calls?.add(name);
-      return MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      return TestApp.pt(
+        Scaffold(
           body: RunRecordSheet(
             scrollController: ScrollController(),
             onContentHeight: (_) {},
@@ -593,22 +583,16 @@ void main() {
     });
   });
 
+  // The Android tracking channels are not available in widget tests.
+  final simulated = TargetPlatformVariant.only(TargetPlatform.windows);
+
   group('RunRecordScreen during a debug run', () {
     testWidgets('marks a lap from the record screen', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       phone(tester);
-      SharedPreferences.setMockInitialValues({});
       final service = RunTrackingService.instance;
       try {
         await service.startDebugSimulation();
-        await tester.pumpWidget(
-          const MaterialApp(
-            locale: Locale('pt'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: RunRecordScreen(),
-          ),
-        );
+        await tester.pumpWidget(const TestApp.pt(RunRecordScreen()));
         await tester.pump(const Duration(seconds: 4));
 
         expect(
@@ -624,70 +608,39 @@ void main() {
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await service.discard();
-        debugDefaultTargetPlatformOverride = null;
       }
-    });
+    }, variant: simulated);
   });
 
   group('RunRecordScreen before the run', () {
-    late Database database;
-
-    setUp(() async {
-      database = await databaseFactory.openDatabase(
-        inMemoryDatabasePath,
-        options: OpenDatabaseOptions(
-          version: 53,
-          onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-          onCreate: DatabaseSchema.onCreate,
-        ),
-      );
-      DatabaseHelper.overrideDatabase = database;
-    });
+    setUp(installTestDb);
 
     tearDown(() async {
       await IndoorTrackingService.instance.discard();
-      DatabaseHelper.overrideDatabase = null;
-      await database.close();
+      await uninstallTestDb();
     });
 
-    /// Runs [body] as a non-Android platform (the native tracking channels do
-    /// not exist in tests) and restores the platform before the framework's
-    /// invariant check.
     void screenTest(
       String description,
       Future<void> Function(WidgetTester tester) body,
     ) {
       testWidgets(description, (tester) async {
-        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-        try {
-          await body(tester);
-          // Tear the screen (and the map's tile timers) down before the
-          // framework checks for pending timers.
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump(const Duration(seconds: 11));
-        } finally {
-          debugDefaultTargetPlatformOverride = null;
-        }
-      });
+        await body(tester);
+        // Dispose the map and advance past its outstanding tile timers.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 11));
+      }, variant: simulated);
     }
 
     Future<void> pumpScreen(
       WidgetTester tester, {
-      CardioActivityType type = CardioActivityType.running,
+      RunPlanWorkout? workout,
     }) async {
       phone(tester);
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunRecordScreen(initialActivityType: type),
-        ),
+        TestApp.pt(RunRecordScreen(planWorkout: workout)),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
     }
 
     screenTest('hides the zero metrics and localizes the interval preset', (
@@ -731,25 +684,19 @@ void main() {
       tester,
     ) async {
       final repo = RunPlanRepository();
-      final plan = await tester.runAsync(
-        () => repo.createPlan(name: 'Plano 10K', weeks: 4),
+      final plan = await repo.createPlan(name: 'Plano 10K', weeks: 4);
+      final workout = await repo.addWorkout(
+        planId: plan.id,
+        weekIndex: 0,
+        kind: RunWorkoutKind.tempo,
+        name: 'Tempo run 6 km',
+        targetDistanceMeters: 6000,
       );
-      final workout = await tester.runAsync(
-        () => repo.addWorkout(
-          planId: plan!.id,
-          weekIndex: 0,
-          kind: RunWorkoutKind.tempo,
-          name: 'Tempo run 6 km',
-          targetDistanceMeters: 6000,
-        ),
-      );
-      await tester.runAsync(
-        () => scheduleRunFixture(
-          repo,
-          date: DateTime.now(),
-          runPlanId: plan!.id,
-          runPlanWorkoutId: workout!.id,
-        ),
+      await scheduleRunFixture(
+        repo,
+        date: DateTime.now(),
+        runPlanId: plan.id,
+        runPlanWorkoutId: workout.id,
       );
 
       await pumpScreen(tester);
@@ -785,19 +732,7 @@ void main() {
         targetDistanceMeters: 5000,
         createdAt: DateTime(2026, 1, 1),
       );
-      phone(tester);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('pt'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: RunRecordScreen(planWorkout: workout),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await pumpScreen(tester, workout: workout);
       expect(find.text('TREINO DE HOJE'), findsNothing);
       expect(find.text('Rodagem'), findsOneWidget);
       // Opened by the calendar: the runner cannot detach it here.

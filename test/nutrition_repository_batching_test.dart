@@ -16,8 +16,6 @@ void main() {
   late SqlLog sqlLog;
   late NutritionRepository repo;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     (db, sqlLog) = await installCountingTestDb(seedMealTypes: true);
     repo = NutritionRepository();
@@ -57,7 +55,7 @@ void main() {
       Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table')) ??
       0;
 
-  group('addSavedMealToDate is atomic', () {
+  group('logging and copying saved meals', () {
     late Food oats;
     late Food boom;
     late Food milk;
@@ -79,12 +77,16 @@ void main() {
     });
 
     test('adds every ingredient to one section', () async {
+      sqlLog.clear();
       final result = await repo.addSavedMealToDate(
         date: '2026-08-01',
         mealType: 'breakfast',
         savedMealId: mealId,
       );
 
+      // Recipe and ingredients, foods, variants, servings, section lookup.
+      expect(sqlLog.reads, lessThanOrEqualTo(6));
+      expect(sqlLog.writes, lessThanOrEqualTo(3));
       expect(result, (added: 3, skipped: 0));
       final logs = await db.query('meal_logs');
       expect(logs, hasLength(1));
@@ -135,6 +137,70 @@ void main() {
       expect(await count('meal_log_items'), 3);
     });
 
+    test(
+      'replicating a saved meal rolls back earlier batches if a later date fails',
+      () async {
+        await repo.addSavedMealToDate(
+          date: '2026-08-01',
+          mealType: 'breakfast',
+          savedMealId: mealId,
+        );
+        await db.execute('''
+        CREATE TRIGGER fail_second BEFORE INSERT ON meal_logs
+        WHEN NEW.date = '2026-08-03'
+        BEGIN SELECT RAISE(ABORT, 'second day'); END
+      ''');
+
+        await expectLater(
+          repo.replicateDayToDates(
+            sourceDate: '2026-08-01',
+            targetDates: ['2026-08-02', '2026-08-03'],
+          ),
+          throwsA(isA<DatabaseException>()),
+        );
+        expect((await db.query('meal_logs')).single['date'], '2026-08-01');
+        expect(await count('meal_log_items'), 3);
+      },
+    );
+
+    test(
+      'selected meals roll back together and retry without duplicates',
+      () async {
+        for (final type in ['breakfast', 'lunch', 'dinner']) {
+          await repo.addSavedMealToDate(
+            date: '2026-08-01',
+            mealType: type,
+            savedMealId: mealId,
+          );
+        }
+        final source = await repo.getDayMeals('2026-08-01');
+        final selected = [
+          source.singleWhere((m) => m.log.mealType == 'breakfast'),
+          source.singleWhere((m) => m.log.mealType == 'dinner'),
+        ];
+        Future<int> copy() =>
+            repo.copyMealsToDate(date: '2026-08-02', meals: selected);
+
+        await db.execute('''
+        CREATE TRIGGER fail_dinner BEFORE INSERT ON meal_logs
+        WHEN NEW.date = '2026-08-02' AND NEW.meal_type = 'dinner'
+        BEGIN SELECT RAISE(ABORT, 'dinner'); END
+      ''');
+        await expectLater(copy(), throwsA(isA<DatabaseException>()));
+        expect(await repo.getDayMeals('2026-08-02'), isEmpty);
+
+        await db.execute('DROP TRIGGER fail_dinner');
+        sqlLog.clear();
+        expect(await copy(), 6);
+        expect(sqlLog.reads, 1);
+        final meals = await repo.getDayMeals('2026-08-02');
+        expect(
+          meals.map((m) => m.log.mealType),
+          unorderedEquals(['breakfast', 'dinner']),
+        );
+      },
+    );
+
     test('a deleted food is skipped, not a failure', () async {
       await db.delete('foods', where: 'id = ?', whereArgs: [boom.id]);
 
@@ -150,23 +216,6 @@ void main() {
         containsAll(['Oats', 'Milk']),
       );
     });
-
-    test(
-      'resolves foods and writes with a bounded number of queries',
-      () async {
-        sqlLog.clear();
-        await repo.addSavedMealToDate(
-          date: '2026-08-01',
-          mealType: 'breakfast',
-          savedMealId: mealId,
-        );
-
-        // saved meal + items + variants + servings, foods + variants +
-        // servings, meal log lookup, one batch, one recency update.
-        expect(sqlLog.reads, lessThanOrEqualTo(9));
-        expect(sqlLog.writes, lessThanOrEqualTo(4));
-      },
-    );
   });
 
   group('diary and saved-meal reads are batched', () {
@@ -208,6 +257,97 @@ void main() {
       expect(await repo.getDayMeals('2026-01-01'), isEmpty);
     });
 
+    test('one read sums the day and spots even one incomplete item', () async {
+      const date = '2026-08-01';
+      sqlLog.clear();
+      final empty = await repo.getDailySummary(date);
+      expect(sqlLog.reads, 1);
+      expect(empty.consumed.calories, isNull);
+      expect(empty.hasIncompleteData, isFalse);
+
+      final food = await makeFood('Rice');
+      final details = (await repo.getFoodWithDetails(food.id))!;
+      // All reports include the four macros and micronutrients. Fat
+      // subtypes remain optional, even on an otherwise complete day.
+      final complete = NutritionValues.fromMap({
+        for (final key in NutritionValues.empty.toMap().keys)
+          if (!key.endsWith('_fat_g')) key: 0,
+        'calories': 100,
+      });
+      for (final (values, total, incomplete) in [
+        (complete, 100, false),
+        (const NutritionValues(calories: 50), 150, true),
+      ]) {
+        await repo.addMealLogItem(
+          date: date,
+          mealType: 'lunch',
+          food: food,
+          variant: details.variants.first.copyWith(values: values),
+          conversion: _grams(100),
+        );
+        sqlLog.clear();
+        final summary = await repo.getDailySummary(date);
+        expect(sqlLog.reads, 1);
+        expect(summary.hasIncompleteData, incomplete);
+        expect(summary.consumed.calories, total);
+        expect(summary.consumed.vitaminB12Ug, 0);
+        expect(summary.consumed.transFatG, isNull);
+      }
+    });
+
+    test(
+      'replication batches whole days and appends to existing meals',
+      () async {
+        const source = '2026-08-10';
+        const first = '2026-08-11';
+        const second = '2026-08-13';
+        final food = await makeFood('Rice');
+        final details = (await repo.getFoodWithDetails(food.id))!;
+        Future<void> log(String date, String type, double quantity) =>
+            repo.addMealLogItem(
+              date: date,
+              mealType: type,
+              name: date,
+              food: food,
+              variant: details.variants.first,
+              conversion: _grams(quantity),
+            );
+        for (final type in ['breakfast', 'dinner']) {
+          await log(source, type, 100);
+          await log(source, type, 200);
+        }
+        await log(first, 'breakfast', 50);
+        await repo.ensureMealLog(date: source, mealType: 'empty');
+
+        sqlLog.clear();
+        final count = await repo.replicateDayToDates(
+          sourceDate: source,
+          targetDates: [first, second, first, source],
+        );
+        expect(count, 2);
+        expect(sqlLog.reads, lessThanOrEqualTo(3));
+        expect(sqlLog.writes, lessThanOrEqualTo(3));
+        for (final date in [source, first, second]) {
+          final meals = await repo.getDayMeals(date);
+          if (date != source) expect(meals, hasLength(2));
+          final breakfast = meals.singleWhere(
+            (m) => m.log.mealType == 'breakfast',
+          );
+          final dinner = meals.singleWhere((m) => m.log.mealType == 'dinner');
+          expect(breakfast.log.name, date == first ? first : source);
+          expect(breakfast.items.map((i) => i.quantity), [
+            if (date == first) 50,
+            100,
+            200,
+          ]);
+          expect(dinner.items.map((i) => i.snapshot.consumed.calories), [
+            100,
+            200,
+          ]);
+        }
+      },
+    );
+
     test('getSavedMeals loads items and variants in batch', () async {
       final foods = [
         await makeFood('A', calories: 100),
@@ -225,14 +365,12 @@ void main() {
         ),
         await makeFood('C', calories: 300),
       ];
-      final ids = <String>[];
       for (var m = 0; m < 4; m++) {
-        final saved = await repo.saveSavedMeal(
+        await repo.saveSavedMeal(
           name: 'Meal $m',
           portions: 1.0 + m,
           items: [for (final f in foods) await draftOf(f, grams: 100.0 + m)],
         );
-        ids.add(saved.id);
       }
 
       sqlLog.clear();
@@ -260,8 +398,6 @@ void main() {
       expect(all.first.totals?.calories, 600.0);
       // Meal 3: 4 portions of 103 g each.
       expect(all.last.totals?.calories, closeTo(600 * 1.03 * 4, 0.0001));
-      expect(await repo.getSavedMeals().then((v) => v.length), 4);
-      expect(ids, hasLength(4));
     });
 
     test('getFoodWithDetails reads variants and servings once each', () async {

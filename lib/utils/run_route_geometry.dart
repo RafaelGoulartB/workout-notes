@@ -27,7 +27,6 @@ class RunRouteGeometry {
     );
   }
 
-  bool get isEmpty => points.isEmpty;
   double get totalMeters =>
       cumulativeMeters.isEmpty ? 0 : cumulativeMeters.last;
 

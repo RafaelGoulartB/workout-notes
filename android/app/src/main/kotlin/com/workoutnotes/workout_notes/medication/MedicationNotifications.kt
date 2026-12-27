@@ -1,6 +1,5 @@
 package com.workoutnotes.workout_notes.medication
 
-import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -8,44 +7,16 @@ import android.content.Intent
 import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import com.workoutnotes.workout_notes.R
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
-import com.workoutnotes.workout_notes.common.NotificationChannels
-import com.workoutnotes.workout_notes.common.NotificationChannels.silent
 
 /** Channels and the reminder notification for medication doses. */
 object MedicationNotifications {
-    const val REMINDER_CHANNEL = "medication_reminder"
-    const val ALARM_CHANNEL = "medication_alarm"
     val ACCENT: Int = Color.rgb(46, 125, 110)
-
-    fun ensureChannels(context: Context) {
-        NotificationChannels.ensure(
-            context,
-            REMINDER_CHANNEL,
-            context.getString(R.string.medication_reminder_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ) {
-            description = context.getString(R.string.medication_reminder_channel_description)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            enableVibration(true)
-        }
-        NotificationChannels.ensure(
-            context,
-            ALARM_CHANNEL,
-            context.getString(R.string.medication_alarm_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ) {
-            description = context.getString(R.string.medication_alarm_channel_description)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            // The ringing service plays the alarm sound itself.
-            silent()
-        }
-    }
 
     /** Tapping the reminder opens the confirmation screen for that dose. */
     fun showReminder(context: Context, slot: MedicationReminderScheduler.Slot) {
-        ensureChannels(context)
-        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL)
+        val notification = AppNotificationChannel.MEDICATION_REMINDER.builder(context)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setColor(ACCENT)
             .setContentTitle(reminderTitle(context, slot))

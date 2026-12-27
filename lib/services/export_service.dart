@@ -10,7 +10,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/l10n/l10n_exercises.dart';
 import 'package:workout_notes/repositories/export_import_repository.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/services/ai_service.dart';
@@ -664,6 +663,7 @@ class ExportService {
       ],
     ];
     for (final row in rows) {
+      final values = row.values;
       csvRows.add(<String>[
         row.date,
         _mealLabel(row.mealName, row.mealType, mealHeader),
@@ -671,26 +671,26 @@ class ExportService {
         row.brand ?? '',
         _formatQuantity(row.quantity),
         row.unit,
-        _formatNumber(row.calories, 1),
-        _formatNumber(row.proteinG, 2),
-        _formatNumber(row.carbsG, 2),
-        _formatNumber(row.fatG, 2),
-        _formatNumber(row.saturatedFatG, 2),
-        _formatNumber(row.monounsaturatedFatG, 2),
-        _formatNumber(row.polyunsaturatedFatG, 2),
-        _formatNumber(row.transFatG, 2),
-        _formatNumber(row.fiberG, 2),
-        _formatNumber(row.sugarsG, 2),
-        _formatNumber(row.sodiumMg, 1),
-        _formatNumber(row.potassiumMg, 1),
-        _formatNumber(row.calciumMg, 1),
-        _formatNumber(row.ironMg, 2),
-        _formatNumber(row.magnesiumMg, 1),
-        _formatNumber(row.zincMg, 2),
-        _formatNumber(row.vitaminAUg, 1),
-        _formatNumber(row.vitaminCMg, 2),
-        _formatNumber(row.vitaminDUg, 2),
-        _formatNumber(row.vitaminB12Ug, 2),
+        _formatNumber(values.calories, 1),
+        _formatNumber(values.proteinG, 2),
+        _formatNumber(values.carbsG, 2),
+        _formatNumber(values.fatG, 2),
+        _formatNumber(values.saturatedFatG, 2),
+        _formatNumber(values.monounsaturatedFatG, 2),
+        _formatNumber(values.polyunsaturatedFatG, 2),
+        _formatNumber(values.transFatG, 2),
+        _formatNumber(values.fiberG, 2),
+        _formatNumber(values.sugarsG, 2),
+        _formatNumber(values.sodiumMg, 1),
+        _formatNumber(values.potassiumMg, 1),
+        _formatNumber(values.calciumMg, 1),
+        _formatNumber(values.ironMg, 2),
+        _formatNumber(values.magnesiumMg, 1),
+        _formatNumber(values.zincMg, 2),
+        _formatNumber(values.vitaminAUg, 1),
+        _formatNumber(values.vitaminCMg, 2),
+        _formatNumber(values.vitaminDUg, 2),
+        _formatNumber(values.vitaminB12Ug, 2),
         row.source ?? '',
         row.isEstimated || row.hasMissingValues
             ? loc.exportNutritionFlagIncomplete
@@ -698,7 +698,7 @@ class ExportService {
       ]);
     }
     final csvData = encodeCsv(csvRows);
-    final dir = await getTemporaryDirectory();
+    final dir = await _temporaryDirectory();
     final path =
         '${dir.path}/workout_notes_nutrition_${DateTime.now().millisecondsSinceEpoch}.csv';
     await File(path).writeAsString(csvData);
@@ -715,9 +715,9 @@ class ExportService {
       endDate: endDate,
       loc: loc,
     );
-    final file = XFile(path, mimeType: 'text/csv');
-    await SharePlus.instance.share(
-      ShareParams(files: [file], text: loc.exportNutritionShareText),
+    await _shareFile(
+      XFile(path, mimeType: 'text/csv'),
+      loc.exportNutritionShareText,
     );
   }
 
@@ -761,15 +761,15 @@ class ExportService {
   ) async {
     final workout = await _workoutRepo.getWorkout(workoutId);
     if (workout == null) return;
-    final exercises = await _workoutRepo.getWorkoutExercises(workoutId);
+    final exercises = await _workoutRepo.getExercisesWithSets(workoutId);
     final date = (workout['date'] as String?) ?? '';
     final comment = (workout['comment'] as String?) ?? '';
     var text = loc.exportServiceWorkoutSummary(date);
     if (comment.isNotEmpty) text += loc.exportServiceWorkoutNote(comment);
     text += '\n';
     for (final ex in exercises) {
-      final sets = await _workoutRepo.getExerciseSets(ex['id'] as String);
-      final exName = _localizedExerciseName(loc, ex);
+      final sets = ex.sets;
+      final exName = ex.localizedName(loc);
       text += '\n$exName\n';
       for (int i = 0; i < sets.length; i++) {
         final s = sets[i];
@@ -780,20 +780,6 @@ class ExportService {
       }
     }
     await SharePlus.instance.share(ShareParams(text: text));
-  }
-
-  /// Returns the localized exercise name using the locale key, falling back
-  /// to the database-stored name if no translation exists.
-  String _localizedExerciseName(AppLocalizations loc, Map<String, dynamic> ex) {
-    final localeKey = ex['exercise_locale_key'] as String?;
-    if (localeKey != null) {
-      final translated = ExerciseLocalization.exerciseName(
-        localeKey,
-        loc.localeName,
-      );
-      if (translated != null && translated.isNotEmpty) return translated;
-    }
-    return (ex['exercise_name'] as String?) ?? '';
   }
 }
 

@@ -5,11 +5,11 @@ import 'package:workout_notes/models/ai_chat_thread.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 import 'package:workout_notes/state/ai_chat_service.dart';
 
-import 'support/ai_test_db.dart';
+import 'support/test_db.dart';
 
 void main() {
-  setUp(installAiTestDb);
-  tearDown(uninstallAiTestDb);
+  setUp(installTestDb);
+  tearDown(uninstallTestDb);
 
   Future<void> seedThreads(int count) async {
     final repo = DatabaseHelper.instance.aiChatRepo;

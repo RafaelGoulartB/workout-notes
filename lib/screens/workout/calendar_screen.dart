@@ -19,6 +19,7 @@ import 'package:workout_notes/widgets/run/run_plan_ui.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
+import 'package:workout_notes/widgets/workout/routine_day_picker.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, this.initialDate});
@@ -31,7 +32,6 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
   final _workoutRepo = DatabaseHelper.instance.workoutRepo;
-  final _routineRepo = DatabaseHelper.instance.routineRepo;
   final _runRepo = DatabaseHelper.instance.runRepo;
   final _runPlanRepo = DatabaseHelper.instance.runPlanRepo;
   late DateTime _selectedDate = dayOf(widget.initialDate ?? DateTime.now());
@@ -807,189 +807,14 @@ class _CalendarScreenState extends State<CalendarScreen> with GuardedLoad {
     );
   }
 
-  Future<void> _importFromRoutine() async {
-    final loc = AppLocalizations.of(context)!;
-    final routines = await _routineRepo.getRoutines();
-    if (!mounted) return;
-    if (routines.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(loc.activeWorkoutNoRoutineFound),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final theme = Theme.of(context);
-    final routineId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withAlpha(80),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              loc.activeWorkoutSelectRoutine,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 300,
-              child: ListView.separated(
-                itemCount: routines.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (ctx, i) {
-                  final routine = routines[i];
-                  return ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.repeat,
-                        color: theme.colorScheme.onSecondaryContainer,
-                        size: 20,
-                      ),
-                    ),
-                    title: Text(
-                      routine['name'] as String,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.pop(ctx, routine['id'] as String),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (routineId == null || !mounted) return;
-
-    final days = await _routineRepo.getRoutineDays(routineId);
-    if (!mounted) return;
-    if (days.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(loc.activeWorkoutNoRoutineDays),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final routineName =
-        routines.firstWhere((r) => r['id'] == routineId)['name'] as String;
-    final dayId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withAlpha(80),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: Text(loc.activeWorkoutBack),
-                ),
-              ],
-            ),
-            Text(
-              routineName,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              loc.activeWorkoutSelectDay,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 300,
-              child: ListView.separated(
-                itemCount: days.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (ctx, i) {
-                  final day = days[i];
-                  return ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.today,
-                        color: theme.colorScheme.onPrimaryContainer,
-                        size: 20,
-                      ),
-                    ),
-                    title: Text(
-                      day['name'] as String? ?? 'Dia ${i + 1}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    trailing: const Icon(Icons.download),
-                    onTap: () => Navigator.pop(ctx, day['id'] as String),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (dayId == null || !mounted) return;
-
-    // Create workout and import
-    final newWorkoutId = await _workoutRepo.createWorkout(date: _selectedDate);
-    await _workoutRepo.importRoutineDayToWorkout(newWorkoutId, dayId);
-    unawaited(_loadMonth());
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(loc.activeWorkoutRoutineImported),
-        behavior: SnackBarBehavior.floating,
-      ),
+  Future<void> _importFromRoutine() {
+    final date = _selectedDate;
+    return showRoutineDayPicker(
+      context,
+      onSelected: (dayId) async {
+        await _workoutRepo.createWorkoutFromRoutineDay(dayId, date: date);
+        if (mounted) await _loadMonth();
+      },
     );
   }
 }

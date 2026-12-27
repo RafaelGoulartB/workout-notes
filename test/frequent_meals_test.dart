@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/frequent_meal.dart';
@@ -16,6 +15,7 @@ import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
 
 import 'support/sql_capture.dart';
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 void main() {
@@ -187,10 +187,10 @@ void main() {
       final original = await log(1, oats, amount: 50);
       final resized = FrequentMeal.resize(original, 12.5);
       expect(resized.snapshot.quantity, 12.5);
-      expect(resized.calories, 47.5);
-      expect(resized.sodiumMg, 1.25);
-      expect(resized.vitaminCMg, 0.625);
-      expect(resized.carbsG, isNull);
+      expect(resized.values.calories, 47.5);
+      expect(resized.values.sodiumMg, 1.25);
+      expect(resized.values.vitaminCMg, 0.625);
+      expect(resized.values.carbsG, isNull);
       expect(resized.values.toMap(), resized.snapshot.consumed.toMap());
       expect(original.snapshot.quantity, 50);
       for (final invalid in [double.nan, double.infinity, -1.0, 0.0]) {
@@ -240,7 +240,7 @@ void main() {
       expect(portion.foodNameSnapshot, 'Oats');
       expect(portion.unit, 'serving');
       expect(portion.snapshot.gramsEquivalent, 25);
-      expect(portion.calories, 142.5);
+      expect(portion.values.calories, 142.5);
     },
   );
 
@@ -250,32 +250,14 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 760);
       addTearDown(tester.view.reset);
-      await tester.runAsync(() async {
-        for (final ago in [2, 6]) {
-          await log(ago, oats);
-          await log(ago, yogurt);
-        }
-        await log(0, fruit);
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('en'),
-            home: NutritionDayDetailScreen(initialDate: target),
-          ),
-        );
-      });
-      Future<void> waitFor(Finder finder) async {
-        for (var i = 0; i < 50 && finder.evaluate().isEmpty; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 100)),
-          );
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(finder, findsOneWidget);
-        await tester.pumpAndSettle();
+      for (final ago in [2, 6]) {
+        await log(ago, oats);
+        await log(ago, yogurt);
       }
-
+      await log(0, fruit);
+      await tester.pumpWidget(
+        TestApp.en(NutritionDayDetailScreen(initialDate: target)),
+      );
       Future<void> tap(Finder finder) async {
         await tester.ensureVisible(finder);
         await tester.tap(finder);
@@ -285,7 +267,8 @@ void main() {
       final shortcut = find.byKey(
         const Key('nutrition-diary-frequent-breakfast'),
       );
-      await waitFor(shortcut);
+      await tester.pumpAndSettle();
+      expect(shortcut, findsOneWidget);
       await tap(shortcut);
       await tap(find.text('2 days'));
       expect(find.text('Existing items will be kept.'), findsOneWidget);
@@ -304,23 +287,20 @@ void main() {
       await tester.enterText(find.byType(TextFormField).first, '12,5');
       await tester.pump();
       expect(find.text('48 kcal'), findsNWidgets(2));
-      await tester.runAsync(() async {
-        expect((await repo.getDayMeals(date(0))).single.items, hasLength(1));
-      });
+      expect((await repo.getDayMeals(date(0))).single.items, hasLength(1));
       await tester.ensureVisible(confirm);
       await tester.tap(confirm);
-      await waitFor(shortcut);
-      await tester.runAsync(() async {
-        final result = (await repo.getDayMeals(date(0))).single;
-        expect(result.log.mealType, 'breakfast');
-        expect(result.items.map((i) => i.foodNameSnapshot), ['Banana', 'Oats']);
-        expect(result.items.last.quantity, 12.5);
-        expect(result.items.last.snapshot.consumed.calories, 47.5);
-        expect(
-          (await repo.getDayMeals(date(2))).single.items.first.quantity,
-          100,
-        );
-      });
+      await tester.pumpAndSettle();
+      expect(shortcut, findsOneWidget);
+      final result = (await repo.getDayMeals(date(0))).single;
+      expect(result.log.mealType, 'breakfast');
+      expect(result.items.map((i) => i.foodNameSnapshot), ['Banana', 'Oats']);
+      expect(result.items.last.quantity, 12.5);
+      expect(result.items.last.snapshot.consumed.calories, 47.5);
+      expect(
+        (await repo.getDayMeals(date(2))).single.items.first.quantity,
+        100,
+      );
     },
   );
 }

@@ -2,24 +2,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-
 import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/sleep_monitor_session.dart';
 import 'package:workout_notes/models/sleep_monitor_state.dart';
 import 'package:workout_notes/screens/sleep/sleep_monitor_result_screen.dart';
 import 'package:workout_notes/screens/sleep/sleep_monitor_screen.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
-Widget _localized(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: child,
-);
+Widget _localized(Widget child) => TestApp(child);
 
 void main() {
-  setUpAll(initSqfliteFfiForTests);
-
   test('active elapsed time keeps advancing after the last native event', () {
     final now = DateTime.now();
     final state = SleepMonitorState(

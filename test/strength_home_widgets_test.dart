@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/strength_workout_summary.dart';
 import 'package:workout_notes/screens/strength/strength_home_screen.dart';
 import 'package:workout_notes/services/strength_routine_day_inference.dart';
 import 'package:workout_notes/services/strength_today_service.dart';
+import 'package:workout_notes/utils/date_utils.dart';
 import 'package:workout_notes/utils/run_progress_analytics.dart';
 import 'package:workout_notes/utils/strength_week_analytics.dart';
 import 'package:workout_notes/widgets/strength/home/strength_home_muscles_card.dart';
@@ -14,15 +14,12 @@ import 'package:workout_notes/widgets/strength/home/strength_home_today_card.dar
 import 'package:workout_notes/widgets/strength/home/strength_home_trends_card.dart';
 import 'package:workout_notes/widgets/strength/home/strength_home_week_card.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_home_fixtures.dart';
+import 'support/test_app.dart';
+import 'support/test_db.dart';
 
-Widget _app(Widget child) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('pt'),
-  home: Scaffold(body: SingleChildScrollView(child: child)),
-);
+Widget _app(Widget child) =>
+    TestApp.pt(Scaffold(body: SingleChildScrollView(child: child)));
 
 void _phone(WidgetTester tester) {
   tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -54,24 +51,12 @@ const _pushDay = StrengthRoutineDayInfo(
 );
 
 Future<void> _pumpHub(WidgetTester tester) async {
-  await tester.runAsync(() async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale('pt'),
-        home: StrengthHomeScreen(),
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    await tester.pump();
-  });
-  await tester.pump(const Duration(seconds: 1));
+  await tester.pumpWidget(const TestApp.pt(StrengthHomeScreen()));
+  await tester.pumpAndSettle();
 }
 
 void main() {
   setUpAll(() {
-    sqfliteFfiInit();
     Intl.defaultLocale = 'pt_BR';
   });
 
@@ -318,7 +303,7 @@ void main() {
     late Database db;
 
     setUp(() async {
-      db = await installAiTestDb();
+      db = await installTestDb();
       await seedStrengthCatalog(db);
       // These fixtures assert titles as seeded; skip the one-off inference.
       await db.insert('app_settings', {
@@ -327,7 +312,7 @@ void main() {
       });
     });
 
-    tearDown(uninstallAiTestDb);
+    tearDown(uninstallTestDb);
 
     testWidgets('empty state offers routines and a first workout', (
       tester,
@@ -346,46 +331,38 @@ void main() {
       tester,
     ) async {
       _phone(tester);
-      await tester.runAsync(() async {
-        await seedRoutine(
-          db,
-          id: 'ppl',
-          name: 'PPL',
-          days: [
-            (id: 'push', name: 'Push A'),
-            (id: 'legs-day', name: 'Legs A'),
-          ],
-        );
-        await seedRoutineExercise(
-          db,
-          id: 're1',
-          dayId: 'legs-day',
-          exerciseId: 'squat',
-        );
-        String day(int back) => DateTime.now()
-            .subtract(Duration(days: back))
-            .toIso8601String()
-            .substring(0, 10);
-        await seedWorkout(
-          db,
-          id: 'w1',
-          date: day(9),
-          routineId: 'ppl',
-          routineDayId: 'push',
-          feeling: 4,
-          sets: [
-            seedSet('bench', 100, 5),
-            seedSet('bench', 100, 5),
-            seedSet('squat', 100, 5),
-          ],
-        );
-        await seedWorkout(
-          db,
-          id: 'w2',
-          date: day(20),
-          sets: [seedSet('squat', 120, 5)],
-        );
-      });
+      await seedRoutine(
+        db,
+        id: 'ppl',
+        name: 'PPL',
+        days: [(id: 'push', name: 'Push A'), (id: 'legs-day', name: 'Legs A')],
+      );
+      await seedRoutineExercise(
+        db,
+        id: 're1',
+        dayId: 'legs-day',
+        exerciseId: 'squat',
+      );
+      String day(int back) => dateKey(addDays(DateTime.now(), -back));
+      await seedWorkout(
+        db,
+        id: 'w1',
+        date: day(9),
+        routineId: 'ppl',
+        routineDayId: 'push',
+        feeling: 4,
+        sets: [
+          seedSet('bench', 100, 5),
+          seedSet('bench', 100, 5),
+          seedSet('squat', 100, 5),
+        ],
+      );
+      await seedWorkout(
+        db,
+        id: 'w2',
+        date: day(20),
+        sets: [seedSet('squat', 120, 5)],
+      );
 
       await _pumpHub(tester);
 

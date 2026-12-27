@@ -459,7 +459,6 @@ void main() {
     ]);
     expect(summary.totalGainMeters, 420);
     expect(summary.runsWithData, 2);
-    expect(summary.avgGainPerRunMeters, 210);
     expect(summary.highest?.id, 'b');
     expect(RunCalendarStats.elevation(const []).hasData, isFalse);
   });

@@ -15,8 +15,6 @@ void main() {
   late Directory backupsDirectory;
   late ExportService service;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       'accent_color': 123,

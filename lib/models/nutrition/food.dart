@@ -10,6 +10,9 @@ class FoodSource {
   static const String aiVision = 'ai_vision';
   static const String aiCoach = 'ai_coach';
   static const String openFoodFacts = 'open_food_facts';
+
+  /// Local library entries are editable and survive backups even before use.
+  static const userCreated = {manual, aiVision, aiCoach};
 }
 
 class Food {
@@ -39,13 +42,7 @@ class Food {
     this.isFavorite,
   });
 
-  bool get isManual => source == FoodSource.manual;
-
-  /// Foods entered by the user, either directly or from a label photo.
-  bool get isUserCreated =>
-      source == FoodSource.manual ||
-      source == FoodSource.aiVision ||
-      source == FoodSource.aiCoach;
+  bool get isUserCreated => FoodSource.userCreated.contains(source);
 
   /// (source, externalId) pair used as the deduplication key for
   /// upserts and search-result merging.

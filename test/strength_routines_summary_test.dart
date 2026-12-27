@@ -4,18 +4,18 @@ import 'package:workout_notes/repositories/exercise_repository.dart';
 import 'package:workout_notes/repositories/routine_repository.dart';
 import 'package:workout_notes/utils/strength_routine_summary.dart';
 
-import 'support/ai_test_db.dart';
 import 'support/strength_routines_seed.dart';
+import 'support/test_db.dart';
 
 void main() {
   late Database db;
 
   setUp(() async {
-    db = await installAiTestDb();
+    db = await installTestDb();
     await seedStrengthRoutines(db);
   });
 
-  tearDown(() async => uninstallAiTestDb());
+  tearDown(uninstallTestDb);
 
   group('RoutineRepository.getRoutineSummaries', () {
     test('sizes days and routines in one batch', () async {

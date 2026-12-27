@@ -1,9 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
 import 'package:workout_notes/models/cardio_activity_type.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/models/run_review_draft.dart';
@@ -35,26 +32,11 @@ Map<String, dynamic> _treadmillSpool({
 };
 
 void main() {
-  late Database database;
-
-  setUpAll(initSqfliteFfiForTests);
-
-  setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 53,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
-  });
+  setUp(installTestDb);
 
   tearDown(() async {
     await IndoorTrackingService.instance.discard();
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
+    await uninstallTestDb();
   });
 
   group('indoor timer service', () {

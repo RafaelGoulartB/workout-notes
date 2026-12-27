@@ -188,10 +188,6 @@ class RunTtsService(private val context: Context) : RunSpeechOutput, TextToSpeec
 
     override fun playEarcon(earcon: RunEarcon, then: String?) {
         if (isShutDown) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            then?.let { speak(it) }
-            return
-        }
         onMain {
             if (isShutDown) return@onMain
             val track = try {

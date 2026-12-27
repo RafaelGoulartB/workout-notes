@@ -13,12 +13,6 @@ class RunLapLog {
 
   List<RunLap> get laps => List.unmodifiable(_laps);
 
-  void reset() {
-    _laps.clear();
-    _startDistance = 0;
-    _startMoving = 0;
-  }
-
   /// The lap in progress; before the first mark it spans the whole run.
   RunLap current({required double distanceMeters, required int movingSeconds}) {
     final distance = (distanceMeters - _startDistance).clamp(

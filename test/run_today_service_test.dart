@@ -295,8 +295,6 @@ void main() {
     late RunPlanRepository plans;
     late RunTodayService service;
 
-    setUpAll(initSqfliteFfiForTests);
-
     setUp(() async {
       database = await installTestDb();
       plans = RunPlanRepository();

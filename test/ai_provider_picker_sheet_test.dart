@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/ai_provider.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
 import 'package:workout_notes/widgets/ai/ai_provider_picker_sheet.dart';
+
+import 'support/test_app.dart';
 
 void main() {
   testWidgets('selects model and persists reasoning effort', (tester) async {
@@ -24,11 +25,8 @@ void main() {
     await notifier.setSelectedModel(provider.id, 'model-a');
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('pt'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
+      TestApp.pt(
+        Scaffold(
           body: Builder(
             builder: (context) => FilledButton(
               onPressed: () => showModalBottomSheet<void>(
@@ -92,12 +90,7 @@ void main() {
     await notifier.setProviderModels(provider.id, const ['model-a']);
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: AiProviderPickerSheet(notifier: notifier)),
-      ),
+      TestApp.en(Scaffold(body: AiProviderPickerSheet(notifier: notifier))),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Select a model'));

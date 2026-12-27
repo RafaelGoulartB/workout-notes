@@ -2,10 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
-
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/database/database_schema.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/models/run_plan.dart';
 import 'package:workout_notes/models/run_plan_workout.dart';
 import 'package:workout_notes/models/scheduled_run.dart';
@@ -17,6 +13,8 @@ import 'package:workout_notes/services/run_plan_coach.dart';
 import 'package:workout_notes/services/run_plan_composer.dart';
 import 'package:workout_notes/services/run_plan_templates.dart';
 import 'package:workout_notes/services/runner_strength_routine.dart';
+
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 /// A runner following a "Faster 5K" plan, as the app stores it: created by
@@ -25,25 +23,12 @@ void main() {
   late Database database;
   late RunPlanRepository plans;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
-    database = await databaseFactory.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 52,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: DatabaseSchema.onCreate,
-      ),
-    );
-    DatabaseHelper.overrideDatabase = database;
+    database = await installTestDb(seed: true);
     plans = RunPlanRepository();
   });
 
-  tearDown(() async {
-    DatabaseHelper.overrideDatabase = null;
-    await database.close();
-  });
+  tearDown(uninstallTestDb);
 
   DateTime monday(DateTime d) =>
       DateTime(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
@@ -255,53 +240,29 @@ void main() {
   });
 
   group('plan screen', () {
-    Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
-      late T result;
-      await tester.runAsync(() async {
-        result = await body();
-      });
-      return result;
-    }
-
     Future<void> pumpPlan(WidgetTester tester, String planId) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
-      await tester.runAsync(() async {
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('pt'),
-            home: RunPlanDetailScreen(planId: planId),
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        await tester.pump();
-      });
+      await tester.pumpWidget(TestApp.pt(RunPlanDetailScreen(planId: planId)));
+      await tester.pumpAndSettle();
     }
 
     testWidgets('a missed week shows the adjustment and applies it', (
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(tester, () async {
-        final plan = await followFiveK(weeksAgo: 2);
-        await runWeek(plan, 0);
-        return plan;
-      });
+      final plan = await followFiveK(weeksAgo: 2);
+      await runWeek(plan, 0);
       await pumpPlan(tester, plan.id);
 
       expect(find.text('Semana perdida — retomada mais leve'), findsOneWidget);
       expect(find.textContaining('Semana passada: '), findsOneWidget);
       expect(find.textContaining('O plano ganha 1 semana'), findsOneWidget);
 
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Aplicar ajuste'));
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        await tester.pump();
-      });
+      await tester.tap(find.text('Aplicar ajuste'));
+      await tester.pumpAndSettle();
       expect(find.text('Semana perdida — retomada mais leve'), findsNothing);
       expect(find.textContaining('Ajustado em'), findsOneWidget);
-      final log = await real(tester, () => plans.listAdaptations(plan.id));
+      final log = await plans.listAdaptations(plan.id);
       expect(log.single.applied, isTrue);
     });
 
@@ -309,7 +270,7 @@ void main() {
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final plan = await real(tester, () => followFiveK(weeksAgo: 14));
+      final plan = await followFiveK(weeksAgo: 14);
       await pumpPlan(tester, plan.id);
 
       // Ended by date, not fully done: an honest status, never "Seguindo".

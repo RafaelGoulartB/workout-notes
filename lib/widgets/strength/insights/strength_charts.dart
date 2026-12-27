@@ -1,203 +1,11 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:workout_notes/utils/progress_helpers.dart' show niceInterval;
 import 'package:workout_notes/utils/run_progress_analytics.dart';
 import 'package:workout_notes/utils/strength_insights_format.dart';
-import 'package:workout_notes/widgets/run/run_progress_charts.dart';
+import 'package:workout_notes/widgets/progress/activity_chart.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
-
-/// One bar: bottom [label], [value] and the multi-line [tooltip].
-class StrengthBarPoint {
-  final String label;
-  final double value;
-  final String tooltip;
-
-  const StrengthBarPoint({
-    required this.label,
-    required this.value,
-    required this.tooltip,
-  });
-}
-
-/// Bars over consecutive weeks/months, styled like the running charts. The
-/// last bar is the period in progress and is highlighted; [average] draws a
-/// dashed reference line whose legend is [averageLabel].
-class StrengthBarChart extends StatelessWidget {
-  final List<StrengthBarPoint> points;
-  final String unit;
-  final String emptyLabel;
-  final double? average;
-  final String? averageLabel;
-  final Color? color;
-
-  /// Whole-number axis (sessions, sets) instead of a rounded scale.
-  final bool integerAxis;
-
-  const StrengthBarChart({
-    super.key,
-    required this.points,
-    required this.unit,
-    required this.emptyLabel,
-    this.average,
-    this.averageLabel,
-    this.color,
-    this.integerAxis = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (!points.any((p) => p.value > 0)) {
-      return RunChartEmpty(label: emptyLabel);
-    }
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final barColor = color ?? colors.primary;
-
-    final maxValue = points.fold<double>(
-      0,
-      (a, p) => p.value > a ? p.value : a,
-    );
-    final maxY = integerAxis
-        ? (maxValue.ceil() + 1).toDouble().clamp(3.0, double.infinity)
-        : maxValue * 1.2;
-    final interval = integerAxis
-        ? (maxY > 8 ? 2.0 : 1.0)
-        : StrengthFormat.niceInterval(maxY);
-    final avg = average ?? 0;
-    final showAverage = avg > 0 && avg < maxY;
-    final averageColor = colors.tertiary;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RunChartUnit(unit),
-        SizedBox(
-          height: RunChartStyle.height,
-          child: BarChart(
-            BarChartData(
-              alignment: BarChartAlignment.spaceAround,
-              maxY: maxY,
-              minY: 0,
-              barTouchData: BarTouchData(
-                touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) => colors.surfaceContainerHighest,
-                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    if (groupIndex < 0 || groupIndex >= points.length) {
-                      return null;
-                    }
-                    return BarTooltipItem(
-                      points[groupIndex].tooltip,
-                      RunChartStyle.tooltip(theme),
-                    );
-                  },
-                ),
-              ),
-              extraLinesData: ExtraLinesData(
-                horizontalLines: [
-                  if (showAverage)
-                    HorizontalLine(
-                      y: avg,
-                      color: averageColor.withValues(alpha: 0.8),
-                      strokeWidth: 1.4,
-                      dashArray: const [5, 4],
-                    ),
-                ],
-              ),
-              titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 36,
-                    interval: interval,
-                    getTitlesWidget: (value, meta) {
-                      if (value <= 0 ||
-                          value >= maxY ||
-                          (integerAxis && value != value.roundToDouble())) {
-                        return const SizedBox.shrink();
-                      }
-                      return SideTitleWidget(
-                        meta: meta,
-                        space: 6,
-                        child: Text(
-                          StrengthFormat.axis(value),
-                          style: RunChartStyle.axis(theme),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 26,
-                    getTitlesWidget: (value, meta) {
-                      final i = value.round();
-                      if (!RunChartStyle.showBucketTick(i, points.length)) {
-                        return const SizedBox.shrink();
-                      }
-                      return SideTitleWidget(
-                        meta: meta,
-                        space: 6,
-                        fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
-                        child: Text(
-                          points[i].label,
-                          style: RunChartStyle.axis(theme),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
-              ),
-              borderData: FlBorderData(show: false),
-              barGroups: [
-                for (var i = 0; i < points.length; i++)
-                  BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: points[i].value,
-                        width: RunChartStyle.barWidth(points.length),
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(5),
-                        ),
-                        color: i == points.length - 1
-                            ? barColor
-                            : barColor.withValues(alpha: 0.5),
-                        backDrawRodData: BackgroundBarChartRodData(
-                          show: true,
-                          toY: maxY,
-                          color: RunChartStyle.track(colors),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (showAverage && averageLabel != null) ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: AppLegendItem(
-              color: averageColor,
-              label: averageLabel!,
-              dashed: true,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
 
 /// One point of a [StrengthTrendChart].
 class StrengthTrendPoint {
@@ -248,7 +56,7 @@ class StrengthTrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (points.length < 2) return RunChartEmpty(label: emptyLabel);
+    if (points.length < 2) return ChartEmpty(label: emptyLabel);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final locale = Localizations.localeOf(context).toString();
@@ -285,7 +93,7 @@ class StrengthTrendChart extends StatelessWidget {
     var minY = fixedMin ?? (zeroBased ? 0.0 : (lo - pad).clamp(0.0, hi));
     var maxY = fixedMax ?? hi + pad;
     if (maxY <= minY) maxY = minY + 1;
-    final interval = StrengthFormat.niceInterval(maxY - minY);
+    final interval = niceInterval(maxY - minY, lines: 4, minStep: 0);
     // Start on a gridline so labels read round.
     if (fixedMin == null && !zeroBased) {
       minY = (minY / interval).floor() * interval;
@@ -297,9 +105,9 @@ class StrengthTrendChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RunChartUnit(unit),
+        ChartUnit(unit),
         SizedBox(
-          height: RunChartStyle.height,
+          height: ActivityChartStyle.height,
           child: LineChart(
             LineChartData(
               minX: -xPad,
@@ -317,7 +125,7 @@ class StrengthTrendChart extends StatelessWidget {
                     if (i < 0 || i >= points.length) return null;
                     return LineTooltipItem(
                       points[i].tooltip,
-                      RunChartStyle.tooltip(theme),
+                      ActivityChartStyle.tooltip(theme),
                     );
                   }).toList(),
                 ),
@@ -326,12 +134,13 @@ class StrengthTrendChart extends StatelessWidget {
                 show: true,
                 drawVerticalLine: false,
                 horizontalInterval: interval,
-                getDrawingHorizontalLine: (_) => RunChartStyle.gridLine(colors),
+                getDrawingHorizontalLine: (_) =>
+                    ActivityChartStyle.gridLine(colors),
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                topTitles: RunChartStyle.noSideTitles.topTitles,
-                rightTitles: RunChartStyle.noSideTitles.rightTitles,
+                topTitles: ActivityChartStyle.noSideTitles.topTitles,
+                rightTitles: ActivityChartStyle.noSideTitles.rightTitles,
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -346,7 +155,7 @@ class StrengthTrendChart extends StatelessWidget {
                         space: 6,
                         child: Text(
                           StrengthFormat.axis(value),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },
@@ -370,7 +179,7 @@ class StrengthTrendChart extends StatelessWidget {
                         fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                         child: Text(
                           dateFormat.format(date),
-                          style: RunChartStyle.axis(theme),
+                          style: ActivityChartStyle.axis(theme),
                         ),
                       );
                     },

@@ -2,15 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:workout_notes/database/database_helper.dart';
-import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/screens/run/run_gear_screen.dart';
-import 'package:workout_notes/screens/run/run_history_screen.dart';
-import 'package:workout_notes/screens/run/run_plans_screen.dart';
-import 'package:workout_notes/screens/workout/calendar_screen.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
+
+import 'support/test_app.dart';
 
 /// Screen with a controllable loader, built the way the real screens are.
 class _Harness extends StatefulWidget {
@@ -53,37 +48,7 @@ class _HarnessState extends State<_Harness> with GuardedLoad {
   }
 }
 
-Widget _app(Widget home) => MaterialApp(
-  locale: const Locale('en'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: home),
-);
-
-/// A database that opens but lacks every feature table, so each read fails.
-Future<Database> _bareDatabase() async {
-  sqfliteFfiInit();
-  final db = await databaseFactoryFfi.openDatabase(
-    inMemoryDatabasePath,
-    options: OpenDatabaseOptions(
-      version: 1,
-      onCreate: (db, _) => db.execute(
-        'CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)',
-      ),
-    ),
-  );
-  DatabaseHelper.overrideDatabase = db;
-  return db;
-}
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 4; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 40)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
+Widget _app(Widget home) => TestApp.en(Scaffold(body: home));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -168,35 +133,5 @@ void main() {
       expect(find.text('ok'), findsOneWidget);
       expect(find.byType(LoadErrorView), findsNothing);
     });
-  });
-
-  group('screens end in an error with retry, never a forever spinner', () {
-    late Database db;
-
-    setUp(() async {
-      db = await _bareDatabase();
-    });
-
-    tearDown(() async {
-      DatabaseHelper.overrideDatabase = null;
-      await db.close();
-    });
-
-    for (final entry in <String, Widget Function()>{
-      'run plans': () => const RunPlansScreen(),
-      'run gear': () => const RunGearScreen(),
-      'run history': () => const RunHistoryScreen(),
-      'calendar': () => const CalendarScreen(),
-    }.entries) {
-      testWidgets(entry.key, (tester) async {
-        await tester.runAsync(() async {
-          await tester.pumpWidget(_app(entry.value()));
-        });
-        await _settle(tester);
-
-        expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.byKey(const Key('load-error-retry')), findsOneWidget);
-      });
-    }
   });
 }

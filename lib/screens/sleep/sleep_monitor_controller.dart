@@ -81,7 +81,6 @@ class SleepMonitorController extends ChangeNotifier {
   VoidCallback? onAlarmResultReady;
 
   SleepMonitorState get state => service.state;
-  TimeOfDay get selectedTime => _selectedTime;
   SleepMonitoringMode get selectedMode => _selectedMode;
   int get globalMaxSnoozes => _globalMaxSnoozes;
   bool get globalSnoozeEnabled => _globalSnoozeEnabled;

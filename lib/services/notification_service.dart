@@ -18,10 +18,10 @@ import 'package:workout_notes/utils/duration_format.dart';
 /// settings screen asks for the permission). Settings are cached from the
 /// database at that point and can be refreshed via [loadSettings].
 class NotificationService {
-  static final NotificationService _instance = NotificationService._();
-  static NotificationService get instance => _instance;
+  static final instance = NotificationService();
 
-  NotificationService._();
+  @visibleForTesting
+  NotificationService();
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -95,19 +95,13 @@ class NotificationService {
   /// Initialize the plugin and create notification channels. Concurrent
   /// callers share one run; a failed run can be retried.
   Future<void> init() {
-    final running = _initFuture;
-    if (running != null) return running;
-    final future = _initialize();
-    _initFuture = future;
-    future.catchError((Object _) {
-      if (identical(_initFuture, future)) _initFuture = null;
+    if (_initialized) return Future.value();
+    return _initFuture ??= _initialize().whenComplete(() {
+      _initFuture = null;
     });
-    return future;
   }
 
   Future<void> _initialize() async {
-    if (_initialized) return;
-
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
@@ -148,7 +142,7 @@ class NotificationService {
 
   Future<void> _readSettings() async {
     final settingsRepo = DatabaseHelper.instance.settingsRepo;
-    final settings = await settingsRepo.getAllSettings();
+    final settings = await settingsRepo.getSettings();
 
     _restEnabled = settings['notification_rest_timer_enabled'] != 'false';
     _restSound = settings['notification_rest_timer_sound'] != 'false';
@@ -261,7 +255,7 @@ class NotificationService {
     await _plugin.show(
       id: _restTimerId,
       title: _loc.notificationRestTimerTitle,
-      body: _formatCountdown(remainingSeconds),
+      body: DurationFormat.mmss(remainingSeconds),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _restProgressChannelId,
@@ -418,11 +412,4 @@ class NotificationService {
       // Cancelling a notification that is gone or unsupported is harmless.
     }
   }
-
-  // Helpers
-
-  String _formatCountdown(int seconds) => DurationFormat.mmss(seconds);
-
-  @override
-  String toString() => 'NotificationService(initialized: $_initialized)';
 }

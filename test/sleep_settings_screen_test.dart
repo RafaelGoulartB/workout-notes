@@ -18,6 +18,7 @@ import 'package:workout_notes/services/sleep_mission_service.dart';
 import 'package:workout_notes/services/traditional_alarm_service.dart';
 import 'package:workout_notes/widgets/settings/settings.dart';
 
+import 'support/test_app.dart';
 import 'support/test_db.dart';
 
 const _sleepChannel = MethodChannel('workout_notes/sleep_monitor/methods');
@@ -49,12 +50,8 @@ class _FakeFilePicker extends FilePickerPlatform {
   }
 }
 
-Widget _app({String locale = 'en'}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: const SleepSettingsScreen(),
-);
+Widget _app({String locale = 'en'}) =>
+    TestApp(const SleepSettingsScreen(), locale: Locale(locale));
 
 /// Lets real async work (sqflite and file IO) finish between pumps.
 Future<void> _settle(WidgetTester tester, [int rounds = 8]) async {
@@ -133,8 +130,6 @@ void main() {
     });
   }
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await installTestDb();
@@ -175,14 +170,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 460));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        const MaterialApp(
-          locale: Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: AppSettingsScreen(),
-        ),
-      );
+      await tester.pumpWidget(const TestApp.en(AppSettingsScreen()));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'alarme');
       await tester.pumpAndSettle();

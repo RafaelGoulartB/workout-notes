@@ -14,8 +14,6 @@ void main() {
   late Database database;
   late NutritionRepository repository;
 
-  setUpAll(initSqfliteFfiForTests);
-
   setUp(() async {
     database = await installTestDb(seedMealTypes: true);
     repository = NutritionRepository();
@@ -183,15 +181,16 @@ void main() {
           ),
         ];
 
-        final preview = await repository.previewSavedMealTotals(
+        final preview = await repository.previewSavedMealNutrition(
           portions: 1,
           items: drafts,
         );
         // 3 × 80 g yogurt = 2.4 × its 100 g values, plus 50 g oats.
-        expect(preview!.calories, closeTo(530, 0.001));
-        expect(preview.proteinG, closeTo(28, 0.001));
-        expect(preview.carbsG, closeTo(56, 0.001));
-        expect(preview.fatG, closeTo(14, 0.001));
+        expect(preview.byItem.map((v) => v?.calories), [480, 50]);
+        expect(preview.totals!.calories, closeTo(530, 0.001));
+        expect(preview.totals!.proteinG, closeTo(28, 0.001));
+        expect(preview.totals!.carbsG, closeTo(56, 0.001));
+        expect(preview.totals!.fatG, closeTo(14, 0.001));
 
         final saved = await repository.saveSavedMeal(
           name: 'Iogurte com aveia',
@@ -200,10 +199,7 @@ void main() {
         final loaded = await repository.getSavedMeal(saved.id);
         expect(loaded!.items.first.servingLabel, 'Pote grande');
         expect(loaded.items.first.servingGramsEquivalent, 80);
-        expect(loaded.totals!.calories, closeTo(530, 0.001));
-        expect(loaded.totals!.proteinG, closeTo(28, 0.001));
-        expect(loaded.totals!.carbsG, closeTo(56, 0.001));
-        expect(loaded.totals!.fatG, closeTo(14, 0.001));
+        expect(loaded.totals!.toMap(), preview.totals!.toMap());
 
         final result = await repository.addSavedMealToDate(
           date: '2026-08-10',
@@ -349,88 +345,40 @@ void main() {
     });
 
     test(
-      'previewSavedMealTotals returns live totals for unsaved drafts',
+      'preview preserves unresolved slots and scales usable ingredients',
       () async {
-        final rice = await createFood(
-          'Arroz',
-          calories: 130,
-          protein: 0,
-          carbs: 28,
-          fat: 0,
+        const missing = SavedMealItemDraft(
+          foodNameSnapshot: 'Invisível',
+          quantity: 100,
+          unit: 'g',
         );
-        final chicken = await createFood(
-          'Frango',
-          calories: 165,
-          protein: 31,
-          fat: 3.6,
+        final rice = await createFood('Arroz', calories: 130);
+        final item = SavedMealItemDraft(
+          foodId: rice.id,
+          foodVariantId: (await variantOf(rice)).id,
+          foodNameSnapshot: rice.name,
+          quantity: 100,
+          unit: 'g',
         );
-        // Mirror the editor's in-memory drafts: no id, no
-        // persisted saved_meal row.
-        final totals = await repository.previewSavedMealTotals(
-          portions: 1,
-          items: [
-            SavedMealItemDraft(
-              foodId: rice.id,
-              foodVariantId: (await variantOf(rice)).id,
-              foodNameSnapshot: rice.name,
-              quantity: 200,
-              unit: 'g',
-            ),
-            SavedMealItemDraft(
-              foodId: chicken.id,
-              foodVariantId: (await variantOf(chicken)).id,
-              foodNameSnapshot: chicken.name,
-              quantity: 150,
-              unit: 'g',
-            ),
-          ],
+        for (final items in [
+          <SavedMealItemDraft>[],
+          [missing],
+        ]) {
+          final preview = await repository.previewSavedMealNutrition(
+            items: items,
+            portions: 2,
+          );
+          expect(preview.totals, isNull);
+          expect(preview.byItem, hasLength(items.length));
+        }
+        final mixed = await repository.previewSavedMealNutrition(
+          items: [missing, item],
+          portions: 2,
         );
-        expect(totals, isNotNull);
-        // 200 g rice (2 × 130 kcal, 2 × 28 g carbs) + 150 g chicken
-        // (1.5 × 165 kcal, 1.5 × 31 g protein, 1.5 × 3.6 g fat, plus
-        // the default 10 g carbs per 100 g of frango).
-        expect(totals!.calories, closeTo(260 + 247.5, 0.01));
-        expect(totals.carbsG, closeTo(56 + 15, 0.01));
-        expect(totals.proteinG, closeTo(46.5, 0.01));
-        expect(totals.fatG, closeTo(5.4, 0.01));
+        expect(mixed.byItem.map((v) => v?.calories), [null, 260]);
+        expect(mixed.totals!.calories, 260);
       },
     );
-
-    test('previewSavedMealTotals scales drafts by portions and returns null '
-        'when no item resolves', () async {
-      final rice = await createFood('Arroz', calories: 130);
-      // Empty list -> null totals.
-      expect(
-        await repository.previewSavedMealTotals(portions: 2, items: const []),
-        isNull,
-      );
-      // Items without a food/variant id contribute nothing -> null.
-      final totals = await repository.previewSavedMealTotals(
-        portions: 2,
-        items: [
-          const SavedMealItemDraft(
-            foodNameSnapshot: 'Invisível',
-            quantity: 100,
-            unit: 'g',
-          ),
-        ],
-      );
-      expect(totals, isNull);
-      // Portions multiplier still applies when an item resolves.
-      final scaled = await repository.previewSavedMealTotals(
-        portions: 2,
-        items: [
-          SavedMealItemDraft(
-            foodId: rice.id,
-            foodVariantId: (await variantOf(rice)).id,
-            foodNameSnapshot: rice.name,
-            quantity: 100,
-            unit: 'g',
-          ),
-        ],
-      );
-      expect(scaled!.calories, closeTo(260, 0.01));
-    });
 
     test('validates name and portions', () async {
       await expectLater(
@@ -535,7 +483,7 @@ void main() {
           target.single.items.first.snapshotJson,
           items.first.snapshotJson,
         );
-        expect(target.single.items.first.calories, 90);
+        expect(target.single.items.first.values.calories, 90);
       },
     );
 
@@ -785,7 +733,7 @@ void main() {
         expect(day.single.log.name, 'Almoço');
         expect(day.single.log.mealType, 'lunch');
         expect(day.single.items, hasLength(1));
-        expect(day.single.items.first.calories, 260);
+        expect(day.single.items.first.values.calories, 260);
       },
     );
 

@@ -1,4 +1,5 @@
 import 'package:workout_notes/models/nutrition/food.dart';
+import 'package:workout_notes/models/nutrition/food_lookup.dart';
 import 'package:workout_notes/models/nutrition/food_serving.dart';
 import 'package:workout_notes/models/nutrition/food_variant.dart';
 import 'package:workout_notes/utils/nutrition_conversion.dart';
@@ -37,4 +38,13 @@ class NutritionSelection {
     this.mealType,
     this.mealName,
   });
+
+  factory NutritionSelection.fromDetails(FoodWithDetails details) {
+    final variant = details.primaryVariant;
+    return NutritionSelection(
+      food: details.food,
+      primaryVariant: variant,
+      servings: details.servings[variant?.id] ?? const [],
+    );
+  }
 }

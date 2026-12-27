@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
 import 'package:workout_notes/utils/run_formatters.dart';
 import 'package:workout_notes/utils/strength_insights_calculator.dart';
+import 'package:workout_notes/widgets/progress/period_bar_chart.dart';
 import 'package:workout_notes/widgets/run/insights/run_insight_card.dart';
 import 'package:workout_notes/widgets/strength/insights/strength_charts.dart';
 import 'package:workout_notes/widgets/strength/insights/strength_heatmap.dart';
@@ -77,39 +78,39 @@ class StrengthWeeklySessionsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
-    final locale = Localizations.localeOf(context).toString();
+    final labels = PeriodLabels.of(context);
     final weeks = StrengthInsightsCalculator.weeklySessions(
       data.workouts,
       data.today,
     );
-    final finished = weeks.sublist(0, weeks.length - 1);
-    final average =
-        finished.fold<int>(0, (a, b) => a + b.sessions) / finished.length;
+    final average = averageCompletedPeriods(
+      weeks,
+      (w) => w.sessions.toDouble(),
+    );
 
     return RunInsightCard(
       icon: Icons.event_repeat_rounded,
       title: loc.strengthInsightsWeeklyTitle,
       subtitle: loc.strengthInsightsWeeklySubtitle,
       info: loc.strengthInsightsWeeklyInfo,
-      child: StrengthBarChart(
+      child: PeriodBarChart(
+        items: weeks,
         unit: loc.strengthInsightsMetricSessions,
         emptyLabel: loc.strengthInsightsMuscleEmpty,
-        integerAxis: true,
+        scale: BarScale.strengthCount,
         color: Theme.of(context).colorScheme.secondary,
+        valueOf: (w) => w.sessions.toDouble(),
+        labelOf: (w) => labels.label(w.start, monthly: false),
+        tooltipOf: (w) => [
+          labels.heading(w.start, monthly: false),
+          loc.strengthInsightsSessionsCount(w.sessions),
+        ].join('\n'),
         average: average,
-        averageLabel: loc.strengthInsightsWeeklyAverage(
-          RunFormatters.decimal(average, 1),
-        ),
-        points: [
-          for (final w in weeks)
-            StrengthBarPoint(
-              label: w.label(locale),
-              value: w.sessions.toDouble(),
-              tooltip:
-                  '${loc.runStatsChartTooltipWeek(DateFormat.MMMd(locale).format(w.start))}\n'
-                  '${loc.strengthInsightsSessionsCount(w.sessions)}',
-            ),
-        ],
+        averageLabel: average == null
+            ? null
+            : loc.strengthInsightsWeeklyAverage(
+                RunFormatters.decimal(average, 1),
+              ),
       ),
     );
   }
