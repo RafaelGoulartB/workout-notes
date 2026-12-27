@@ -1,10 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 import 'package:workout_notes/models/ai_tool_domain.dart';
-import 'package:workout_notes/repositories/goal_repository.dart';
 import 'package:workout_notes/services/ai_goal_tool_service.dart';
 import 'package:workout_notes/services/ai_nutrition_tool_service.dart';
 import 'package:workout_notes/services/ai_planning_tool_service.dart';
@@ -31,26 +28,13 @@ import 'package:workout_notes/services/ai_workout_tool_service.dart';
 /// The model picks tools by their descriptions; there is no keyword routing.
 /// Proposal tools live in `AiProposalService`, not here.
 class AiToolRegistry {
-  final DatabaseHelper db;
-  final GoalRepository goalRepo;
-  final AiGoalToolService goals;
-  final AiWellnessAnalyticsService wellness;
-  final AiNutritionToolService nutrition;
-  final AiSleepToolService sleep;
-  final AiWorkoutToolService workouts;
-  final AiRunToolService runs;
-  final AiPlanningToolService planning;
-  final AiProfileToolService profile;
-
   late final List<AiToolSpec> _specs;
   late final Map<String, AiToolSpec> _specsByName;
   final Map<String, List<Map<String, dynamic>>> _schemaCache = {};
-  final Map<String, int> _schemaLengthCache = {};
 
   AiToolRegistry({
     DatabaseHelper? db,
     DateTime Function()? now,
-    GoalRepository? goalRepo,
     AiGoalToolService? goals,
     AiWellnessAnalyticsService? wellness,
     AiNutritionToolService? nutrition,
@@ -59,27 +43,16 @@ class AiToolRegistry {
     AiRunToolService? runs,
     AiPlanningToolService? planning,
     AiProfileToolService? profile,
-  }) : db = db ?? DatabaseHelper.instance,
-       goalRepo = goalRepo ?? (db ?? DatabaseHelper.instance).goalRepo,
-       goals = goals ?? AiGoalToolService(db: db),
-       wellness = wellness ?? AiWellnessAnalyticsService(db: db, now: now),
-       nutrition = nutrition ?? AiNutritionToolService(db: db, now: now),
-       sleep = sleep ?? AiSleepToolService(db: db, now: now),
-       workouts = workouts ?? AiWorkoutToolService(db: db, now: now),
-       runs = runs ?? AiRunToolService(db: db, now: now),
-       planning = planning ?? AiPlanningToolService(db: db, now: now),
-       profile = profile ?? AiProfileToolService(db: db, now: now) {
+  }) {
     final deps = AiToolDeps(
-      db: this.db,
-      goalRepo: this.goalRepo,
-      goals: this.goals,
-      wellness: this.wellness,
-      nutrition: this.nutrition,
-      sleep: this.sleep,
-      workouts: this.workouts,
-      runs: this.runs,
-      planning: this.planning,
-      profile: this.profile,
+      goals: goals ?? AiGoalToolService(db: db),
+      wellness: wellness ?? AiWellnessAnalyticsService(db: db, now: now),
+      nutrition: nutrition ?? AiNutritionToolService(db: db, now: now),
+      sleep: sleep ?? AiSleepToolService(db: db, now: now),
+      workouts: workouts ?? AiWorkoutToolService(db: db, now: now),
+      runs: runs ?? AiRunToolService(db: db, now: now),
+      planning: planning ?? AiPlanningToolService(db: db, now: now),
+      profile: profile ?? AiProfileToolService(db: db, now: now),
     );
     // Order is part of the contract: the catalog must stay byte-stable so the
     // provider's prompt cache keeps working.
@@ -111,13 +84,6 @@ class AiToolRegistry {
           for (final spec in _specs)
             if (domains == null || domains.contains(spec.domain)) spec.schema,
         ]),
-      );
-
-  /// Length of the JSON encoding of [readToolsSchema], measured once.
-  int readToolsSchemaCharacters({Set<AiToolDomain>? domains}) =>
-      _schemaLengthCache.putIfAbsent(
-        _domainKey(domains),
-        () => jsonEncode(readToolsSchema(domains: domains)).length,
       );
 
   static String _domainKey(Set<AiToolDomain>? domains) => domains == null

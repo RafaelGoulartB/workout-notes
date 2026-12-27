@@ -11,8 +11,6 @@ class WorkoutVolumeComparisons {
     this.categories = const [],
   });
 
-  static const empty = WorkoutVolumeComparisons();
-
   /// The current side comes from the in-memory sets (every non-warm-up set
   /// with a weight and reps, done or not); [lastVolumes] is the previous
   /// finished session's completed volume per exercise id (see

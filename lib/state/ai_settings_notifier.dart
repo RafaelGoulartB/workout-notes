@@ -41,7 +41,6 @@ class AiSettingsNotifier extends ChangeNotifier {
   final AiService service;
 
   AiSettings _settings = const AiSettings();
-  bool _loaded = false;
 
   AiSettingsNotifier({
     required this.prefs,
@@ -56,7 +55,6 @@ class AiSettingsNotifier extends ChangeNotifier {
   /// preference that drives the UI locale. It also sets the reply language.
   String get appLanguageCode =>
       AppLocale.languageCode(prefs.getString('app_locale'));
-  bool get isLoaded => _loaded;
   bool get isConfigured => _settings.isConfigured;
   AiProvider? get activeProvider => _settings.activeProvider;
   String get customInstructions => _settings.customInstructions;
@@ -109,7 +107,6 @@ class AiSettingsNotifier extends ChangeNotifier {
     );
 
     await _migrateLegacyToken(providers);
-    _loaded = true;
     notifyListeners();
   }
 

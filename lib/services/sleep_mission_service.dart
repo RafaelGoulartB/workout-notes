@@ -12,11 +12,9 @@ class SleepMissionService extends ChangeNotifier {
   final SettingsRepository _settings;
   SleepMissionConfig _config = const SleepMissionConfig.empty();
   SleepMonitoringMode _lastMode = SleepMonitoringMode.alarmWithoutMission;
-  bool _loaded = false;
 
   SleepMissionConfig get config => _config;
   SleepMonitoringMode get lastMode => _lastMode;
-  bool get isLoaded => _loaded;
 
   Future<void> load() async {
     final values = await _settings.getAllSettings();
@@ -25,7 +23,6 @@ class SleepMissionService extends ChangeNotifier {
       (mode) => mode.wireValue == values['sleep_monitor_default_mode'],
       orElse: () => SleepMonitoringMode.alarmWithoutMission,
     );
-    _loaded = true;
     notifyListeners();
   }
 
@@ -50,7 +47,6 @@ class SleepMissionService extends ChangeNotifier {
       await _settings.setSetting(entry.key, entry.value);
     }
     _config = config;
-    _loaded = true;
     notifyListeners();
   }
 

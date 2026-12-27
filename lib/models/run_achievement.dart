@@ -42,8 +42,6 @@ class RunAchievementCategory {
   final List<RunAchievementPlacement> placements;
 
   const RunAchievementCategory({required this.kind, required this.placements});
-
-  bool get isEmpty => placements.isEmpty;
 }
 
 /// Full all-time board + per-activity medal lookup for list badges.

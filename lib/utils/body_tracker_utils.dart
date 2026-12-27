@@ -31,28 +31,6 @@ String formatDate(String dateStr) {
   }
 }
 
-/// Computes a "nice" interval for chart grid lines based on the data range.
-double niceInterval(double range) {
-  if (range <= 0) return 1;
-  final rough = range / 4;
-  double magnitude = 1;
-  double temp = rough;
-  while (temp >= 10) {
-    temp /= 10;
-    magnitude *= 10;
-  }
-  while (temp < 1) {
-    temp *= 10;
-    magnitude /= 10;
-  }
-  if (temp <= 1) temp = 1;
-  if (temp <= 2) temp = 2;
-  if (temp <= 5) temp = 5;
-  if (temp <= 10) temp = 10;
-  final result = temp * magnitude;
-  return result < 0.5 ? 0.5 : result;
-}
-
 /// Returns the localized display name for a measurement type ID.
 String typeName(String typeId, BuildContext context) {
   final loc = AppLocalizations.of(context)!;

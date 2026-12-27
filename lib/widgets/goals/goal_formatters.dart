@@ -55,14 +55,6 @@ class GoalFormatters {
     }
   }
 
-  /// Period label (e.g. "Semana" / "Mês" / "Week" / "Month").
-  static String periodLabel(GoalPeriod period, {required bool isPortuguese}) {
-    if (isPortuguese) {
-      return period == GoalPeriod.weekly ? 'Semanal' : 'Mensal';
-    }
-    return period == GoalPeriod.weekly ? 'Weekly' : 'Monthly';
-  }
-
   /// Period range label (e.g. "01–07 Jun" or "Junho 2026").
   static String periodRangeLabel(
     GoalPeriod period,

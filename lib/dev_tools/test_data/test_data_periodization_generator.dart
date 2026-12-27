@@ -7,18 +7,6 @@ import 'package:workout_notes/models/periodization_plan.dart';
 import 'package:workout_notes/models/periodization_target.dart';
 import 'package:workout_notes/utils/date_utils.dart';
 
-class PeriodizationGenerationResult {
-  final int plans;
-  final int phases;
-  final int checkins;
-
-  const PeriodizationGenerationResult({
-    required this.plans,
-    required this.phases,
-    required this.checkins,
-  });
-}
-
 /// Generates two complementary, realistic periodization stories.
 ///
 /// The first plan is a completed strength cycle. The second is a current
@@ -30,7 +18,7 @@ class TestDataPeriodizationGenerator {
 
   TestDataPeriodizationGenerator(this.context);
 
-  Future<PeriodizationGenerationResult> generate() async {
+  Future<int> generate() async {
     final today = dayOf(context.now);
     final routineRows = await context.database.query(
       'routines',
@@ -257,21 +245,14 @@ class TestDataPeriodizationGenerator {
       ],
     );
 
-    var phases = 0;
-    var checkins = 0;
-    for (final plan in [completed, active]) {
-      final result = await _insertPlan(plan, routineIds, today);
-      phases += result.$1;
-      checkins += result.$2;
+    final plans = [completed, active];
+    for (final plan in plans) {
+      await _insertPlan(plan, routineIds, today);
     }
-    return PeriodizationGenerationResult(
-      plans: 2,
-      phases: phases,
-      checkins: checkins,
-    );
+    return plans.length;
   }
 
-  Future<(int, int)> _insertPlan(
+  Future<void> _insertPlan(
     _PlanSeed seed,
     List<String> routineIds,
     DateTime today,
@@ -292,7 +273,6 @@ class TestDataPeriodizationGenerator {
     );
     await context.database.insert('periodization_plans', plan.toMap());
 
-    var checkinCount = 0;
     for (var index = 0; index < seed.phases.length; index++) {
       final phaseSeed = seed.phases[index];
       final phase = PeriodizationPhase(
@@ -335,9 +315,8 @@ class TestDataPeriodizationGenerator {
       for (final target in targets) {
         await context.database.insert('phase_targets', target.toMap());
       }
-      checkinCount += await _insertCheckins(phase, targets, today);
+      await _insertCheckins(phase, targets, today);
     }
-    return (seed.phases.length, checkinCount);
   }
 
   PeriodizationTarget _materializeTarget(
@@ -369,7 +348,7 @@ class TestDataPeriodizationGenerator {
     return [routineIds[routineIndex]];
   }
 
-  Future<int> _insertCheckins(
+  Future<void> _insertCheckins(
     PeriodizationPhase phase,
     List<PeriodizationTarget> targets,
     DateTime today,
@@ -449,7 +428,6 @@ class TestDataPeriodizationGenerator {
       count++;
       weekStart = weekStart.add(const Duration(days: 7));
     }
-    return count;
   }
 
   String _checkinNote(String? templateKey, int week) => switch (templateKey) {

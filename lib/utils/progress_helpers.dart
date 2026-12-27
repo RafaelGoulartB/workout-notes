@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
 
 /// Shared helper functions used across progress chart widgets.
@@ -33,9 +32,4 @@ String formatVolume(double v) {
   if (v >= 1000000) return '${AppNumberFormat.decimal(v / 1000000, 1)}M';
   if (v >= 1000) return '${AppNumberFormat.decimal(v / 1000, 1)}k';
   return AppNumberFormat.decimal(v, 0);
-}
-
-String weekLabel(DateTime date, String prefix) {
-  final week = DateFormat('w', Intl.defaultLocale).format(date);
-  return '$prefix$week';
 }

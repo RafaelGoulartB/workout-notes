@@ -85,12 +85,6 @@ abstract final class AiToolMath {
     return AiDateWindow(addDays(last, -(length - 1)), last);
   }
 
-  /// Rounds to one decimal place.
-  static double round1(double value) => (value * 10).round() / 10;
-
-  static double? round1OrNull(double? value) =>
-      value == null ? null : round1(value);
-
   static double? average(Iterable<double> values) {
     if (values.isEmpty) return null;
     return values.reduce((a, b) => a + b) / values.length;
@@ -101,22 +95,6 @@ abstract final class AiToolMath {
 
   static double? maximum(Iterable<double> values) =>
       values.isEmpty ? null : values.reduce(math.max);
-
-  /// Least-squares slope of [values] against their index (units per step), or
-  /// null with fewer than 2 points.
-  static double? slope(List<double> values) {
-    final n = values.length;
-    if (n < 2) return null;
-    final meanX = (n - 1) / 2;
-    final meanY = values.reduce((a, b) => a + b) / n;
-    var numerator = 0.0;
-    var denominator = 0.0;
-    for (var i = 0; i < n; i++) {
-      numerator += (i - meanX) * (values[i] - meanY);
-      denominator += (i - meanX) * (i - meanX);
-    }
-    return denominator == 0 ? null : numerator / denominator;
-  }
 
   /// Least-squares slope of `y` against `x` for [points] given as (x, y), or
   /// null with fewer than 2 distinct x values.
@@ -171,9 +149,6 @@ abstract final class AiToolMath {
     if (from == null || to == null || from <= 0) return null;
     return (to - from) / from * 100;
   }
-
-  /// A time-bound value as `int` when it is whole, `null` otherwise.
-  static int? asInt(Object? value) => (value as num?)?.toInt();
 
   static double? asDouble(Object? value) => (value as num?)?.toDouble();
 }

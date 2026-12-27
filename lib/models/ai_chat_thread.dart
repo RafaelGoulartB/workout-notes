@@ -56,16 +56,6 @@ class AiChatThread {
     );
   }
 
-  Map<String, dynamic> toRow() => {
-    'id': id,
-    'title': title,
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-    'last_message_preview': lastMessagePreview,
-    'archived': archived ? 1 : 0,
-    'is_pinned': isPinned ? 1 : 0,
-  };
-
   static AiChatThread fromRow(Map<String, dynamic> row) {
     return AiChatThread(
       id: row['id'] as String,

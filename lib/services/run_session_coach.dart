@@ -33,11 +33,7 @@ class RunSessionCoach extends ChangeNotifier {
 
   RunVoiceSettings get settings => _settings;
   bool get intervalsOn => _intervalsOn;
-  RunSessionGoal get goal => _goal;
   bool get isActive => _active;
-
-  /// The planned session being executed, if any.
-  RunPlanWorkout? get planWorkout => _planWorkout;
 
   /// True while a structured plan session drives the cues.
   bool get hasPlan =>

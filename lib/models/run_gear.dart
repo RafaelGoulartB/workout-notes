@@ -68,32 +68,6 @@ class RunGear {
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
-
-  RunGear copyWith({
-    String? name,
-    String? brand,
-    String? notes,
-    double? initialDistanceMeters,
-    double? retireDistanceMeters,
-    bool? isDefault,
-    DateTime? retiredAt,
-    bool clearRetired = false,
-    DateTime? updatedAt,
-  }) {
-    return RunGear(
-      id: id,
-      name: name ?? this.name,
-      brand: brand ?? this.brand,
-      notes: notes ?? this.notes,
-      initialDistanceMeters:
-          initialDistanceMeters ?? this.initialDistanceMeters,
-      retireDistanceMeters: retireDistanceMeters ?? this.retireDistanceMeters,
-      isDefault: isDefault ?? this.isDefault,
-      retiredAt: clearRetired ? null : (retiredAt ?? this.retiredAt),
-      createdAt: createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
 }
 
 /// A gear item plus the distance logged with it.

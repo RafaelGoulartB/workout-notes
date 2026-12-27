@@ -42,6 +42,4 @@ abstract final class StrengthHomeFormat {
     if (max != null) return '≤$max';
     return null;
   }
-
-  static Color color(int argb) => Color(argb);
 }

@@ -12,9 +12,6 @@ extension RunStatsPeriodDays on RunStatsPeriod {
     RunStatsPeriod.year => 52,
     RunStatsPeriod.all => null,
   };
-
-  /// Null means no lower bound (all time).
-  int? get lookbackDays => weekCount == null ? null : weekCount! * 7;
 }
 
 /// One bar of the trend charts: a calendar week, or a calendar month when the

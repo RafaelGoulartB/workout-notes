@@ -23,8 +23,6 @@ class RunSessionContext {
     this.planSteps = const [],
   });
 
-  bool get hasPlan => planWorkoutId != null && planWorkoutId!.isNotEmpty;
-
   Map<String, dynamic> toMap() => {
     'plan_workout_id': planWorkoutId,
     'scheduled_run_id': scheduledRunId,
