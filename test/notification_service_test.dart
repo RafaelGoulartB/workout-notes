@@ -21,7 +21,8 @@ void main() {
   var existingChannels = <String>[];
   var failZonedSchedule = false;
 
-  final service = NotificationService.instance;
+  late NotificationService service;
+  var failInit = false;
   final en = AppLocalizationsEn();
   final pt = AppLocalizationsPt();
 
@@ -42,12 +43,11 @@ void main() {
     await service.loadSettings();
   }
 
-  setUpAll(() {
-    initSqfliteFfiForTests();
-    AndroidFlutterLocalNotificationsPlugin.registerWith();
-  });
+  setUpAll(AndroidFlutterLocalNotificationsPlugin.registerWith);
 
   setUp(() async {
+    service = NotificationService();
+    failInit = false;
     calls.clear();
     notificationsEnabled = true;
     permissionGranted = true;
@@ -61,6 +61,7 @@ void main() {
           calls.add(call);
           switch (call.method) {
             case 'initialize':
+              if (failInit) throw PlatformException(code: 'unavailable');
               return true;
             case 'areNotificationsEnabled':
               return notificationsEnabled;
@@ -108,19 +109,23 @@ void main() {
     expect(id(sound: true, vibration: true), 'x_v3');
   });
 
-  // Declared first on purpose: the service is a process-wide singleton that
-  // initialises once, so this is the only test that observes that first run.
-  test('the first notification initialises the plugin once', () async {
-    expect(service.toString(), contains('initialized: false'));
-    await service.showRestTimer(90);
+  test(
+    'concurrent callers share initialization and can retry a failure',
+    () async {
+      failInit = true;
+      await expectLater(
+        Future.wait([service.init(), service.init()]),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(named('initialize'), hasLength(1));
 
-    expect(named('initialize'), hasLength(1));
-    expect(service.toString(), contains('initialized: true'));
-    // A second notification reuses the initialised plugin.
-    await service.showRestTimer(80);
-    expect(named('initialize'), hasLength(1));
-    expect(named('show'), hasLength(2));
-  });
+      failInit = false;
+      await Future.wait([service.showRestTimer(90), service.showRestTimer(80)]);
+      await service.showRestTimer(70);
+      expect(named('initialize'), hasLength(2));
+      expect(named('show'), hasLength(3));
+    },
+  );
 
   test(
     'the rest countdown shows mm:ss on the silent ongoing channel',
