@@ -10,17 +10,12 @@ class ExerciseLocaleHelper {
   /// Returns the localized exercise name.
   /// [row] is a Map from a DB query (exercises table or JOIN result).
   /// Uses `locale_key` column if present, otherwise `name` column.
-  static String exerciseName(AppLocalizations loc, Map<String, dynamic> row) {
-    final localeKey = row['locale_key'] as String?;
-    if (localeKey != null) {
-      final translated = ExerciseLocalization.exerciseName(
-        localeKey,
-        loc.localeName,
+  static String exerciseName(AppLocalizations loc, Map<String, dynamic> row) =>
+      exerciseNameFromKey(
+        loc,
+        row['locale_key'] as String?,
+        row['name'] as String? ?? '',
       );
-      if (translated != null && translated.isNotEmpty) return translated;
-    }
-    return (row['name'] as String?) ?? '';
-  }
 
   /// Returns the localized exercise notes.
   /// Falls back to the stored `notes` column if no translation exists.
@@ -49,32 +44,31 @@ class ExerciseLocaleHelper {
       );
       if (translated != null && translated.isNotEmpty) return translated;
     }
-    // If the row has a category_name (JOIN result)
-    final catKey = row['category_id'] as String?;
-    if (catKey != null) {
-      final translated = ExerciseLocalization.categoryName(
-        catKey,
-        loc.localeName,
-      );
-      if (translated != null && translated.isNotEmpty) return translated;
-    }
-    // Fallback to the stored name
-    return (row['category_name'] as String?) ?? (row['name'] as String?) ?? '';
-  }
-
-  /// Returns the localized category name from a category ID.
-  static String categoryNameFromId(AppLocalizations loc, String categoryId) {
-    final translated = ExerciseLocalization.categoryName(
-      categoryId,
-      loc.localeName,
+    return categoryNameFromId(
+      loc,
+      row['category_id'] as String?,
+      row['category_name'] as String? ?? row['name'] as String? ?? '',
     );
-    return translated ?? categoryId;
   }
 
-  /// Returns the localized exercise name from a locale key.
-  static String exerciseNameFromKey(AppLocalizations loc, String key) {
-    final translated = ExerciseLocalization.exerciseName(key, loc.localeName);
-    return translated ?? key;
+  static String categoryNameFromId(
+    AppLocalizations loc,
+    String? id,
+    String fallback,
+  ) {
+    if (id == null) return fallback;
+    final name = ExerciseLocalization.categoryName(id, loc.localeName);
+    return name == null || name.isEmpty ? fallback : name;
+  }
+
+  static String exerciseNameFromKey(
+    AppLocalizations loc,
+    String? key,
+    String fallback,
+  ) {
+    if (key == null) return fallback;
+    final name = ExerciseLocalization.exerciseName(key, loc.localeName);
+    return name == null || name.isEmpty ? fallback : name;
   }
 
   /// Checks if a row matches a search query considering localization.

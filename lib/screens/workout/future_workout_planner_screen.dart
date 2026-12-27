@@ -1,17 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/l10n/exercise_locale_helper.dart';
 import 'package:workout_notes/models/exercise_with_sets.dart';
 import 'package:workout_notes/screens/workout/active_workout_screen.dart';
+import 'package:workout_notes/screens/workout/workout_editor_actions.dart';
 import 'package:workout_notes/utils/app_number_format.dart';
-import 'package:workout_notes/widgets/strength/exercises/exercise_picker_sheet.dart';
 import 'package:workout_notes/widgets/ui/guarded_load.dart';
 import 'package:workout_notes/widgets/ui/load_error_view.dart';
 import 'package:workout_notes/widgets/ui/ui.dart';
-import 'package:workout_notes/widgets/workout/set_deleted_snack_bar.dart';
+import 'package:workout_notes/widgets/workout/routine_day_picker.dart';
 import 'package:workout_notes/widgets/workout/set_editor_fields.dart';
 
 /// Screen for planning/editing a future workout.
@@ -27,11 +25,11 @@ class FutureWorkoutPlannerScreen extends StatefulWidget {
 }
 
 class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
-    with GuardedLoad {
-  final _workoutRepo = DatabaseHelper.instance.workoutRepo;
-  final _routineRepo = DatabaseHelper.instance.routineRepo;
+    with GuardedLoad, WorkoutEditorActions {
+  @override
+  String get workoutId => widget.workoutId;
+
   Map<String, dynamic>? _workout;
-  List<ExerciseWithSets> _exercises = [];
 
   @override
   void initState() {
@@ -40,23 +38,20 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
   }
 
   Future<void> _load() => guardedLoad(() async {
-    _workout = await _workoutRepo.getWorkout(widget.workoutId);
+    _workout = await workoutRepo.getWorkout(widget.workoutId);
     if (_workout == null) {
       if (mounted) Navigator.pop(context);
       return;
     }
 
-    final exercises = await _workoutRepo.getExercisesWithSets(widget.workoutId);
+    final rows = await workoutRepo.getExercisesWithSets(workoutId);
     if (mounted) {
       setState(() {
-        _exercises = exercises;
+        exercises = rows;
         isLoading = false;
       });
     }
   });
-
-  int get _totalSets =>
-      _exercises.fold<int>(0, (sum, e) => sum + e.sets.length);
 
   Future<void> _startWorkout() async {
     final result = await Navigator.push<bool>(
@@ -90,7 +85,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: loc.activeWorkoutAddExercise,
-            onPressed: _pickExercise,
+            onPressed: pickExercise,
           ),
           PopupMenuButton(
             itemBuilder: (ctx) => [
@@ -164,13 +159,13 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
 
                 // Exercises list
                 Expanded(
-                  child: _exercises.isEmpty
+                  child: exercises.isEmpty
                       ? _buildEmptyState(theme, loc)
                       : _buildExercisesList(theme, loc),
                 ),
 
                 // Bottom add button (when exercises exist)
-                if (_exercises.isNotEmpty)
+                if (exercises.isNotEmpty)
                   SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -189,7 +184,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
                           const SizedBox(width: 10),
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: _pickExercise,
+                              onPressed: pickExercise,
                               icon: const Icon(Icons.add, size: 18),
                               label: Text(loc.activeWorkoutAddExercise),
                               style: OutlinedButton.styleFrom(
@@ -249,8 +244,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
                     spacing: 16,
                     runSpacing: 4,
                     children: [
-                      Text(loc.strengthHomeExercisesCount(_exercises.length)),
-                      Text(loc.strengthHomeSetsCount(_totalSets)),
+                      Text(loc.strengthHomeExercisesCount(exercises.length)),
+                      Text(loc.strengthHomeSetsCount(totalSets)),
                     ],
                   ),
                 ),
@@ -291,7 +286,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
             ),
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _pickExercise,
+              onPressed: pickExercise,
               icon: const Icon(Icons.add, size: 18),
               label: Text(loc.activeWorkoutAddExercise),
             ),
@@ -310,8 +305,8 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
   Widget _buildExercisesList(ThemeData theme, AppLocalizations loc) {
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      itemCount: _exercises.length,
-      onReorderItem: _onReorderItem,
+      itemCount: exercises.length,
+      onReorderItem: reorderExercises,
       proxyDecorator: (child, index, animation) {
         return Material(
           elevation: 2,
@@ -320,7 +315,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
         );
       },
       itemBuilder: (ctx, i) {
-        final ex = _exercises[i];
+        final ex = exercises[i];
         return _buildExerciseCard(ex, i, theme, loc);
       },
     );
@@ -378,7 +373,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
               // Delete button
               InkWell(
                 borderRadius: BorderRadius.circular(20),
-                onTap: () => _removeExercise(ex),
+                onTap: () => removeExercise(ex),
                 child: Padding(
                   padding: const EdgeInsets.all(4),
                   child: Icon(
@@ -507,7 +502,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
           // Add set button
           const SizedBox(height: 4),
           TextButton.icon(
-            onPressed: () => _addSet(ex),
+            onPressed: () => addSet(ex),
             icon: const Icon(Icons.add, size: 16),
             label: Text(
               loc.activeWorkoutAddSet,
@@ -520,118 +515,6 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
   }
 
   // ===================== ACTIONS =====================
-
-  Future<void> _pickExercise() async {
-    final currentExerciseIds = _exercises.map((e) => e.exerciseId).toSet();
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      useSafeArea: true,
-      builder: (_) => ExercisePickerSheet(
-        currentExerciseIds: currentExerciseIds,
-        onExerciseAdded: (exercise) async {
-          await _addExerciseToWorkout(exercise);
-        },
-        onExerciseRemoved: (exercise) async {
-          final exerciseId = exercise['id'] as String;
-          await _workoutRepo.removeExerciseEntryFromWorkout(
-            widget.workoutId,
-            exerciseId,
-          );
-          if (mounted) {
-            setState(() {
-              _exercises.removeWhere((e) => e.exerciseId == exerciseId);
-            });
-          }
-        },
-      ),
-    );
-  }
-
-  Future<void> _addExerciseToWorkout(Map<String, dynamic> exercise) async {
-    final exerciseId = exercise['id'] as String;
-    final loc = AppLocalizations.of(context)!;
-    final rt = exercise['default_rest_time'] as int?;
-
-    final entryId = await _workoutRepo.addExerciseToWorkout(
-      widget.workoutId,
-      exerciseId,
-      restTimeSeconds: rt,
-    );
-
-    final sets = await _workoutRepo.getExerciseSets(entryId);
-    if (mounted) {
-      setState(() {
-        _exercises.add(
-          ExerciseWithSets(
-            entryId: entryId,
-            exerciseId: exerciseId,
-            name: ExerciseLocaleHelper.exerciseName(loc, exercise),
-            localeKey: exercise['locale_key'] as String?,
-            exerciseType: exercise['type'] as String? ?? 'weightReps',
-            weightIncrement:
-                (exercise['weight_increment'] as num?)?.toDouble() ?? 1,
-            categoryId: exercise['category_id'] as String?,
-            categoryName: ExerciseLocaleHelper.categoryName(loc, exercise),
-            categoryColor: Color(
-              exercise['category_color'] as int? ?? 0xFF757575,
-            ),
-            sets: sets,
-            restTimeSeconds: rt ?? 90,
-          ),
-        );
-      });
-    }
-  }
-
-  Future<void> _removeExercise(ExerciseWithSets ex) async {
-    final loc = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: loc.activeWorkoutRemoveExercise,
-      message: loc.activeWorkoutRemoveExerciseContent(ex.localizedName(loc)),
-      confirmLabel: loc.commonDelete,
-      destructive: true,
-    );
-    if (confirm == true) {
-      await _workoutRepo.deleteExerciseEntry(ex.entryId);
-      if (mounted) {
-        setState(() {
-          _exercises.removeWhere((e) => e.entryId == ex.entryId);
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(loc.activeWorkoutRemoved(ex.localizedName(loc))),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _addSet(ExerciseWithSets exercise) async {
-    double? lastWeight;
-    int? lastReps;
-    bool lastWarmup = false;
-    if (exercise.sets.isNotEmpty) {
-      final last = exercise.sets.last;
-      lastWeight = (last['weight'] as num?)?.toDouble();
-      lastReps = (last['reps'] as int?);
-      lastWarmup = (last['is_warmup'] as int?) == 1;
-    }
-
-    await _workoutRepo.addSet(
-      exerciseEntryId: exercise.entryId,
-      weight: lastWeight,
-      reps: lastReps,
-      isWarmup: lastWarmup,
-    );
-    await _load();
-    if (mounted) setState(() {});
-  }
 
   Future<void> _editSetDialog(ExerciseWithSets exercise, int setIndex) async {
     final loc = AppLocalizations.of(context)!;
@@ -813,22 +696,9 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     );
 
     if (result == 'delete') {
-      final deleted = await _workoutRepo.deleteSet(set['id'] as String);
-      await _load();
-      if (!mounted) return;
-      setState(() {});
-      if (deleted == null) return;
-      showSetDeletedSnackBar(
-        context,
-        onUndo: () async {
-          final restored = await _workoutRepo.restoreSet(deleted);
-          if (!restored || !mounted) return;
-          await _load();
-          if (mounted) setState(() {});
-        },
-      );
+      await deleteSet(set['id'] as String);
     } else if (result == 'save') {
-      await _workoutRepo.updateSet(
+      await workoutRepo.updateSet(
         set['id'] as String,
         weight: weight,
         reps: reps,
@@ -837,220 +707,17 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
         rpe: rpe,
         isWarmup: isWarmup,
       );
-      await _load();
-      if (mounted) setState(() {});
+      if (mounted) await reloadExercises();
     }
   }
 
-  Future<void> _onReorderItem(int oldIndex, int newIndex) {
-    final exercise = _exercises.removeAt(oldIndex);
-    _exercises.insert(newIndex, exercise);
-
-    final orderedIds = _exercises.map((e) => e.entryId).toList();
-    _workoutRepo.reorderWorkoutExercises(widget.workoutId, orderedIds);
-    setState(() {});
-    return Future.value();
-  }
-
-  Future<void> _importFromRoutine() async {
-    final loc = AppLocalizations.of(context)!;
-    final routines = await _routineRepo.getRoutines();
-    if (!mounted) return;
-    if (routines.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(loc.activeWorkoutNoRoutineFound),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final routineId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => _buildRoutinePicker(routines),
-    );
-    if (routineId == null || !mounted) return;
-
-    final days = await _routineRepo.getRoutineDays(routineId);
-    if (!mounted) return;
-    if (days.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(loc.activeWorkoutNoRoutineDays),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final routineName =
-        routines.firstWhere((r) => r['id'] == routineId)['name'] as String;
-    final dayId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => _buildDayPicker(ctx, days, routineName),
-    );
-    if (dayId == null || !mounted) return;
-
-    await _workoutRepo.importRoutineDayToWorkout(widget.workoutId, dayId);
-    await _load();
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(loc.activeWorkoutRoutineImported),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  Widget _buildRoutinePicker(List<Map<String, dynamic>> routines) {
-    final theme = Theme.of(context);
-    final loc = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurfaceVariant.withAlpha(80),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            loc.activeWorkoutSelectRoutine,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 300,
-            child: ListView.separated(
-              itemCount: routines.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (ctx, i) {
-                final routine = routines[i];
-                return ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.repeat,
-                      color: theme.colorScheme.onSecondaryContainer,
-                      size: 20,
-                    ),
-                  ),
-                  title: Text(
-                    routine['name'] as String,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(ctx, routine['id'] as String),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDayPicker(
-    BuildContext sheetContext,
-    List<Map<String, dynamic>> days,
-    String routineName,
-  ) {
-    final theme = Theme.of(context);
-    final loc = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurfaceVariant.withAlpha(80),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: () => Navigator.pop(sheetContext),
-                icon: const Icon(Icons.arrow_back, size: 18),
-                label: Text(loc.activeWorkoutBack),
-              ),
-            ],
-          ),
-          Text(
-            routineName,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            loc.activeWorkoutSelectDay,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 300,
-            child: ListView.separated(
-              itemCount: days.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (ctx, i) {
-                final day = days[i];
-                return ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.today,
-                      color: theme.colorScheme.onPrimaryContainer,
-                      size: 20,
-                    ),
-                  ),
-                  title: Text(
-                    day['name'] as String? ?? 'Dia ${i + 1}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  trailing: const Icon(Icons.download),
-                  onTap: () => Navigator.pop(ctx, day['id'] as String),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _importFromRoutine() => showRoutineDayPicker(
+    context,
+    onSelected: (dayId) async {
+      await workoutRepo.importRoutineDayToWorkout(widget.workoutId, dayId);
+      if (mounted) await reloadExercises();
+    },
+  );
 
   Future<void> _editDate() async {
     if (_workout == null) return;
@@ -1065,7 +732,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     );
     if (newDate == null || !mounted) return;
 
-    await _workoutRepo.updateWorkoutDate(widget.workoutId, newDate);
+    await workoutRepo.updateWorkoutDate(widget.workoutId, newDate);
     unawaited(_load());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1089,7 +756,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
     );
     if (newDate == null || !mounted) return;
 
-    final newWorkoutId = await _workoutRepo.copyWorkoutToDate(
+    final newWorkoutId = await workoutRepo.copyWorkoutToDate(
       widget.workoutId,
       newDate,
     );
@@ -1125,7 +792,7 @@ class _FutureWorkoutPlannerScreenState extends State<FutureWorkoutPlannerScreen>
       destructive: true,
     );
     if (confirm == true) {
-      await _workoutRepo.deleteWorkout(widget.workoutId);
+      await workoutRepo.deleteWorkout(widget.workoutId);
       if (!mounted) return;
       Navigator.pop(context, true);
     }

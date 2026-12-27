@@ -11,6 +11,7 @@ class ExerciseWithSets {
   final String exerciseType;
   final String? categoryId;
   final String categoryName;
+  final bool isAerobic;
   final Color categoryColor;
   final double weightIncrement;
   final List<Map<String, dynamic>> sets;
@@ -23,6 +24,7 @@ class ExerciseWithSets {
     this.localeKey,
     required this.exerciseType,
     this.categoryId,
+    this.isAerobic = false,
     required this.categoryName,
     required this.categoryColor,
     this.weightIncrement = 1,
@@ -30,45 +32,22 @@ class ExerciseWithSets {
     this.restTimeSeconds = 90,
   }) : sets = sets ?? [];
 
-  String localizedName(AppLocalizations loc) {
-    if (localeKey != null) {
-      final translated = ExerciseLocaleHelper.exerciseNameFromKey(
-        loc,
-        localeKey!,
-      );
-      if (translated.isNotEmpty) return translated;
-    }
-    return name;
-  }
+  String localizedName(AppLocalizations loc) =>
+      ExerciseLocaleHelper.exerciseNameFromKey(loc, localeKey, name);
 
-  String localizedCategory(AppLocalizations loc) {
-    if (categoryId != null) {
-      final translated = ExerciseLocaleHelper.categoryNameFromId(
-        loc,
-        categoryId!,
-      );
-      if (translated.isNotEmpty) return translated;
-    }
-    return categoryName;
-  }
+  String localizedCategory(AppLocalizations loc) =>
+      ExerciseLocaleHelper.categoryNameFromId(loc, categoryId, categoryName);
 
   int get completedSets =>
       sets.where((s) => (s['is_complete'] as int?) == 1).length;
-
-  double get maxWeight => sets.fold<double>(0, (max, s) {
-    final w = (s['weight'] as num?)?.toDouble() ?? 0;
-    return w > max ? w : max;
-  });
 }
 
 /// Volume comparison for a strength exercise in the active workout.
 class ExerciseVolumeComparison {
-  final String exerciseId;
   final double currentVolume;
   final double lastVolume;
 
   const ExerciseVolumeComparison({
-    required this.exerciseId,
     required this.currentVolume,
     required this.lastVolume,
   });

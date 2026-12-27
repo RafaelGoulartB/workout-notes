@@ -15,10 +15,8 @@ class WorkoutVolumeComparisons {
 
   /// The current side comes from the in-memory sets (every non-warm-up set
   /// with a weight and reps, done or not); [lastVolumes] is the previous
-  /// finished session's completed volume per exercise id (see
-  /// `WorkoutRepository.getLastCompletedVolumes`), which does not change while
-  /// the workout is edited. So set edits refresh the comparison without
-  /// touching the database.
+  /// finished session's completed volume per exercise id from
+  /// `recentPerformances`. Set edits reuse that history without a new read.
   factory WorkoutVolumeComparisons.compute(
     List<ExerciseWithSets> exercises,
     Map<String, double> lastVolumes,
@@ -42,7 +40,6 @@ class WorkoutVolumeComparisons {
       final currentVolume = current[id] ?? 0;
       final lastVolume = lastVolumes[id] ?? 0;
       perExercise[id] = ExerciseVolumeComparison(
-        exerciseId: id,
         currentVolume: currentVolume,
         lastVolume: lastVolume,
       );

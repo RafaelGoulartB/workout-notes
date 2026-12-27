@@ -10,7 +10,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/l10n/app_localizations.dart';
-import 'package:workout_notes/l10n/l10n_exercises.dart';
 import 'package:workout_notes/repositories/export_import_repository.dart';
 import 'package:workout_notes/repositories/nutrition_repository.dart';
 import 'package:workout_notes/services/ai_service.dart';
@@ -761,15 +760,15 @@ class ExportService {
   ) async {
     final workout = await _workoutRepo.getWorkout(workoutId);
     if (workout == null) return;
-    final exercises = await _workoutRepo.getWorkoutExercises(workoutId);
+    final exercises = await _workoutRepo.getExercisesWithSets(workoutId);
     final date = (workout['date'] as String?) ?? '';
     final comment = (workout['comment'] as String?) ?? '';
     var text = loc.exportServiceWorkoutSummary(date);
     if (comment.isNotEmpty) text += loc.exportServiceWorkoutNote(comment);
     text += '\n';
     for (final ex in exercises) {
-      final sets = await _workoutRepo.getExerciseSets(ex['id'] as String);
-      final exName = _localizedExerciseName(loc, ex);
+      final sets = ex.sets;
+      final exName = ex.localizedName(loc);
       text += '\n$exName\n';
       for (int i = 0; i < sets.length; i++) {
         final s = sets[i];
@@ -780,20 +779,6 @@ class ExportService {
       }
     }
     await SharePlus.instance.share(ShareParams(text: text));
-  }
-
-  /// Returns the localized exercise name using the locale key, falling back
-  /// to the database-stored name if no translation exists.
-  String _localizedExerciseName(AppLocalizations loc, Map<String, dynamic> ex) {
-    final localeKey = ex['exercise_locale_key'] as String?;
-    if (localeKey != null) {
-      final translated = ExerciseLocalization.exerciseName(
-        localeKey,
-        loc.localeName,
-      );
-      if (translated != null && translated.isNotEmpty) return translated;
-    }
-    return (ex['exercise_name'] as String?) ?? '';
   }
 }
 

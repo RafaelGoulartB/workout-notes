@@ -31,13 +31,11 @@ class WorkoutSummaryService {
   /// Duration, volume, sets, distance/time and PRs of the running workout.
   ///
   /// [workoutId] null skips the record detection (nothing to compare).
-  /// [cardioExerciseIds] are the aerobic exercises: they never count for
-  /// strength records.
+  /// Aerobic exercises never count for strength records.
   Future<WorkoutSummary> compute({
     required AppLocalizations loc,
     required String? workoutId,
     required List<ExerciseWithSets> exercises,
-    required Set<String> cardioExerciseIds,
     DateTime? timerStart,
     DateTime? timerEnd,
     DateTime? now,
@@ -69,7 +67,6 @@ class WorkoutSummaryService {
           loc: loc,
           workoutId: workoutId,
           exercises: exercises,
-          cardioExerciseIds: cardioExerciseIds,
           history: history,
           now: clock,
         ),
@@ -175,13 +172,12 @@ class WorkoutSummaryService {
     required AppLocalizations loc,
     required String workoutId,
     required List<ExerciseWithSets> exercises,
-    required Set<String> cardioExerciseIds,
     required List<StrengthSetSample> history,
     required DateTime now,
   }) {
     final session = <StrengthSetSample>[];
     for (final ex in exercises) {
-      if (cardioExerciseIds.contains(ex.exerciseId)) continue;
+      if (ex.isAerobic) continue;
       for (final s in ex.sets) {
         if ((s['is_warmup'] as int?) == 1 || (s['is_complete'] as int?) != 1) {
           continue;
