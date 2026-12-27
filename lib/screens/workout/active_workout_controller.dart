@@ -152,7 +152,7 @@ mixin _ActiveWorkoutController on State<ActiveWorkoutScreen> {
 
   Future<void> _openWorkout() async {
     // Load settings
-    final settings = await _settingsRepo.getAllSettings();
+    final settings = await _settingsRepo.getSettings();
     _autoStartTimer = settings['auto_start_workout_timer'] == 'true';
 
     if (widget.workoutId != null) {

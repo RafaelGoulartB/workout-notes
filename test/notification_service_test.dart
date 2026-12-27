@@ -36,10 +36,7 @@ void main() {
       argsOf(call)['platformSpecifics'] as Map<Object?, Object?>;
 
   Future<void> setSettings(Map<String, String> values) async {
-    final repo = DatabaseHelper.instance.settingsRepo;
-    for (final entry in values.entries) {
-      await repo.setSetting(entry.key, entry.value);
-    }
+    await DatabaseHelper.instance.settingsRepo.setSettings(values);
     await service.loadSettings();
   }
 

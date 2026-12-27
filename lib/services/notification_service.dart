@@ -142,7 +142,7 @@ class NotificationService {
 
   Future<void> _readSettings() async {
     final settingsRepo = DatabaseHelper.instance.settingsRepo;
-    final settings = await settingsRepo.getAllSettings();
+    final settings = await settingsRepo.getSettings();
 
     _restEnabled = settings['notification_rest_timer_enabled'] != 'false';
     _restSound = settings['notification_rest_timer_sound'] != 'false';

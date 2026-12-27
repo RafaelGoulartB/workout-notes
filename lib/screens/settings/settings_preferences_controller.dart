@@ -37,7 +37,7 @@ class WorkoutPreferencesController extends ChangeNotifier {
       _notify();
     }
     try {
-      _settings = await _repo.getAllSettings();
+      _settings = await _repo.getSettings();
     } catch (error, stack) {
       debugPrint('Workout preferences failed to load: $error\n$stack');
       _loadFailed = true;

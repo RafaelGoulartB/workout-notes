@@ -69,8 +69,11 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   }
 
   Future<void> _loadEnabledTypes() async {
-    final raw = await _settingsRepo.getSetting(_enabledTypesKey);
-    final known = await _settingsRepo.getSetting(_knownTypesKey);
+    final values = await _settingsRepo.getSettings(
+      keys: const [_enabledTypesKey, _knownTypesKey],
+    );
+    final raw = values[_enabledTypesKey];
+    final known = values[_knownTypesKey];
     if (raw == null) {
       _enabledTypeIds = {for (final t in _allTypes) t.id};
       return;
@@ -88,11 +91,10 @@ class _BodyTrackerScreenState extends State<BodyTrackerScreen>
   }
 
   Future<void> _saveEnabledTypes() async {
-    await _settingsRepo.setSetting(_enabledTypesKey, _enabledTypeIds.join(','));
-    await _settingsRepo.setSetting(
-      _knownTypesKey,
-      _allTypes.map((t) => t.id).join(','),
-    );
+    await _settingsRepo.setSettings({
+      _enabledTypesKey: _enabledTypeIds.join(','),
+      _knownTypesKey: _allTypes.map((t) => t.id).join(','),
+    });
   }
 
   Future<void> _load({bool keepHistory = false}) => guardedLoad(() async {
