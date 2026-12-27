@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
@@ -13,12 +12,14 @@ import 'package:workout_notes/models/ai_tool_domain.dart';
 import 'package:workout_notes/repositories/ai_memory_repository.dart';
 import 'package:workout_notes/services/ai_context_service.dart';
 import 'package:workout_notes/services/ai_memory_service.dart';
+import 'package:workout_notes/services/ai_proposal_service.dart';
 import 'package:workout_notes/services/ai_service.dart';
 import 'package:workout_notes/services/ai_tool_registry.dart';
 import 'package:workout_notes/services/ai_tool_spec.dart';
 import 'package:workout_notes/state/ai_chat_service.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
 
+import 'ai_test_runtime.dart';
 import 'test_db.dart';
 
 /// One scripted answer of the fake provider.
@@ -27,6 +28,13 @@ class AiReply {
   final String? text;
   final List<Map<String, dynamic>> toolCalls;
   final String? errorBody;
+  final String? reasoning;
+  final String? finishReason;
+  final bool cutOff;
+  final bool stream;
+
+  /// Delays the initial HTTP response, before any event is received.
+  final Future<void>? beforeResponse;
 
   /// Streamed answers: [text] is sent at once, then the response waits for
   /// this gate and sends [rest].
@@ -41,15 +49,35 @@ class AiReply {
     this.text,
     this.toolCalls = const [],
     this.errorBody,
+    this.reasoning,
+    this.finishReason,
+    this.cutOff = false,
+    this.stream = true,
+    this.beforeResponse,
     this.gate,
     this.rest = '',
     this.finish,
   });
 
-  const AiReply.text(String text) : this._(text: text);
+  const AiReply.text(
+    String text, {
+    Future<void>? beforeResponse,
+    bool stream = true,
+    String? finishReason,
+    bool cutOff = false,
+  }) : this._(
+         text: text,
+         beforeResponse: beforeResponse,
+         stream: stream,
+         finishReason: finishReason,
+         cutOff: cutOff,
+       );
 
-  const AiReply.tools(List<Map<String, dynamic>> calls)
-    : this._(toolCalls: calls);
+  const AiReply.tools(List<Map<String, dynamic>> calls, {String? reasoning})
+    : this._(toolCalls: calls, reasoning: reasoning);
+
+  String get reason =>
+      finishReason ?? (toolCalls.isEmpty ? 'stop' : 'tool_calls');
 
   const AiReply.error(int status, String body)
     : this._(status: status, errorBody: body);
@@ -69,11 +97,13 @@ typedef AiScript = AiReply Function(Map<String, dynamic> payload);
 Map<String, dynamic> aiWireCall(
   String id,
   String name,
-  Map<String, dynamic> args,
-) => {
+  Map<String, dynamic> args, {
+  Map<String, dynamic> extras = const {},
+}) => {
   'id': id,
   'type': 'function',
   'function': {'name': name, 'arguments': jsonEncode(args)},
+  ...extras,
 };
 
 int aiToolMessageCount(Map<String, dynamic> payload) =>
@@ -89,6 +119,11 @@ class AiScriptedProvider extends http.BaseClient {
   final List<Map<String, dynamic>> payloads = [];
   int aborted = 0;
 
+  /// Hold the response open while the UI renders the cancelling state.
+  Future<void>? acknowledgeAbort;
+  final _firstRequest = Completer<void>();
+  Future<void> get firstRequest => _firstRequest.future;
+
   AiScriptedProvider(this.script);
 
   @override
@@ -96,71 +131,94 @@ class AiScriptedProvider extends http.BaseClient {
     final payload = (jsonDecode((request as http.Request).body) as Map)
         .cast<String, dynamic>();
     payloads.add(payload);
+    if (!_firstRequest.isCompleted) _firstRequest.complete();
     final reply = script(payload);
-    if (reply.errorBody != null) {
+    if (reply.beforeResponse case final gate?) await _wait(gate, request);
+    if (reply.errorBody case final error?) {
       return http.StreamedResponse(
-        Stream.value(utf8.encode(reply.errorBody!)),
+        Stream.value(utf8.encode(error)),
         reply.status,
       );
     }
-    final controller = StreamController<List<int>>();
-    unawaited(_feed(controller, reply, request as http.Abortable, request.url));
-    return http.StreamedResponse(controller.stream, 200);
+    if (payload['stream'] != true || !reply.stream) {
+      final body = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'role': 'assistant',
+              'content': reply.text,
+              'reasoning_content': ?reply.reasoning,
+              if (reply.toolCalls.isNotEmpty) 'tool_calls': reply.toolCalls,
+            },
+            'finish_reason': reply.reason,
+          },
+        ],
+        'usage': {'prompt_tokens': 100, 'completion_tokens': 10},
+      });
+      return http.StreamedResponse(Stream.value(utf8.encode(body)), 200);
+    }
+    return http.StreamedResponse(_events(reply, request), 200);
   }
 
-  Future<void> _feed(
-    StreamController<List<int>> out,
-    AiReply reply,
-    http.Abortable request,
-    Uri url,
-  ) async {
-    void chunk(Map<String, dynamic> body) =>
-        out.add(utf8.encode('data: ${jsonEncode(body)}\n\n'));
-    Map<String, dynamic> delta(Map<String, dynamic> d, {String? finish}) => {
-      'choices': [
-        {'delta': d, 'finish_reason': ?finish},
-      ],
-    };
+  Future<void> _wait(Future<void> gate, http.BaseRequest request) async {
+    final abort = request is http.Abortable ? request.abortTrigger : null;
+    final cancelled = await Future.any([
+      gate.then((_) => false),
+      if (abort != null) abort.then((_) => true),
+    ]);
+    if (cancelled) {
+      aborted++;
+      if (acknowledgeAbort case final ack?) await ack;
+      throw http.RequestAbortedException(request.url);
+    }
+  }
 
-    if (reply.text case final text?) chunk(delta({'content': text}));
-    if (reply.gate != null) {
-      var wasAborted = false;
-      final abort = request.abortTrigger;
-      await Future.any([
-        reply.gate!,
-        if (abort != null) abort.then((_) => wasAborted = true),
-      ]);
-      if (wasAborted) {
-        aborted++;
-        out.addError(http.RequestAbortedException(url));
-        await out.close();
-        return;
-      }
-      if (reply.rest.isNotEmpty) chunk(delta({'content': reply.rest}));
-      if (reply.finish != null) await reply.finish;
+  Stream<List<int>> _events(AiReply reply, http.BaseRequest request) async* {
+    List<int> event(Map<String, dynamic> delta, {bool last = false}) {
+      final body = {
+        'choices': [
+          {'delta': delta, if (last) 'finish_reason': reply.reason},
+        ],
+        if (last)
+          'usage': {
+            'prompt_tokens': 100,
+            'completion_tokens': 10,
+            'prompt_tokens_details': {'cached_tokens': 80},
+          },
+      };
+      return utf8.encode('data: ${jsonEncode(body)}\n\n');
+    }
+
+    if (reply.reasoning case final reasoning?) {
+      yield event({'reasoning_content': reasoning});
+    }
+    final text = reply.text ?? '';
+    for (var i = 0; i < text.length; i += 4) {
+      yield event({
+        'content': text.substring(i, (i + 4).clamp(0, text.length)),
+      });
+    }
+    if (reply.gate case final gate?) {
+      await _wait(gate, request);
+      if (reply.rest.isNotEmpty) yield event({'content': reply.rest});
+      if (reply.finish case final finish?) await _wait(finish, request);
     }
     for (var i = 0; i < reply.toolCalls.length; i++) {
-      chunk(
-        delta({
-          'tool_calls': [
-            {...reply.toolCalls[i], 'index': i},
-          ],
-        }),
-      );
+      yield event({
+        'tool_calls': [
+          {...reply.toolCalls[i], 'index': i},
+        ],
+      });
     }
-    chunk({
-      ...delta(
-        <String, dynamic>{},
-        finish: reply.toolCalls.isEmpty ? 'stop' : 'tool_calls',
-      ),
-      'usage': {'prompt_tokens': 100, 'completion_tokens': 10},
-    });
-    out.add(utf8.encode('data: [DONE]\n\n'));
-    await out.close();
+    if (reply.cutOff) return;
+    yield event({}, last: true);
+    yield utf8.encode('data: [DONE]\n\n');
   }
 }
 
 class _FakeRegistry extends AiToolRegistry {
+  final executed = <String>[];
+
   @override
   List<Map<String, dynamic>> readToolsSchema({Set<AiToolDomain>? domains}) => [
     for (final (name, domain) in const [
@@ -182,8 +240,13 @@ class _FakeRegistry extends AiToolRegistry {
   Future<AiToolResult> executeRead({
     required String toolName,
     required Map<String, dynamic> args,
-  }) async =>
-      AiToolResult(ok: true, data: {'tool': toolName, 'days': args['days']});
+  }) async {
+    executed.add(toolName);
+    return AiToolResult(
+      ok: true,
+      data: {'tool': toolName, 'days': args['days']},
+    );
+  }
 }
 
 class _FakeContext extends AiContextService {
@@ -192,21 +255,28 @@ class _FakeContext extends AiContextService {
       'today: 2026-09-30 (Wednesday)';
 }
 
-/// The real [AiChatService] wired to a scripted provider and an in-memory
-/// database, for widget tests of the chat screen.
-///
-/// Everything that talks to SQLite or the provider needs real time: run it
-/// through `tester.runAsync` and wait with [until].
+/// The real chat service with scripted HTTP, temporary images and SQLite.
 class AiChatHarness {
   final AiSettingsNotifier settings;
   final AiScriptedProvider provider;
   final AiChatService chat;
   final AiMemoryService memory;
+  final List<String> executedTools;
 
-  AiChatHarness._(this.settings, this.provider, this.chat, this.memory);
+  AiChatHarness._(
+    this.settings,
+    this.provider,
+    this.chat,
+    this.memory,
+    this.executedTools,
+  );
 
   static Future<AiChatHarness> start({
     AiScript? script,
+    AiProposalService? proposals,
+    String? utilityModel,
+    http.Client? client,
+    AiApiStyle apiStyle = AiApiStyle.chatCompletions,
     bool consent = true,
     String locale = 'en',
     bool developerMode = false,
@@ -221,6 +291,8 @@ class AiChatHarness {
           'baseUrl': 'https://provider.test/v1',
           'availableModels': ['m'],
           'selectedModel': 'm',
+          'utilityModel': ?utilityModel,
+          'apiStyle': apiStyle.storageKey,
           'createdAt': '2026-01-01T00:00:00.000',
         },
       ]),
@@ -232,7 +304,7 @@ class AiChatHarness {
     final provider = AiScriptedProvider(
       script ?? (_) => const AiReply.text('ok'),
     );
-    final service = AiService(client: provider, delay: (_) async {});
+    final service = AiService(client: client ?? provider, delay: (_) async {});
     final settings = AiSettingsNotifier(
       prefs: await SharedPreferences.getInstance(),
       service: service,
@@ -241,31 +313,23 @@ class AiChatHarness {
     WorkoutNotesApp.aiSettings = settings;
     final memory = AiMemoryService(repo: AiMemoryRepository());
     final chat = AiChatService.instance..reset();
+    final tools = _FakeRegistry();
     chat.overrideForTest(
       service: service,
       settings: settings,
-      tools: _FakeRegistry(),
+      tools: tools,
+      proposals: proposals,
+      imageStore: testImageStore(),
       memory: memory,
       context: _FakeContext(),
     );
-    return AiChatHarness._(settings, provider, chat, memory);
+    return AiChatHarness._(settings, provider, chat, memory, tools.executed);
   }
 
   Future<void> dispose() async {
     AiChatService.instance.reset();
     await uninstallTestDb();
   }
-
-  /// Waits (real time) until [condition] holds.
-  Future<void> until(bool Function() condition, {String? reason}) async {
-    for (var i = 0; i < 1500 && !condition(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    expect(condition(), isTrue, reason: reason ?? 'condition not reached');
-  }
-
-  /// Waits until no turn runs.
-  Future<void> idle() => until(() => chat.state.turn == null, reason: 'turn');
 
   /// Stores a conversation and returns nothing; open it with
   /// `chat.openThread(threadId)`.

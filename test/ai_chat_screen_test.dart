@@ -50,25 +50,15 @@ void main() {
     await tester.pump();
   }
 
-  /// Lets [ms] of real time pass, redrawing as it goes: work started by a tap
-  /// (inside the fake-async zone) only finishes when real time and frames
-  /// interleave.
-  Future<void> pumpReal(WidgetTester tester, [int ms = 60]) async {
-    for (var i = 0; i < ms ~/ 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-  }
-
   Future<void> until(
     WidgetTester tester,
     bool Function() condition, {
     String? reason,
   }) async {
-    for (var i = 0; i < 600 && !condition(); i++) {
-      await pumpReal(tester, 10);
+    // Deliver pending stream events before advancing the frame clock.
+    for (var i = 0; i < 60 && !condition(); i++) {
+      await tester.runAsync(() => Future<void>(() {}));
+      await tester.pump(const Duration(milliseconds: 50));
     }
     expect(condition(), isTrue, reason: reason ?? 'condition not reached');
     await tester.pump(const Duration(milliseconds: 150));
@@ -91,7 +81,7 @@ void main() {
 
   /// Waits for the work a tap started, then for the running turn to end.
   Future<void> idle(WidgetTester tester) async {
-    await pumpReal(tester, 120);
+    await tester.pump();
     await until(tester, () => harness!.chat.state.turn == null, reason: 'turn');
   }
 
@@ -157,9 +147,12 @@ void main() {
       expect(find.byTooltip('Send message'), findsNothing);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
 
+      final stopped = Completer<void>();
+      h.provider.acknowledgeAbort = stopped.future;
       await tester.tap(find.byTooltip('Stop'));
       await tester.pump();
       expect(find.text('Stopping…'), findsOneWidget);
+      stopped.complete();
       await idle(tester);
 
       expect(h.provider.aborted, 1);
@@ -277,10 +270,8 @@ void main() {
     await idle(tester);
     await tester.enterText(find.byType(TextField), 'Blocked question');
     await tester.pump();
-    await tester.runAsync(() async {
-      await h.settings.setDataSharingAccepted(false);
-      await h.chat.send('Blocked question');
-    });
+    await h.settings.setDataSharingAccepted(false);
+    await h.chat.send('Blocked question');
     await tester.pump();
     expect(
       find.text(
@@ -331,7 +322,7 @@ void main() {
 
     expect(find.text('Memory saved: Left knee is sore'), findsOneWidget);
     expect(find.text('Noted.'), findsOneWidget);
-    expect((await tester.runAsync(h.memory.all))!, hasLength(1));
+    expect(await h.memory.all(), hasLength(1));
 
     await tester.tap(find.text('Undo'));
     await until(
@@ -340,7 +331,7 @@ void main() {
       reason: 'undo event',
     );
 
-    expect((await tester.runAsync(h.memory.all))!, isEmpty);
+    expect(await h.memory.all(), isEmpty);
     expect(find.text('Undo'), findsNothing);
     expect(find.text('Undone'), findsOneWidget);
     expect(find.text('Memory change undone'), findsOneWidget);
@@ -363,7 +354,7 @@ void main() {
       );
       final running = h.chat.state.turn!.threadId;
 
-      await tester.runAsync(h.chat.newChat);
+      await h.chat.newChat();
       await tester.pump();
       expect(
         find.text('The coach is answering in another conversation'),
@@ -413,7 +404,7 @@ void main() {
     expect(find.text('Raw data'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(harness!.dispose);
+    await harness!.dispose();
     harness = null;
     await run(tester, developerMode: false);
     expect(find.textContaining('characters sent'), findsNothing);
@@ -431,26 +422,24 @@ void main() {
         {'type': 'weight', 'value': 80},
       ],
     });
-    await tester.runAsync(() async {
-      await h.seedThread('t1', [
-        aiUserMessage('u1', 'Log my weight', minute: 0),
-        aiAssistantMessage('a1', calls: [call], minute: 1),
-        aiToolMessage('tm1', call, {'ok': true, 'data': {}}, minute: 2),
-        aiAssistantMessage('a2', text: 'I prepared it.', minute: 3),
-      ]);
-      await prepareProposal(
-        AiProposalService(),
-        'propose_body_measurement',
-        {
-          'measurements': [
-            {'type': 'weight', 'value': 80},
-          ],
-        },
-        threadId: 't1',
-        toolCallId: 'call_1',
-      );
-      await h.chat.openThread('t1');
-    });
+    await h.seedThread('t1', [
+      aiUserMessage('u1', 'Log my weight', minute: 0),
+      aiAssistantMessage('a1', calls: [call], minute: 1),
+      aiToolMessage('tm1', call, {'ok': true, 'data': {}}, minute: 2),
+      aiAssistantMessage('a2', text: 'I prepared it.', minute: 3),
+    ]);
+    await prepareProposal(
+      AiProposalService(),
+      'propose_body_measurement',
+      {
+        'measurements': [
+          {'type': 'weight', 'value': 80},
+        ],
+      },
+      threadId: 't1',
+      toolCallId: 'call_1',
+    );
+    await h.chat.openThread('t1');
     await show(tester);
 
     expect(find.text('Log measurements'), findsWidgets);
@@ -479,13 +468,41 @@ void main() {
       ],
     ];
 
-    Future<void> openLong(WidgetTester tester) async {
-      final h = await start(tester);
-      await tester.runAsync(() async {
-        await h.seedThread('long', conversation(100));
-        await h.chat.openThread('long');
-      });
+    Future<AiChatHarness> openLong(
+      WidgetTester tester, {
+      AiScript? script,
+    }) async {
+      final h = await start(tester, script: script);
+      await h.seedThread('long', conversation(100));
+      await h.chat.openThread('long');
       await show(tester);
+      return h;
+    }
+
+    Future<(AiChatHarness, Completer<void>, Completer<void>)> startLongAnswer(
+      WidgetTester tester,
+    ) async {
+      final gate = Completer<void>();
+      final finish = Completer<void>();
+      final h = await openLong(
+        tester,
+        script: (_) => AiReply.held(
+          'Start',
+          gate.future,
+          finish: finish.future,
+          rest: List.generate(
+            30,
+            (i) => '\n\nLine number $i of the answer',
+          ).join(),
+        ),
+      );
+      await send(tester, 'Tell me more');
+      await until(
+        tester,
+        () => h.chat.state.turn?.draftText == 'Start',
+        reason: 'draft',
+      );
+      return (h, gate, finish);
     }
 
     int? visibleQuestion(WidgetTester tester) {
@@ -507,12 +524,7 @@ void main() {
     testWidgets('loading older messages keeps what is being read in place', (
       tester,
     ) async {
-      final h = await start(tester);
-      await tester.runAsync(() async {
-        await h.seedThread('long', conversation(100));
-        await h.chat.openThread('long');
-      });
-      await show(tester);
+      final h = await openLong(tester);
 
       // Scroll up until the previous page is requested.
       var guard = 0;
@@ -561,31 +573,7 @@ void main() {
     testWidgets(
       'streaming keeps following the end but never drags a reader along',
       (tester) async {
-        final gate = Completer<void>();
-        final finish = Completer<void>();
-        final h = await start(
-          tester,
-          script: (_) => AiReply.held(
-            'Start',
-            gate.future,
-            finish: finish.future,
-            rest: List.generate(
-              30,
-              (i) => '\n\nLine number $i of the answer',
-            ).join(),
-          ),
-        );
-        await tester.runAsync(() async {
-          await h.seedThread('long', conversation(100));
-          await h.chat.openThread('long');
-        });
-        await show(tester);
-        await send(tester, 'Tell me more');
-        await until(
-          tester,
-          () => h.chat.state.turn?.draftText == 'Start',
-          reason: 'draft',
-        );
+        final (h, gate, finish) = await startLongAnswer(tester);
         // The reader scrolls up while the answer is still being written.
         await scrollBy(tester, 900);
         final reading = visibleQuestion(tester)!;
@@ -616,33 +604,7 @@ void main() {
     testWidgets('a reader at the end follows the streaming answer', (
       tester,
     ) async {
-      final gate = Completer<void>();
-      final finish = Completer<void>();
-      final h = await start(
-        tester,
-        script: (_) => AiReply.held(
-          'Start',
-          gate.future,
-          finish: finish.future,
-          rest: List.generate(
-            30,
-            (i) => '\n\nLine number $i of the answer',
-          ).join(),
-        ),
-      );
-      await tester.runAsync(() async {
-        await h.seedThread('long', conversation(100));
-        await h.chat.openThread('long');
-      });
-      await show(tester);
-      await send(tester, 'Tell me more');
-      await until(
-        tester,
-        () => h.chat.state.turn?.draftText == 'Start',
-        reason: 'draft',
-      );
-      // The service redraws at most every 60 ms of real time.
-      await pumpReal(tester, 100);
+      final (h, gate, finish) = await startLongAnswer(tester);
       gate.complete();
       await until(
         tester,

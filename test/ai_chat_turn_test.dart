@@ -1,92 +1,55 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workout_notes/database/database_helper.dart';
 import 'package:workout_notes/models/ai_chat_message.dart';
 import 'package:workout_notes/models/ai_message_role.dart';
 import 'package:workout_notes/models/ai_proposal.dart';
 import 'package:workout_notes/models/ai_tool_call.dart';
 import 'package:workout_notes/models/ai_tool_domain.dart';
-import 'package:workout_notes/repositories/ai_memory_repository.dart';
-import 'package:workout_notes/services/ai_context_service.dart';
-import 'package:workout_notes/services/ai_memory_service.dart';
 import 'package:workout_notes/services/ai_proposal_service.dart';
 import 'package:workout_notes/services/ai_service.dart';
-import 'package:workout_notes/services/ai_tool_registry.dart';
 import 'package:workout_notes/services/ai_tool_spec.dart';
 import 'package:workout_notes/state/ai_chat_service.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
 
-import 'support/test_db.dart';
+import 'support/ai_chat_harness.dart';
+import 'support/ai_test_runtime.dart';
 
 /// End-to-end tests of the agent loop against a scripted OpenAI-compatible
 /// provider that streams Server-Sent Events.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late _Provider provider;
+  late AiChatHarness harness;
+  late AiScriptedProvider provider;
   late AiChatService chat;
   late AiSettingsNotifier settings;
 
   Future<void> setUpChat({
-    _Script? script,
+    AiScript? script,
     AiProposalService? proposals,
     String? utilityModel,
     http.Client? client,
     AiApiStyle apiStyle = AiApiStyle.chatCompletions,
   }) async {
-    await installTestDb();
-    SharedPreferences.setMockInitialValues({
-      'app_locale': 'pt',
-      'ai_providers_v1': jsonEncode([
-        {
-          'id': 'p1',
-          'name': 'Test',
-          'baseUrl': 'https://provider.test/v1',
-          'availableModels': ['m'],
-          'selectedModel': 'm',
-          'utilityModel': ?utilityModel,
-          'apiStyle': apiStyle.storageKey,
-          'createdAt': '2026-01-01T00:00:00.000',
-        },
-      ]),
-      'ai_active_provider_id_v1': 'p1',
-      'ai_data_sharing_accepted_v1': true,
-    });
-    FlutterSecureStorage.setMockInitialValues({'ai_token:p1': 'secret'});
-    provider = _Provider(script ?? (_) => _Reply.text('ok'));
-    final service = AiService(client: client ?? provider, delay: (_) async {});
-    settings = AiSettingsNotifier(
-      prefs: await SharedPreferences.getInstance(),
-      service: service,
-    );
-    await settings.load();
-    chat = AiChatService.instance..reset();
-    chat.overrideForTest(
-      service: service,
-      settings: settings,
-      tools: _FakeRegistry(),
+    harness = await AiChatHarness.start(
+      script: script,
+      locale: 'pt',
+      client: client,
+      utilityModel: utilityModel,
+      apiStyle: apiStyle,
       proposals: proposals ?? _FakeProposals(),
-      memory: AiMemoryService(repo: AiMemoryRepository()),
-      context: _FakeContext(),
     );
+    addTearDown(harness.dispose);
+    chat = harness.chat;
+    settings = harness.settings;
+    provider = harness.provider;
   }
 
-  tearDown(() async {
-    AiChatService.instance.reset();
-    await uninstallTestDb();
-  });
-
-  Future<void> idle() async {
-    for (var i = 0; i < 2000 && chat.state.turn != null; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    expect(chat.state.turn, isNull, reason: 'turn did not finish');
-  }
+  Future<void> idle() => waitForChatIdle(chat);
 
   Future<List<AiChatMessage>> stored(String threadId) async =>
       (await DatabaseHelper.instance.aiChatRepo.getAiChatMessagesAfter(
@@ -94,12 +57,15 @@ void main() {
       )).map(AiChatMessage.fromRow).toList();
 
   test('streams the answer, persists the turn and lays out the wire', () async {
-    await setUpChat(script: (_) => _Reply.text('Olá! Tudo certo.'));
+    await setUpChat(script: (_) => const AiReply.text('Olá! Tudo certo.'));
     final drafts = <String>[];
-    chat.addListener(() {
+    void captureDraft() {
       final draft = chat.state.turn?.draftText;
       if (draft != null && draft.isNotEmpty) drafts.add(draft);
-    });
+    }
+
+    chat.addListener(captureDraft);
+    addTearDown(() => chat.removeListener(captureDraft));
 
     expect(await chat.send('Oi'), isTrue);
     await idle();
@@ -216,12 +182,12 @@ void main() {
 
   test('runs tools in parallel, then answers with the results', () async {
     await setUpChat(
-      script: (p) => _toolMessages(p).isEmpty
-          ? _Reply.tools([
-              _call('c1', 'get_sleep', {'days': 7}),
-              _call('c2', 'get_nutrition', {'days': 7}),
+      script: (p) => aiToolMessageCount(p) == 0
+          ? AiReply.tools([
+              aiWireCall('c1', 'get_sleep', {'days': 7}),
+              aiWireCall('c2', 'get_nutrition', {'days': 7}),
             ])
-          : _Reply.text('Dormiu bem e comeu bem.'),
+          : const AiReply.text('Dormiu bem e comeu bem.'),
     );
     await chat.send('Como foi minha semana?');
     await idle();
@@ -244,9 +210,11 @@ void main() {
       'same tools', () async {
     await setUpChat(
       script: (p) => p['tool_choice'] == 'none'
-          ? _Reply.text('Resposta final.')
-          : _Reply.tools([
-              _call('c${p.hashCode}', 'get_sleep', {'days': p.hashCode % 90}),
+          ? const AiReply.text('Resposta final.')
+          : AiReply.tools([
+              aiWireCall('c${p.hashCode}', 'get_sleep', {
+                'days': p.hashCode % 90,
+              }),
             ]),
     );
     await chat.send('Analise tudo');
@@ -265,10 +233,10 @@ void main() {
     var turn = 0;
     await setUpChat(
       script: (p) {
-        if (_toolMessages(p).isEmpty && turn == 0) {
+        if (aiToolMessageCount(p) == 0 && turn == 0) {
           turn++;
-          return _Reply.tools([
-            _call(
+          return AiReply.tools([
+            aiWireCall(
               'c1',
               'get_sleep',
               {'days': 7},
@@ -280,7 +248,7 @@ void main() {
             ),
           ], reasoning: 'pensando no sono');
         }
-        return _Reply.text('ok');
+        return const AiReply.text('ok');
       },
     );
     await chat.send('Sono?');
@@ -308,7 +276,7 @@ void main() {
 
   test('history before the current message is byte-identical across turns '
       '(cache-friendly prefix)', () async {
-    await setUpChat(script: (_) => _Reply.text('resposta'));
+    await setUpChat(script: (_) => const AiReply.text('resposta'));
     await chat.send('primeira');
     await idle();
     await chat.send('segunda');
@@ -333,7 +301,8 @@ void main() {
     () async {
       final gate = Completer<void>();
       await setUpChat(
-        script: (_) => _Reply.text('resposta de A', gate: gate.future),
+        script: (_) =>
+            AiReply.text('resposta de A', beforeResponse: gate.future),
       );
       await chat.send('pergunta em A');
       final threadA = chat.state.activeThreadId!;
@@ -360,10 +329,11 @@ void main() {
 
   test('cancel aborts the request and marks the turn cancelled', () async {
     await setUpChat(
-      script: (_) => _Reply.text('nunca', gate: Completer<void>().future),
+      script: (_) =>
+          AiReply.text('nunca', beforeResponse: Completer<void>().future),
     );
     await chat.send('demora');
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await provider.firstRequest;
     chat.cancelTurn();
     await idle();
 
@@ -375,7 +345,9 @@ void main() {
 
   test('a second send while a turn runs is refused', () async {
     final gate = Completer<void>();
-    await setUpChat(script: (_) => _Reply.text('ok', gate: gate.future));
+    await setUpChat(
+      script: (_) => AiReply.text('ok', beforeResponse: gate.future),
+    );
     final first = chat.send('um');
     final second = chat.send('dois');
     expect(await first, isTrue);
@@ -389,7 +361,7 @@ void main() {
     'retry deletes what followed and answers the same message again',
     () async {
       var n = 0;
-      await setUpChat(script: (_) => _Reply.text('resposta ${++n}'));
+      await setUpChat(script: (_) => AiReply.text('resposta ${++n}'));
       await chat.send('pergunta');
       await idle();
       final threadId = chat.state.activeThreadId!;
@@ -412,7 +384,7 @@ void main() {
     'a provider failure keeps the user message and offers a retry',
     () async {
       await setUpChat(
-        script: (_) => const _Reply.error(400, '{"error":{"message":"bad"}}'),
+        script: (_) => const AiReply.error(400, '{"error":{"message":"bad"}}'),
       );
       await chat.send('falha');
       await idle();
@@ -459,12 +431,12 @@ void main() {
           final system = ((p['messages'] as List).first as Map)['content'];
           if ('$system'.startsWith('You maintain the compact summary')) {
             summaries++;
-            return _Reply.text(
+            return const AiReply.text(
               'Resumo: o usuário treina força.',
               stream: false,
             );
           }
-          return _Reply.text('resposta curta');
+          return const AiReply.text('resposta curta');
         },
       );
       // A long conversation already stored.
@@ -541,9 +513,9 @@ void main() {
         final system = '${((p['messages'] as List).first as Map)['content']}';
         if (system.startsWith('You maintain')) {
           summaries++;
-          return _Reply.text('resumo', stream: false);
+          return const AiReply.text('resumo', stream: false);
         }
-        return _Reply.text('ok');
+        return const AiReply.text('ok');
       },
     );
     final repo = DatabaseHelper.instance.aiChatRepo;
@@ -667,9 +639,9 @@ void main() {
       await setUpChat(
         script: (p) {
           final input = summaryInput(p);
-          if (input == null) return _Reply.text('ok');
+          if (input == null) return const AiReply.text('ok');
           inputs.add(input);
-          return _Reply.text('Resumo ${inputs.length}', stream: false);
+          return AiReply.text('Resumo ${inputs.length}', stream: false);
         },
       );
       await seedLongThread(40);
@@ -701,8 +673,8 @@ void main() {
   test('a failed summary keeps the full history and moves no cut', () async {
     await setUpChat(
       script: (p) => summaryInput(p) != null
-          ? const _Reply.error(400, '{"error":{"message":"boom"}}')
-          : _Reply.text('ok'),
+          ? const AiReply.error(400, '{"error":{"message":"boom"}}')
+          : const AiReply.text('ok'),
     );
     await seedLongThread(40);
     final repo = DatabaseHelper.instance.aiChatRepo;
@@ -740,11 +712,11 @@ void main() {
     await setUpChat(
       utilityModel: 'u',
       script: (p) {
-        if (summaryInput(p) == null) return _Reply.text('ok');
+        if (summaryInput(p) == null) return const AiReply.text('ok');
         models.add('${p['model']}');
         return p['model'] == 'u'
-            ? const _Reply.error(404, '{"error":{"message":"no model"}}')
-            : _Reply.text('Resumo', stream: false);
+            ? const AiReply.error(404, '{"error":{"message":"no model"}}')
+            : const AiReply.text('Resumo', stream: false);
       },
     );
     await seedLongThread(40);
@@ -762,11 +734,11 @@ void main() {
     var calls = 0;
     await setUpChat(
       script: (p) {
-        if (summaryInput(p) == null) return _Reply.text('ok');
+        if (summaryInput(p) == null) return const AiReply.text('ok');
         calls++;
         return calls == 1
-            ? _Reply.text('Resumo parcial', stream: false)
-            : const _Reply.error(400, '{"error":{"message":"boom"}}');
+            ? const AiReply.text('Resumo parcial', stream: false)
+            : const AiReply.error(400, '{"error":{"message":"boom"}}');
       },
     );
     await seedLongThread(40);
@@ -790,12 +762,18 @@ void main() {
   });
 
   for (final (label, reply) in [
-    ('the output limit', _Reply.text('Resposta curta', finishReason: 'length')),
+    (
+      'the output limit',
+      const AiReply.text('Resposta curta', finishReason: 'length'),
+    ),
     (
       'a content filter',
-      _Reply.text('Resposta curta', finishReason: 'content_filter'),
+      const AiReply.text('Resposta curta', finishReason: 'content_filter'),
     ),
-    ('a stream without its end', _Reply.text('Resposta curta', cutOff: true)),
+    (
+      'a stream without its end',
+      const AiReply.text('Resposta curta', cutOff: true),
+    ),
   ]) {
     test(
       'an answer cut by $label is kept, flagged, not re-requested',
@@ -822,8 +800,8 @@ void main() {
     await setUpChat(
       script: (_) {
         final reply = first
-            ? _Reply.text('Pela metade', finishReason: 'length')
-            : _Reply.text('ok');
+            ? const AiReply.text('Pela metade', finishReason: 'length')
+            : const AiReply.text('ok');
         first = false;
         return reply;
       },
@@ -838,7 +816,7 @@ void main() {
   });
 
   test('a complete answer is not flagged', () async {
-    await setUpChat(script: (_) => _Reply.text('Inteira'));
+    await setUpChat(script: (_) => const AiReply.text('Inteira'));
     await chat.send('pergunta');
     await idle();
     expect(chat.state.messages.last.isCutOff, isFalse);
@@ -849,12 +827,12 @@ void main() {
     await setUpChat(
       proposals: proposals,
       script: (p) =>
-          _toolMessages(p).isEmpty &&
+          aiToolMessageCount(p) == 0 &&
               !jsonEncode(p['messages']).contains('<app_event>{')
-          ? _Reply.tools([
-              _call('p1', 'propose_body_measurement', {'weight': 80}),
+          ? AiReply.tools([
+              aiWireCall('p1', 'propose_body_measurement', {'weight': 80}),
             ])
-          : _Reply.text('Prévia pronta.'),
+          : const AiReply.text('Prévia pronta.'),
     );
     await chat.send('Registre 80 kg');
     await idle();
@@ -884,11 +862,11 @@ void main() {
       proposals: proposals,
       script: (p) {
         n++;
-        return _toolMessages(p).isEmpty && n < 3
-            ? _Reply.tools([
-                _call('p$n', 'propose_body_measurement', {'weight': 80}),
+        return aiToolMessageCount(p) == 0 && n < 3
+            ? AiReply.tools([
+                aiWireCall('p$n', 'propose_body_measurement', {'weight': 80}),
               ])
-            : _Reply.text('Prévia pronta.');
+            : const AiReply.text('Prévia pronta.');
       },
     );
     await chat.send('Registre 80 kg');
@@ -908,15 +886,15 @@ void main() {
       script: (p) {
         final system = '${((p['messages'] as List).first as Map)['content']}';
         if (system.startsWith('You maintain')) {
-          return _Reply.text('resumo', stream: false);
+          return const AiReply.text('resumo', stream: false);
         }
         calls++;
         return calls == 1
-            ? const _Reply.error(
+            ? const AiReply.error(
                 400,
                 '{"error":{"message":"maximum context length exceeded"}}',
               )
-            : _Reply.text('coube');
+            : const AiReply.text('coube');
       },
     );
     final repo = DatabaseHelper.instance.aiChatRepo;
@@ -955,7 +933,8 @@ void main() {
   test('an empty answer gets one final nudge', () async {
     var n = 0;
     await setUpChat(
-      script: (p) => ++n == 1 ? _Reply.text('') : _Reply.text('agora sim'),
+      script: (p) =>
+          ++n == 1 ? const AiReply.text('') : const AiReply.text('agora sim'),
     );
     await chat.send('oi');
     await idle();
@@ -969,17 +948,17 @@ void main() {
   test('save_memory applies at once and reaches the next request', () async {
     await setUpChat(
       script: (p) =>
-          _toolMessages(p).isEmpty &&
+          aiToolMessageCount(p) == 0 &&
               !'${((p['messages'] as List).first as Map)['content']}'.contains(
                 '<memory>\n- [',
               )
-          ? _Reply.tools([
-              _call('m1', 'save_memory', {
+          ? AiReply.tools([
+              aiWireCall('m1', 'save_memory', {
                 'content': 'Tem dor no ombro direito.',
                 'category': 'health',
               }),
             ])
-          : _Reply.text('Anotado.'),
+          : const AiReply.text('Anotado.'),
     );
     await chat.send('Tenho dor no ombro direito, lembre disso');
     await idle();
@@ -994,8 +973,7 @@ void main() {
     // Undo from the chat removes it and tells the model.
     final toolMessage = chat.state.messages.firstWhere((m) => m.isTool);
     await chat.undoMemoryChange(toolMessage.id);
-    final memory = AiMemoryService(repo: AiMemoryRepository());
-    expect(await memory.all(), isEmpty);
+    expect(await harness.memory.all(), isEmpty);
     expect(chat.state.messages.last.role, AiMessageRole.event);
   });
 
@@ -1004,12 +982,12 @@ void main() {
     await setUpChat(
       proposals: proposals,
       script: (p) =>
-          _toolMessages(p).isEmpty &&
+          aiToolMessageCount(p) == 0 &&
               !jsonEncode(p['messages']).contains('<app_event>{')
-          ? _Reply.tools([
-              _call('p1', 'propose_body_measurement', {'weight': 80}),
+          ? AiReply.tools([
+              aiWireCall('p1', 'propose_body_measurement', {'weight': 80}),
             ])
-          : _Reply.text('Prévia pronta.'),
+          : const AiReply.text('Prévia pronta.'),
     );
     await chat.send('Registre 80 kg');
     await idle();
@@ -1034,11 +1012,11 @@ void main() {
     final proposals = _FakeProposals()..approveTo = AiProposalStatus.failed;
     await setUpChat(
       proposals: proposals,
-      script: (p) => _toolMessages(p).isEmpty
-          ? _Reply.tools([
-              _call('p1', 'propose_body_measurement', {'weight': 80}),
+      script: (p) => aiToolMessageCount(p) == 0
+          ? AiReply.tools([
+              aiWireCall('p1', 'propose_body_measurement', {'weight': 80}),
             ])
-          : _Reply.text('Prévia pronta.'),
+          : const AiReply.text('Prévia pronta.'),
     );
     await chat.send('Registre 80 kg');
     await idle();
@@ -1070,20 +1048,20 @@ void main() {
         round++;
         if (round <= 3) {
           // A server that reuses "call_0" every round.
-          return _Reply.tools([
-            _call('call_0', 'get_sleep', {'days': round}),
+          return AiReply.tools([
+            aiWireCall('call_0', 'get_sleep', {'days': round}),
           ]);
         }
-        if (round == 4) return _Reply.text('ok');
+        if (round == 4) return const AiReply.text('ok');
         // Next turn: a server that sends no id at all.
         if (round <= 6) {
-          return _Reply.tools([
+          return AiReply.tools([
             {
-              ..._call('', 'get_sleep', {'days': 10 + round}),
+              ...aiWireCall('', 'get_sleep', {'days': 10 + round}),
             }..remove('id'),
           ]);
         }
-        return _Reply.text('ok');
+        return const AiReply.text('ok');
       },
     );
     await chat.send('um');
@@ -1111,24 +1089,23 @@ void main() {
 
   test('a switched-off domain cannot be read or proposed by calling its tool '
       'by name', () async {
-    _FakeRegistry.executed.clear();
     final proposals = _FakeProposals();
     await setUpChat(
       proposals: proposals,
-      script: (p) => _toolMessages(p).isEmpty
-          ? _Reply.tools([
-              _call('s1', 'get_sleep', {'days': 7}),
-              _call('n1', 'get_nutrition', {'days': 7}),
-              _call('b1', 'propose_body_measurement', {'weight': 80}),
+      script: (p) => aiToolMessageCount(p) == 0
+          ? AiReply.tools([
+              aiWireCall('s1', 'get_sleep', {'days': 7}),
+              aiWireCall('n1', 'get_nutrition', {'days': 7}),
+              aiWireCall('b1', 'propose_body_measurement', {'weight': 80}),
             ])
-          : _Reply.text('ok'),
+          : const AiReply.text('ok'),
     );
     await settings.setDomainEnabled(AiToolDomain.sleep, false);
     await settings.setDomainEnabled(AiToolDomain.body, false);
     await chat.send('Como dormi? E registre 80 kg');
     await idle();
 
-    expect(_FakeRegistry.executed, ['get_nutrition']);
+    expect(harness.executedTools, ['get_nutrition']);
     expect(chat.state.proposals, isEmpty);
     final results = {
       for (final m in await stored(chat.state.activeThreadId!))
@@ -1151,238 +1128,6 @@ void main() {
     await settings.setDomainEnabled(AiToolDomain.sleep, false);
     expect(chat.toolCatalogChars(), lessThan(all));
   });
-}
-
-// =============================================================================
-// Scripted provider
-// =============================================================================
-
-typedef _Script = _Reply Function(Map<String, dynamic> payload);
-
-List<Map> _toolMessages(Map<String, dynamic> payload) =>
-    (payload['messages'] as List)
-        .cast<Map>()
-        .where((m) => m['role'] == 'tool')
-        .toList();
-
-Map<String, dynamic> _call(
-  String id,
-  String name,
-  Map<String, dynamic> args, {
-  Map<String, dynamic> extras = const {},
-}) => {
-  'id': id,
-  'type': 'function',
-  'function': {'name': name, 'arguments': jsonEncode(args)},
-  ...extras,
-};
-
-class _Reply {
-  final int status;
-  final String? text;
-  final List<Map<String, dynamic>> toolCalls;
-  final String? reasoning;
-  final String? errorBody;
-  final Future<void>? gate;
-  final bool stream;
-
-  /// Finish reason reported instead of `stop` (`length`, `content_filter`).
-  final String? finishReason;
-
-  /// The stream ends right after the text: no finish reason and no `[DONE]`.
-  final bool cutOff;
-
-  const _Reply._({
-    this.status = 200,
-    this.text,
-    this.toolCalls = const [],
-    this.reasoning,
-    this.errorBody,
-    this.gate,
-    this.stream = true,
-    this.finishReason,
-    this.cutOff = false,
-  });
-
-  factory _Reply.text(
-    String text, {
-    Future<void>? gate,
-    bool stream = true,
-    String? finishReason,
-    bool cutOff = false,
-  }) => _Reply._(
-    text: text,
-    gate: gate,
-    stream: stream,
-    finishReason: finishReason,
-    cutOff: cutOff,
-  );
-
-  factory _Reply.tools(List<Map<String, dynamic>> calls, {String? reasoning}) =>
-      _Reply._(toolCalls: calls, reasoning: reasoning);
-
-  const _Reply.error(int status, String body)
-    : this._(status: status, errorBody: body);
-}
-
-class _Provider extends http.BaseClient {
-  final _Script script;
-  final List<Map<String, dynamic>> payloads = [];
-  int aborted = 0;
-
-  _Provider(this.script);
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final body = (request as http.Request).body;
-    final payload = (jsonDecode(body) as Map).cast<String, dynamic>();
-    payloads.add(payload);
-    final reply = script(payload);
-    final abort = request is http.Abortable
-        ? (request as http.Abortable).abortTrigger
-        : null;
-    if (reply.gate != null) {
-      var wasAborted = false;
-      await Future.any([
-        reply.gate!,
-        if (abort != null) abort.then((_) => wasAborted = true),
-      ]);
-      if (wasAborted) {
-        aborted++;
-        throw http.RequestAbortedException(request.url);
-      }
-    }
-    if (reply.errorBody != null) {
-      return http.StreamedResponse(
-        Stream.value(utf8.encode(reply.errorBody!)),
-        reply.status,
-      );
-    }
-    final streamed = payload['stream'] == true && reply.stream;
-    final text = streamed ? _sse(reply) : _json(reply);
-    return http.StreamedResponse(Stream.value(utf8.encode(text)), 200);
-  }
-
-  String _json(_Reply reply) => jsonEncode({
-    'choices': [
-      {
-        'message': {
-          'role': 'assistant',
-          'content': reply.text,
-          if (reply.reasoning != null) 'reasoning_content': reply.reasoning,
-          if (reply.toolCalls.isNotEmpty) 'tool_calls': reply.toolCalls,
-        },
-        'finish_reason':
-            reply.finishReason ??
-            (reply.toolCalls.isEmpty ? 'stop' : 'tool_calls'),
-      },
-    ],
-    'usage': {'prompt_tokens': 100, 'completion_tokens': 10},
-  });
-
-  String _sse(_Reply reply) {
-    final chunks = <Map<String, dynamic>>[];
-    if (reply.reasoning != null) {
-      chunks.add({
-        'choices': [
-          {
-            'delta': {'reasoning_content': reply.reasoning},
-          },
-        ],
-      });
-    }
-    final text = reply.text ?? '';
-    for (var i = 0; i < text.length; i += 4) {
-      chunks.add({
-        'choices': [
-          {
-            'delta': {
-              'content': text.substring(
-                i,
-                i + 4 > text.length ? text.length : i + 4,
-              ),
-            },
-          },
-        ],
-      });
-    }
-    for (var i = 0; i < reply.toolCalls.length; i++) {
-      chunks.add({
-        'choices': [
-          {
-            'delta': {
-              'tool_calls': [
-                {...reply.toolCalls[i], 'index': i},
-              ],
-            },
-          },
-        ],
-      });
-    }
-    if (reply.cutOff) {
-      return chunks.map((c) => 'data: ${jsonEncode(c)}\n\n').join();
-    }
-    chunks.add({
-      'choices': [
-        {
-          'delta': <String, dynamic>{},
-          'finish_reason':
-              reply.finishReason ??
-              (reply.toolCalls.isEmpty ? 'stop' : 'tool_calls'),
-        },
-      ],
-      'usage': {
-        'prompt_tokens': 100,
-        'completion_tokens': 10,
-        'prompt_tokens_details': {'cached_tokens': 80},
-      },
-    });
-    return '${chunks.map((c) => 'data: ${jsonEncode(c)}\n\n').join()}'
-        'data: [DONE]\n\n';
-  }
-}
-
-// =============================================================================
-// Collaborators
-// =============================================================================
-
-class _FakeRegistry extends AiToolRegistry {
-  static final List<String> executed = [];
-
-  @override
-  List<Map<String, dynamic>> readToolsSchema({Set<AiToolDomain>? domains}) => [
-    for (final (name, domain) in const [
-      ('get_sleep', AiToolDomain.sleep),
-      ('get_nutrition', AiToolDomain.nutrition),
-    ])
-      if (domains == null || domains.contains(domain))
-        AiToolSpec(
-          name: name,
-          description: 'Test tool $name.',
-          domain: domain,
-          properties: {
-            'days': {'type': 'integer', 'description': 'Window.'},
-          },
-        ).schema,
-  ];
-
-  @override
-  Future<AiToolResult> executeRead({
-    required String toolName,
-    required Map<String, dynamic> args,
-  }) async {
-    executed.add(toolName);
-    return AiToolResult(
-      ok: true,
-      data: {'tool': toolName, 'days': args['days']},
-    );
-  }
-}
-
-class _FakeContext extends AiContextService {
-  @override
-  Future<String> buildSnapshot({required Set<AiToolDomain> domains}) async =>
-      'today: 2026-09-30 (Wednesday)';
 }
 
 class _FakeProposals extends AiProposalService {

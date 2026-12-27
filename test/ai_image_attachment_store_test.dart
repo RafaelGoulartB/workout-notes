@@ -5,22 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:workout_notes/models/ai_image_attachment.dart';
 import 'package:workout_notes/services/ai_image_attachment_store.dart';
 
+import 'support/ai_test_runtime.dart';
+
 void main() {
-  late Directory tempDirectory;
   late AiImageAttachmentStore store;
 
-  setUp(() async {
-    tempDirectory = await Directory.systemTemp.createTemp('ai-chat-images-');
-    store = AiImageAttachmentStore(
-      rootDirectoryProvider: () async => tempDirectory,
-    );
-  });
-
-  tearDown(() async {
-    if (await tempDirectory.exists()) {
-      await tempDirectory.delete(recursive: true);
-    }
-  });
+  setUp(() => store = testImageStore());
 
   test(
     'persists images as files and materialises data URLs on demand',

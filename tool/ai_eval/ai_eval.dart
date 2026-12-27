@@ -37,6 +37,7 @@ import 'package:workout_notes/state/ai_chat_service.dart';
 import 'package:workout_notes/state/ai_settings_notifier.dart';
 
 import '../../test/support/ai_heavy_user_fixture.dart';
+import '../../test/support/ai_test_runtime.dart';
 import '../../test/support/test_db.dart';
 import 'scenarios.dart';
 
@@ -107,14 +108,9 @@ Future<AiChatService> _setUpChat({
     service: service,
     settings: settings,
     context: AiContextService(),
+    imageStore: testImageStore(),
   );
   return chat;
-}
-
-Future<void> _waitIdle(AiChatService chat) async {
-  while (chat.state.turn != null) {
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-  }
 }
 
 /// Offline numbers: what every request carries before any history.
@@ -130,7 +126,7 @@ Future<void> _measureStatic(HeavyUserFixture fixture) async {
       client: client,
     );
     await chat.send(language == 'pt' ? 'Oi' : 'Hi');
-    await _waitIdle(chat);
+    await waitForChatIdle(chat);
   }
   final payload = client.payloads.first;
   final messages = (payload['messages'] as List).cast<Map>();
@@ -177,7 +173,7 @@ Future<Map<String, Object?>> _runScenarios({
     for (final message in scenario.turns) {
       final watch = Stopwatch()..start();
       final sent = await chat.send(message);
-      await _waitIdle(chat);
+      await waitForChatIdle(chat);
       watch.stop();
       final threadId = chat.state.activeThreadId;
       final stored = threadId == null
