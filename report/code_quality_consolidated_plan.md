@@ -159,7 +159,7 @@ Cada pacote é um commit (ou poucos). Validação obrigatória em cada um: `flut
 - Trocar os imports relativos por `package:`.
 - Lints mais rígidos, mais `dart fix --apply`: `unawaited_futures`, `prefer_const_constructors`, `prefer_const_declarations`, `unnecessary_lambdas`, `unnecessary_breaks`, `cancel_subscriptions`, `close_sinks`, `avoid_dynamic_calls` e `always_use_package_imports`.
 - Mover `test/long_term_storage_study.dart` para `tool/benchmark/`.
-- Atualizar `CLAUDE.md` e `AGENTS.md` (só Android, sono v2 removido, sem `restageSleepStageEpochs`, l10n gerado não commitado, número de ferramentas da IA).
+- Atualizar a documentação do projeto (só Android, sono v2 removido, sem `restageSleepStageEpochs`, l10n gerado não commitado, número de ferramentas da IA).
 
 ## Fora de escopo, com motivo
 - Trocar o ML Kit (decisão 4).
