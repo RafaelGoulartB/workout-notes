@@ -340,10 +340,7 @@ class NutritionRepository extends BaseRepository {
         limit: 1,
       );
       if (rows.isEmpty) return;
-      final source = rows.first['source'] as String?;
-      if (source != FoodSource.manual &&
-          source != FoodSource.aiVision &&
-          source != FoodSource.aiCoach) {
+      if (!FoodSource.userCreated.contains(rows.first['source'])) {
         throw const NutritionValidationException('manual_food_only');
       }
       await txn.delete('foods', where: 'id = ?', whereArgs: [foodId]);

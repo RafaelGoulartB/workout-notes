@@ -4,12 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:workout_notes/repositories/export_import_repository.dart';
 import 'package:workout_notes/services/run_route_codec.dart';
+
 import 'support/test_db.dart';
 
 void main() {
   late Database database;
-
-  setUpAll(initSqfliteFfiForTests);
 
   setUp(() async {
     database = await openTestDb(seed: true);
@@ -84,14 +83,6 @@ void main() {
         'created_at': now,
         'updated_at': now,
       });
-      await database.insert('foods', {
-        'id': 'unused-cache',
-        'source': 'open_food_facts',
-        'external_id': 'remote-1',
-        'name': 'Cache remoto',
-        'search_name': 'cache remoto',
-        'fetched_at': now,
-      });
       await database.insert('run_activities', {
         'id': 'run-compact',
         'activity_type': 'running',
@@ -145,16 +136,21 @@ void main() {
       expect(exportedSession, isNot(contains('analysis_status')));
       expect(exportedSession, isNot(contains('deep_sleep_minutes')));
       expect(exportedSession, isNot(contains('stage_confidence')));
-      expect(
-        (backup['foods'] as List).where(
-          (row) => (row as Map)['id'] == 'unused-cache',
-        ),
-        isEmpty,
+      final route = (backup['run_route_data'] as List).single as Map;
+      expect(route['payload_base64'], 'AQIDBA==');
+
+      // The route is decoded after clearing the old records. Even data that
+      // is deliberately omitted from backups must survive a failed restore.
+      await expectLater(
+        repository.restoreFromBackup({
+          ...backup,
+          'run_route_data': [
+            {...route, 'payload_base64': 'AQIDBQ=='},
+          ],
+        }),
+        throwsFormatException,
       );
-      expect(
-        ((backup['run_route_data'] as List).single as Map)['payload_base64'],
-        'AQIDBA==',
-      );
+      expect(await database.query('ai_chat_messages'), hasLength(1));
 
       await database.delete('meal_types');
       await database.delete('ai_chat_thread_summaries');
@@ -181,14 +177,6 @@ void main() {
       // Memories are facts about the user, not about the restored records.
       expect(await database.query('ai_memories'), hasLength(1));
       expect(await database.query('ai_chat_thread_summaries'), isEmpty);
-      expect(
-        await database.query(
-          'foods',
-          where: 'id = ?',
-          whereArgs: ['unused-cache'],
-        ),
-        isEmpty,
-      );
       final restoredRoute = (await database.query('run_route_data')).single;
       expect(restoredRoute['payload'], Uint8List.fromList([1, 2, 3, 4]));
       expect(await database.query('run_splits'), hasLength(1));

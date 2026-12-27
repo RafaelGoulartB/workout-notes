@@ -698,7 +698,7 @@ class ExportService {
       ]);
     }
     final csvData = encodeCsv(csvRows);
-    final dir = await getTemporaryDirectory();
+    final dir = await _temporaryDirectory();
     final path =
         '${dir.path}/workout_notes_nutrition_${DateTime.now().millisecondsSinceEpoch}.csv';
     await File(path).writeAsString(csvData);
@@ -715,9 +715,9 @@ class ExportService {
       endDate: endDate,
       loc: loc,
     );
-    final file = XFile(path, mimeType: 'text/csv');
-    await SharePlus.instance.share(
-      ShareParams(files: [file], text: loc.exportNutritionShareText),
+    await _shareFile(
+      XFile(path, mimeType: 'text/csv'),
+      loc.exportNutritionShareText,
     );
   }
 
