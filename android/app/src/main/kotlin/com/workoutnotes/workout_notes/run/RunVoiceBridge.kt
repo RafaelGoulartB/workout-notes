@@ -158,25 +158,6 @@ class RunVoiceBridge(private val context: Context) : MethodChannel.MethodCallHan
                 ctrl.speakWorkoutComplete()
                 result.success(true)
             }
-            "getCapabilities" -> {
-                // Reuse audio gate logic for Flutter UI
-                val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-                val headset = try {
-                    val devices = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
-                    devices.any {
-                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-                    }
-                } catch (_: Throwable) { false }
-                val inCall = when (am.mode) {
-                    android.media.AudioManager.MODE_IN_CALL, android.media.AudioManager.MODE_IN_COMMUNICATION -> true
-                    else -> false
-                }
-                result.success(mapOf("headset_connected" to headset, "in_call" to inCall))
-            }
             else -> result.notImplemented()
         }
     }

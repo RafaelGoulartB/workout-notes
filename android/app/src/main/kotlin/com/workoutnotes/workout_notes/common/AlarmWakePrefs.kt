@@ -2,6 +2,7 @@ package com.workoutnotes.workout_notes.common
 
 import android.content.Context
 import android.media.AudioManager
+import androidx.core.content.edit
 
 /**
  * Wake-up sound settings mirrored from Flutter (the gentle volume rise and the
@@ -17,10 +18,10 @@ object AlarmWakePrefs {
     const val MAX_RAMP_SECONDS = 600
 
     fun save(context: Context, rampSeconds: Int, boost: Boolean) {
-        preferences(context).edit()
-            .putInt(KEY_RAMP_SECONDS, rampSeconds.coerceIn(0, MAX_RAMP_SECONDS))
-            .putBoolean(KEY_BOOST, boost)
-            .apply()
+        preferences(context).edit {
+            putInt(KEY_RAMP_SECONDS, rampSeconds.coerceIn(0, MAX_RAMP_SECONDS))
+            putBoolean(KEY_BOOST, boost)
+        }
     }
 
     /** The configured rise, or a short one for a snoozed ring. */
@@ -44,7 +45,7 @@ object AlarmWakePrefs {
             if (current >= max) return
             val prefs = preferences(context)
             if (!prefs.contains(KEY_VOLUME_BEFORE_BOOST)) {
-                prefs.edit().putInt(KEY_VOLUME_BEFORE_BOOST, current).commit()
+                prefs.edit(commit = true) { putInt(KEY_VOLUME_BEFORE_BOOST, current) }
             }
             audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
         } catch (_: Throwable) {
@@ -67,7 +68,7 @@ object AlarmWakePrefs {
         } catch (_: Throwable) {
             // Nothing else to do; the saved value is dropped either way.
         }
-        prefs.edit().remove(KEY_VOLUME_BEFORE_BOOST).commit()
+        prefs.edit(commit = true) { remove(KEY_VOLUME_BEFORE_BOOST) }
     }
 
     private fun preferences(context: Context) =

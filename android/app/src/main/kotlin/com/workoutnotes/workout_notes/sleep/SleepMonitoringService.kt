@@ -1,17 +1,16 @@
 package com.workoutnotes.workout_notes.sleep
 
-import android.os.BatteryManager
-import android.os.SystemClock
-
 import android.Manifest
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import java.time.Instant
 import java.time.ZoneId
@@ -347,12 +346,11 @@ class SleepMonitoringService : Service() {
             SleepAlarmScheduler.EXTRA_SMART_WINDOW_MINUTES,
             0,
         ) ?: 0
-        SleepMonitorNotification.ensureChannel(this)
         val startedAt = System.currentTimeMillis()
         sessionStartedAtMillis = startedAt
         sessionStartedElapsedMillis = SystemClock.elapsedRealtime()
         val notification = SleepMonitorNotification.build(this, startedAt, monitorMode)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(
                 SleepMonitorNotification.NOTIFICATION_ID,
                 notification,
@@ -436,6 +434,8 @@ class SleepMonitoringService : Service() {
                 spool.updateSession(session!!)
             }
             publish()
+        } catch (_: SecurityException) {
+            finish(if (hasMicrophonePermission()) "audio_error" else "permission_revoked", "failed")
         } catch (_: Throwable) {
             finish("audio_error", "failed")
         }

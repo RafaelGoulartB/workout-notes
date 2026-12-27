@@ -89,11 +89,11 @@ class AudioSignalProcessor(
      * retry with the broadly supported MIC source/sample rates.
      */
     private fun openStartedRecorder(): StartedRecorder {
-        val candidates = buildList {
-            add(MediaRecorder.AudioSource.UNPROCESSED to SAMPLE_RATE)
-            add(MediaRecorder.AudioSource.MIC to SAMPLE_RATE)
-            add(MediaRecorder.AudioSource.MIC to 44_100)
-        }.distinct()
+        val candidates = listOf(
+            MediaRecorder.AudioSource.UNPROCESSED to SAMPLE_RATE,
+            MediaRecorder.AudioSource.MIC to SAMPLE_RATE,
+            MediaRecorder.AudioSource.MIC to 44_100,
+        )
         var lastError: Throwable? = null
         for ((source, sampleRate) in candidates) {
             var candidate: AudioRecord? = null
@@ -123,6 +123,10 @@ class AudioSignalProcessor(
                     throw IllegalStateException("audio_record_not_recording")
                 }
                 return StartedRecorder(candidate, sampleRate, bufferSize)
+            } catch (denied: SecurityException) {
+                // Trying another source cannot restore a revoked permission.
+                candidate?.release()
+                throw denied
             } catch (error: Throwable) {
                 lastError = error
                 try { candidate?.stop() } catch (_: Throwable) {}

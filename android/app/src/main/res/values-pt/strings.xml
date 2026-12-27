@@ -8,11 +8,9 @@
     <string name="sleep_alarm_wake_message">Sua noite monitorada foi concluída.</string>
     <string name="sleep_alarm_dismiss">Desligar</string>
     <string name="sleep_alarm_snooze">Sonecar</string>
-    <string name="sleep_alarm_snooze_detail">Sonecar (5 min)</string>
     <string name="sleep_alarm_mission_notification_body">Leia o código cadastrado ou use a ação de emergência.</string>
     <string name="sleep_alarm_mission_body">Leia o código cadastrado para desligar este alarme.</string>
     <string name="sleep_alarm_open_mission">Abrir missão</string>
-    <string name="sleep_alarm_emergency">Emergência: tocar %1$d/500</string>
     <string name="sleep_alarm_mission_wrong_code">Esse código não corresponde. Tente novamente.</string>
     <string name="sleep_alarm_mission_camera_denied">O acesso à câmera é necessário para ler a missão.</string>
     <string name="sleep_alarm_mission_timeout">O tempo acabou. Tente cumprir a missão novamente.</string>
@@ -23,7 +21,11 @@
     <string name="sleep_alarm_snoozed_dismiss_body">Já acordou? Desligue o alarme agora.</string>
     <string name="sleep_alarm_scan_code">Ler código</string>
     <string name="sleep_alarm_emergency_short">Emergência · 500 toques</string>
-    <string name="sleep_alarm_snooze_left">Soneca de 5 min · restam %1$d</string>
+    <plurals name="sleep_alarm_snooze_left">
+        <item quantity="one">Soneca de 5 min · resta %1$d</item>
+        <item quantity="many">Soneca de 5 min · restam %1$d</item>
+        <item quantity="other">Soneca de 5 min · restam %1$d</item>
+    </plurals>
     <string name="sleep_alarm_back_to_snooze">Voltar à soneca</string>
     <string name="sleep_alarm_dismiss_now">Desligar alarme</string>
     <string name="sleep_alarm_complete_mission_now">Cumprir missão agora</string>
@@ -38,7 +40,6 @@
     <string name="barcode_scanner_flashlight_off">Desligar lanterna</string>
     <string name="barcode_scanner_cancel">Cancelar</string>
     <string name="barcode_scanner_time_left">Restam %1$d s</string>
-    <string name="sleep_alarm_emergency_open">Cumprir emerg&#234;ncia</string>
     <string name="sleep_alarm_emergency_title">Emerg&#234;ncia</string>
     <string name="sleep_alarm_emergency_instruction">Toque no bot&#227;o 500 vezes em at&#233; 3 minutos para desligar o alarme.</string>
     <string name="sleep_alarm_emergency_count">%1$d/500</string>
@@ -73,4 +74,20 @@
     <string name="medication_skip">Pular esta dose</string>
     <string name="medication_not_now">Agora não</string>
     <string name="medication_open_confirmation">Confirmar dose</string>
+
+    <string name="run_tracking_channel_name">Corrida</string>
+    <string name="run_tracking_channel_description">Gravação de corrida com GPS</string>
+    <string name="run_tracking_paused">Corrida pausada</string>
+    <string name="run_tracking_auto_paused">Pausa automática</string>
+    <string name="run_tracking_active">Corrida em andamento</string>
+    <string name="run_tracking_resume">Retomar</string>
+    <string name="run_tracking_pause">Pausar</string>
+    <string name="run_tracking_lap">Volta</string>
+    <string name="run_treadmill_title">Corrida na esteira</string>
+    <string name="run_voice_coach_active">Treinador de voz ativo</string>
+    <string name="sleep_monitor_channel_name">Monitoramento do sono</string>
+    <string name="sleep_monitor_channel_description">Monitoramento local de sinais de áudio</string>
+    <string name="sleep_monitor_title">Monitorando sono</string>
+    <string name="sleep_monitor_text">O microfone analisa sinais localmente</string>
+    <string name="sleep_monitor_stop">Parar</string>
 </resources>

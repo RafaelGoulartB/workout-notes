@@ -1,7 +1,6 @@
 package com.workoutnotes.workout_notes.sleep
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -18,8 +17,7 @@ import androidx.core.content.ContextCompat
 import com.workoutnotes.workout_notes.R
 import com.workoutnotes.workout_notes.common.AlarmRinger
 import com.workoutnotes.workout_notes.common.AlarmWakePrefs
-import com.workoutnotes.workout_notes.common.NotificationChannels
-import com.workoutnotes.workout_notes.common.NotificationChannels.silent
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
 
 class SleepAlarmRingingService : Service() {
@@ -33,7 +31,6 @@ class SleepAlarmRingingService : Service() {
         const val ACTION_RESUME_AFTER_BARCODE = "com.workoutnotes.workout_notes.sleep.ALARM_RESUME_AFTER_BARCODE"
         private const val ACTION_COMPLETE = "com.workoutnotes.workout_notes.sleep.ALARM_COMPLETE"
         private const val EXTRA_METHOD = "dismiss_method"
-        const val CHANNEL_ID = "sleep_alarm"
         const val NOTIFICATION_ID = 1203
         private const val WAKE_LOCK_TIMEOUT_MS = 30L * 60L * 1000L
 
@@ -166,7 +163,6 @@ class SleepAlarmRingingService : Service() {
             if (snapshot?.state != SleepAlarmScheduler.STATE_RINGING ||
                 snapshot.requiresMission != true
             ) return START_NOT_STICKY
-            ensureChannel()
             startForeground(
                 NOTIFICATION_ID,
                 buildNotification(alarmAt, protected = true),
@@ -188,7 +184,6 @@ class SleepAlarmRingingService : Service() {
                 return START_NOT_STICKY
             }
             SleepAlarmScheduler.resetEmergencyChallenge(this)
-            ensureChannel()
             startForeground(
                 NOTIFICATION_ID,
                 buildNotification(alarmAt, protected = snapshot.requiresMission),
@@ -203,7 +198,6 @@ class SleepAlarmRingingService : Service() {
                 snapshot.requiresMission != true ||
                 !SleepAlarmScheduler.isBarcodePauseActive(this)
             ) return START_NOT_STICKY
-            ensureChannel()
             startForeground(
                 NOTIFICATION_ID,
                 buildNotification(alarmAt, protected = true),
@@ -226,7 +220,6 @@ class SleepAlarmRingingService : Service() {
                 return START_NOT_STICKY
             }
             SleepAlarmScheduler.resetBarcodeChallenge(this)
-            ensureChannel()
             startForeground(
                 NOTIFICATION_ID,
                 buildNotification(alarmAt, protected = snapshot.requiresMission),
@@ -249,7 +242,6 @@ class SleepAlarmRingingService : Service() {
             // Started with startForegroundService(): honour its contract
             // even though the notification is removed right after.
             try {
-                ensureChannel()
                 startForeground(
                     NOTIFICATION_ID,
                     buildNotification(alarmAt, snapshot?.requiresMission == true),
@@ -285,7 +277,6 @@ class SleepAlarmRingingService : Service() {
             return START_STICKY
         }
 
-        ensureChannel()
         try {
             startForeground(
                 NOTIFICATION_ID,
@@ -345,19 +336,6 @@ class SleepAlarmRingingService : Service() {
         stopSelf()
     }
 
-    private fun ensureChannel() {
-        NotificationChannels.ensure(
-            this,
-            CHANNEL_ID,
-            getString(R.string.sleep_alarm_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ) {
-            description = getString(R.string.sleep_alarm_channel_description)
-            silent()
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-    }
-
     private fun buildNotification(alarmAt: Long, protected: Boolean): Notification {
         val targetActivity = if (
             protected && SleepAlarmScheduler.isEmergencyChallengeActive(this)
@@ -376,7 +354,7 @@ class SleepAlarmRingingService : Service() {
             },
             PendingIntentFlags.UPDATE_IMMUTABLE,
         )
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = AppNotificationChannel.SLEEP_ALARM.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setColor(Color.rgb(91, 82, 171))
             .setContentTitle(getString(R.string.sleep_alarm_notification_title))

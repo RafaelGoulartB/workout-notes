@@ -7,57 +7,46 @@ import android.os.Build
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-/**
- * Reports headset connectivity and in-call audio mode for run TTS gating.
- * Uses AudioManager only — no READ_PHONE_STATE permission.
- */
+/** The recording screen and the background voice coach use the same audio checks. */
 class RunAudioBridge(private val context: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "getCapabilities" -> {
-                val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                result.success(
-                    mapOf(
-                        "headset_connected" to isHeadsetConnected(am),
-                        "in_call" to isInCall(am),
-                    ),
-                )
-            }
+            "getCapabilities" -> result.success(
+                mapOf(
+                    "headset_connected" to context.isHeadsetConnected(),
+                    "in_call" to context.isInCall(),
+                ),
+            )
             else -> result.notImplemented()
         }
     }
+}
 
-    private fun isInCall(am: AudioManager): Boolean {
-        return when (am.mode) {
-            AudioManager.MODE_IN_CALL,
-            AudioManager.MODE_IN_COMMUNICATION,
+internal fun Context.isInCall(): Boolean = try {
+    when (getSystemService(AudioManager::class.java).mode) {
+        AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
+        else -> false
+    }
+} catch (_: RuntimeException) {
+    false
+}
+
+internal fun Context.isHeadsetConnected(): Boolean = try {
+    getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        when (it.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_HEARING_AID,
             -> true
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             else -> false
         }
     }
-
-    private fun isHeadsetConnected(am: AudioManager): Boolean {
-        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        for (device in devices) {
-            when (device.type) {
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_HEARING_AID,
-                -> return true
-                else -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        if (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                            device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-                        ) {
-                            return true
-                        }
-                    }
-                }
-            }
-        }
-        return false
-    }
+} catch (_: RuntimeException) {
+    false
 }

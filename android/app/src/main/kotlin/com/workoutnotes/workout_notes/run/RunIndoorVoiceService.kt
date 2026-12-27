@@ -13,6 +13,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.workoutnotes.workout_notes.MainActivity
+import com.workoutnotes.workout_notes.R
+import com.workoutnotes.workout_notes.common.AppNotificationChannel
 import com.workoutnotes.workout_notes.common.PendingIntentFlags
 import kotlin.math.max
 
@@ -201,8 +203,6 @@ class RunIndoorVoiceService : Service() {
     }
 
     private fun promoteToForeground() {
-        RunTrackingNotification.ensureChannel(this)
-        val pt = resources.configuration.locales[0].language == "pt"
         val openIntent = PendingIntent.getActivity(
             this,
             REQUEST_OPEN,
@@ -211,10 +211,10 @@ class RunIndoorVoiceService : Service() {
             },
             PendingIntentFlags.UPDATE_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(this, RunTrackingNotification.CHANNEL_ID)
+        val notification = AppNotificationChannel.RUN_TRACKING.builder(this)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setContentTitle(if (pt) "Corrida na esteira" else "Treadmill run")
-            .setContentText(if (pt) "Treinador de voz ativo" else "Voice coach on")
+            .setContentTitle(getString(R.string.run_treadmill_title))
+            .setContentText(getString(R.string.run_voice_coach_active))
             .setContentIntent(openIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)

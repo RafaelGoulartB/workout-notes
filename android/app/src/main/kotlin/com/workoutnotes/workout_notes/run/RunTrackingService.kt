@@ -335,7 +335,6 @@ class RunTrackingService : Service(), LocationListener {
     private fun stopIdleService(owesForeground: Boolean) {
         if (owesForeground) {
             try {
-                RunTrackingNotification.ensureChannel(this)
                 val notification = RunTrackingNotification.buildPlaceholder(this)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     // Not the location type: it needs the permission and a
@@ -683,7 +682,6 @@ class RunTrackingService : Service(), LocationListener {
     }
 
     private fun promoteToForeground(runStatus: String) {
-        RunTrackingNotification.ensureChannel(this)
         val notification = buildNotification(runStatus)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val types = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
