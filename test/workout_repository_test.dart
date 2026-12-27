@@ -703,7 +703,7 @@ void main() {
             'exercise_id': 'bench',
             'sets': [
               {'weight': 60.0, 'reps': 10},
-              {'weight': 62.5, 'reps': 8, 'is_warmup': true},
+              {'weight': 62.5, 'reps': 8, 'is_warmup': 1},
               {'weight': 65.0, 'reps': 6},
             ],
           },
