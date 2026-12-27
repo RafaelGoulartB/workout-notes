@@ -297,9 +297,10 @@ void main() {
       'New name',
     );
     await tester.tap(find.text('Save'));
-    await tester.pump();
-    await _pumpUntil(tester, find.text('Hoka · No runs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hoka · No runs'), findsOneWidget);
 
+    expect(find.byType(TextFormField), findsNothing);
     expect(find.text('New name'), findsOneWidget);
     final rows = (await tester.runAsync(() => db.query('run_gear')))!;
     expect(rows.single['id'], id);
